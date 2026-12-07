@@ -204,6 +204,10 @@ static files (public, no data) with a week's lifetime.
 
 ## The demo
 
+A live build of the synthetic dashboard is published at
+<https://andretheile.github.io/thresy/dashboard/> (alongside the interactive Telegram showcase
+at <https://andretheile.github.io/thresy/>).
+
 `coach web demo` renders the dashboard of a synthetic athlete, without a database and without
 real data: about two years of runs building towards a half marathon, nights with stages and
 HRV, a plan, two races, two segments, a morning briefing and the state of the sync, all

@@ -1,6 +1,7 @@
 # Thresy
 
 [![CI](https://github.com/andretheile/thresy/actions/workflows/ci.yml/badge.svg)](https://github.com/andretheile/thresy/actions/workflows/ci.yml)
+[![Live demo](https://img.shields.io/badge/demo-live-e5512a)](https://andretheile.github.io/thresy/)
 
 A self-hosted running coach for one athlete. Thresy syncs your Garmin data (activities with
 per-second records, sleep, HRV, steps) into Postgres, and a coding agent (Claude Code, Codex
@@ -66,10 +67,11 @@ optical cadence lock does not get mistaken for fatigue or cardiac drift:
   <img src="docs/images/plot-sensor-lock.png" alt="Heart-rate sensor check catching an eight-minute optical cadence lock during an easy run" width="800">
 </p>
 
-Both plots are generated from synthetic data. Build the interactive Telegram showcase together
-with the 59-page web dashboard locally without a database:
-`uv run python docs/demo/build.py --out _site` (and `.github/workflows/pages.yml` publishes the
-same synthetic site to GitHub Pages).
+Both plots are generated from synthetic data. Try the
+[live interactive demo](https://andretheile.github.io/thresy/) (Telegram showcase + 59-page web
+dashboard), or build the same static site locally without a database via
+`uv run python docs/demo/build.py --out _site` (`.github/workflows/pages.yml` publishes it to
+GitHub Pages).
 
 ## The dashboard
 
@@ -85,9 +87,11 @@ dark, English and German, made for a phone first.
   <img src="docs/images/web-desktop.png" alt="The dashboard on a laptop: last night, today's session with the morning briefing, the next race, this week and the weekly volume" width="540">
 </p>
 
-The screenshots show the built-in demo athlete, which is invented. Try it without a database:
-`uv run coach web run --demo` (then open <http://127.0.0.1:8080>), or
-`uv run coach web demo --out demo.html --single-file` for one self-contained HTML file.
+The screenshots show the built-in demo athlete, which is invented. Explore the
+[live dashboard demo](https://andretheile.github.io/thresy/dashboard/) in your browser, or run
+it locally without a database: `uv run coach web run --demo` (then open
+<http://127.0.0.1:8080>), or `uv run coach web demo --out demo.html --single-file` for one
+self-contained HTML file.
 
 ## Which agents it works with
 
