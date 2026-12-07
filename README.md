@@ -40,6 +40,37 @@ The design, database contract and rules for contributors are in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); [AGENTS.md](AGENTS.md) is the short guide for
 coding agents working on this repository.
 
+## Talking to the coach (Telegram)
+
+Most of the interaction happens in a private Telegram chat: morning briefings once last night's
+sleep arrives, debriefs a few minutes after a run syncs, and ad-hoc questions whenever you want
+to look deeper into your data. Every number comes from a `coach …` command or a read-only SQL
+query run in that session, and plots are sent directly in the chat.
+
+For example, asking *"Analyse Quarry Hill and how I performed over the last 5 years — send me a
+plot"* runs `coach analysis segments history quarry --since 2026-01-01 --plot`, fits pace
+against heart rate across every matched effort, and replies with a short verdict and the chart:
+
+> Clear 5-year gain on Quarry Hill (1.15 km, +68 m; 39 efforts since 2026): at 158 bpm you're
+> 29 s/km faster than in 2026 (5:35 → 5:06/km). Your 5:21 two weeks ago was 3 s off your 5:18
+> best at 3 bpm lower heart rate.
+
+<p>
+  <img src="docs/images/plot-segment-5y.png" alt="Five-year segment analysis of synthetic Quarry Hill: segment time over date and pace versus average heart rate by year" width="800">
+</p>
+
+Before drawing conclusions from heart rate, the coach runs `coach analysis sensor` so wrist
+optical cadence lock does not get mistaken for fatigue or cardiac drift:
+
+<p>
+  <img src="docs/images/plot-sensor-lock.png" alt="Heart-rate sensor check catching an eight-minute optical cadence lock during an easy run" width="800">
+</p>
+
+Both plots are generated from synthetic data. Build the interactive Telegram showcase together
+with the 59-page web dashboard locally without a database:
+`uv run python docs/demo/build.py --out _site` (and `.github/workflows/pages.yml` publishes the
+same synthetic site to GitHub Pages).
+
 ## The dashboard
 
 Besides the chat, Thresy can show your running in a browser: last night's sleep and HRV
@@ -69,6 +100,7 @@ shell.
 |---|---|
 | Claude Code | Verified with real runs; used in the first deployment, on a Claude subscription |
 | Codex CLI, Cursor CLI | Adapters written from each tool's documentation; not yet run against the real CLI ([docs/runners.md](docs/runners.md)) |
+| Interactive agents with a shell, such as Google's Antigravity or Gemini CLI | Works interactively against `AGENTS.md` and `coach …` on a machine with Postgres (or a hosted DB, see below); no unattended runner adapter yet |
 | Hosted autonomous agents with their own persistent computer, such as xAI's Grok Bots, Meta's Muse or OpenAI's Dots | Should work, untested (see below) |
 | Sandboxes that are thrown away between sessions, such as Claude Code cloud sessions | Not on their own: they cannot hold the data (see "A machine that keeps its disk") |
 

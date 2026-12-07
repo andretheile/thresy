@@ -1,0 +1,642 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f4f3ee" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f0f0e" media="(prefers-color-scheme: dark)">
+<title>Thresy — Interactive Telegram &amp; Coaching Demo</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f4f3ee;
+    --panel: #fbfbf8;
+    --panel-2: #f0eee8;
+    --ink: #161614;
+    --ink-2: #54524c;
+    --ink-3: #78756d;
+    --rule: #e4e2da;
+    --rule-2: #cfccc2;
+    --accent: #e5512a;
+    --accent-ink: #b83d1b;
+    --on-accent: #ffffff;
+    --rest: #4a55c8;
+    --good: #1f7a3d;
+    --shadow: 0 1px 0 rgba(22, 22, 20, 0.04), 0 10px 26px -18px rgba(22, 22, 20, 0.22);
+    --radius: 20px;
+    --radius-s: 12px;
+    --font: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI",
+      Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #0f0f0e;
+      --panel: #181816;
+      --panel-2: #22221f;
+      --ink: #f1f0ea;
+      --ink-2: #bebcb3;
+      --ink-3: #8b887f;
+      --rule: #2a2a27;
+      --rule-2: #3b3b37;
+      --accent: #f05a30;
+      --accent-ink: #ff7f57;
+      --rest: #7682ea;
+      --good: #4cc274;
+      --shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0f0f0e;
+    --panel: #181816;
+    --panel-2: #22221f;
+    --ink: #f1f0ea;
+    --ink-2: #bebcb3;
+    --ink-3: #8b887f;
+    --rule: #2a2a27;
+    --rule-2: #3b3b37;
+    --accent: #f05a30;
+    --accent-ink: #ff7f57;
+    --rest: #7682ea;
+    --good: #4cc274;
+    --shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: var(--font);
+    font-size: 15px;
+    line-height: 1.5;
+    background: var(--bg);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--accent-ink); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .demo-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    font-size: 12px;
+    color: var(--ink-2);
+    background: var(--panel-2);
+    border-bottom: 1px solid var(--rule);
+  }
+  .demo-pill {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .wrap {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 20px 16px 48px;
+  }
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .brand img { width: 36px; height: 36px; display: block; }
+  .brand h1 { margin: 0; font-size: 20px; letter-spacing: -0.02em; line-height: 1.2; }
+  .brand p { margin: 2px 0 0; font-size: 13px; color: var(--ink-2); }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 13px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    border: 1px solid var(--rule-2);
+    background: var(--panel);
+    color: var(--ink);
+    cursor: pointer;
+    text-decoration: none;
+  }
+  .btn:hover { background: var(--panel-2); text-decoration: none; }
+  .btn-primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
+  }
+  .btn-primary:hover { filter: brightness(0.95); background: var(--accent); }
+  select.btn { font-weight: 500; }
+
+  .tabs {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding: 18px 0 14px;
+  }
+  .tab {
+    white-space: nowrap;
+    padding: 8px 14px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+    border: 1px solid var(--rule-2);
+    background: var(--panel);
+    color: var(--ink-2);
+    cursor: pointer;
+  }
+  .tab[aria-selected="true"] {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--bg);
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  @media (max-width: 860px) {
+    .grid { grid-template-columns: 1fr; }
+  }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+  }
+  .chat-card { overflow: hidden; }
+  .chat-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    background: var(--panel-2);
+    border-bottom: 1px solid var(--rule);
+  }
+  .chat-id { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--on-accent);
+    display: grid;
+    place-items: center;
+    font-weight: 700;
+    font-size: 13px;
+    flex-shrink: 0;
+  }
+  .chat-title { font-weight: 700; font-size: 14px; line-height: 1.2; }
+  .chat-sub { font-size: 12px; color: var(--ink-3); }
+  .badge {
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 8px;
+    background: var(--panel);
+    border: 1px solid var(--rule);
+    color: var(--ink-2);
+    white-space: nowrap;
+  }
+
+  .chat-body {
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .notice {
+    align-self: center;
+    font-size: 12px;
+    color: var(--ink-3);
+    background: var(--panel-2);
+    border: 1px solid var(--rule);
+    border-radius: 999px;
+    padding: 3px 12px;
+  }
+  .msg {
+    max-width: 94%;
+    border-radius: 16px;
+    padding: 12px 14px;
+    font-size: 14px;
+  }
+  .msg-user {
+    align-self: flex-end;
+    background: var(--accent);
+    color: var(--on-accent);
+    border-bottom-right-radius: 4px;
+  }
+  .msg-bot {
+    align-self: flex-start;
+    width: 100%;
+    background: var(--panel-2);
+    border: 1px solid var(--rule);
+    border-bottom-left-radius: 4px;
+  }
+  .msg p { margin: 0 0 10px; }
+  .msg p:last-of-type { margin-bottom: 4px; }
+  .ts { font-size: 11px; opacity: 0.72; text-align: right; margin-top: 4px; }
+  .plot-frame {
+    margin: 0 0 12px;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid var(--rule);
+    background: #fcfcfb;
+  }
+  .plot-frame img { display: block; width: 100%; height: auto; }
+  .plot-cap {
+    padding: 6px 10px;
+    font-size: 11px;
+    font-family: var(--mono);
+    color: #54524c;
+    border-top: 1px solid #e4e2da;
+    background: #f4f3ee;
+  }
+
+  table.mini {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--mono);
+    font-size: 12px;
+    margin: 8px 0 10px;
+    font-variant-numeric: tabular-nums;
+  }
+  table.mini th, table.mini td {
+    text-align: left;
+    padding: 5px 8px 5px 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  table.mini th { color: var(--ink-3); font-weight: 600; }
+  .good { color: var(--good); font-weight: 700; }
+
+  .choices {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 8px;
+    margin: 10px 0 6px;
+  }
+  .choice-btn {
+    padding: 9px 10px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    border: 1px solid var(--rule-2);
+    background: var(--panel);
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .choice-btn:hover { border-color: var(--accent); color: var(--accent-ink); }
+
+  .gpx-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--panel);
+    border: 1px solid var(--rule);
+    margin: 10px 0;
+    font-size: 12px;
+  }
+  .gpx-name { font-family: var(--mono); font-weight: 700; }
+  .gpx-meta { color: var(--ink-3); }
+
+  .chat-foot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 16px;
+    font-size: 12px;
+    color: var(--ink-3);
+    background: var(--panel-2);
+    border-top: 1px solid var(--rule);
+  }
+
+  .rail { display: flex; flex-direction: column; gap: 14px; }
+  .rail-card { padding: 16px; }
+  .rail-card h2 {
+    margin: 0 0 10px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  pre.cmd {
+    margin: 0 0 10px;
+    padding: 11px 12px;
+    border-radius: 12px;
+    background: var(--panel-2);
+    border: 1px solid var(--rule);
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.45;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .rail-p { margin: 0; font-size: 13px; color: var(--ink-2); }
+  .kv {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 0;
+    font-size: 12px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .kv:last-child { border-bottom: none; padding-bottom: 0; }
+  .kv span:first-child { color: var(--ink-3); }
+  .kv span:last-child { font-family: var(--mono); text-align: right; }
+
+  .foot {
+    margin-top: 24px;
+    padding-top: 16px;
+    border-top: 1px solid var(--rule);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 13px;
+    color: var(--ink-3);
+  }
+</style>
+</head>
+<body>
+  <div class="demo-bar">
+    <span class="demo-pill">Synthetic Demo</span>
+    <span>Invented athlete, synthetic 5-year history, real plots rendered by <code>thresy.analysis.plots</code>.</span>
+  </div>
+
+  <div class="wrap">
+    <header class="top">
+      <div class="brand">
+        <img src="favicon.svg" alt="Thresy">
+        <div>
+          <h1>Thresy</h1>
+          <p>Self-hosted running coach · Garmin per-second FIT data in Postgres + coding agent on Telegram</p>
+        </div>
+      </div>
+      <div class="actions">
+        <select id="harness" class="btn" aria-label="Coding agent">
+          <option value="Claude Code">Agent: Claude Code</option>
+          <option value="Antigravity / Gemini CLI">Agent: Antigravity</option>
+          <option value="Codex CLI">Agent: Codex CLI</option>
+          <option value="Cursor CLI">Agent: Cursor CLI</option>
+        </select>
+        <button id="themeBtn" type="button" class="btn">Theme</button>
+        <a class="btn btn-primary" href="dashboard/index.html">Open 59-Page Dashboard &rarr;</a>
+        <a class="btn" href="https://github.com/andretheile/thresy">GitHub</a>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="Telegram demo scenarios">
+      <button class="tab" role="tab" data-tab="segment" aria-selected="true">1. 5-Year Segment + Plot</button>
+      <button class="tab" role="tab" data-tab="sensor" aria-selected="false">2. Cadence-Lock Catch</button>
+      <button class="tab" role="tab" data-tab="briefing" aria-selected="false">3. Morning Briefing</button>
+      <button class="tab" role="tab" data-tab="route" aria-selected="false">4. Local Route Plan</button>
+    </nav>
+
+    <div class="grid">
+      <section class="card chat-card" aria-label="Telegram conversation">
+        <div class="chat-head">
+          <div class="chat-id">
+            <div class="avatar">TH</div>
+            <div>
+              <div class="chat-title">Thresy Coach</div>
+              <div class="chat-sub">Telegram · allow-listed private chat · synced 4 min ago</div>
+            </div>
+          </div>
+          <span id="triggerBadge" class="badge">user_message</span>
+        </div>
+
+        <div id="chatBody" class="chat-body"></div>
+
+        <div class="chat-foot">
+          <span id="chatFootNote">Rendered directly by thresy.analysis.plots on synthetic data.</span>
+          <span><code>COACH_LANGUAGE=en</code></span>
+        </div>
+      </section>
+
+      <aside class="rail">
+        <div class="card rail-card">
+          <h2><span>Under the hood</span><span id="harnessLabel" style="color:var(--accent-ink);text-transform:none;font-family:var(--mono)">Claude Code</span></h2>
+          <pre id="cmdBox" class="cmd"></pre>
+          <p id="whyBox" class="rail-p"></p>
+        </div>
+
+        <div class="card rail-card">
+          <h2>Least-privilege sandbox</h2>
+          <div class="kv"><span>Postgres role</span><span id="roleBox">coach_agent</span></div>
+          <div class="kv"><span>Unix isolation</span><span>run-as-agent (uid 10002)</span></div>
+          <div class="kv"><span>Visible secrets</span><span class="good">0 Garmin / 0 Telegram</span></div>
+          <div class="kv"><span>Memory store</span><span>workspace/memory/*.md</span></div>
+        </div>
+
+        <div class="card rail-card">
+          <h2>Works with Antigravity &amp; any CLI</h2>
+          <p class="rail-p">
+            Nothing outside <code>thresy.runner</code> knows which agent is running. Any agent with a shell (Claude Code, Codex, Cursor, or Antigravity) reads <code>AGENTS.md</code> and calls plain <code>coach …</code> commands — no MCP lock-in.
+          </p>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="foot">
+      <span>MIT licensed · Zero external scripts, fonts, or trackers</span>
+      <span><a href="dashboard/index.html">Explore the full read-only web dashboard &rarr;</a></span>
+    </footer>
+  </div>
+
+<script>
+const ROUTE_SVG = `
+  <div class="plot-frame" style="padding:10px;background:#fcfcfb;">
+    <svg viewBox="0 0 700 205" style="width:100%;height:auto;display:block;">
+      <rect x="6" y="6" width="382" height="192" rx="10" fill="#f4f3ee" stroke="#e4e2da" />
+      <path d="M 68 148 C 88 96, 138 48, 214 46 C 280 44, 336 72, 346 112" fill="none" stroke="#4a55c8" stroke-width="4.5" stroke-linecap="round" />
+      <path d="M 346 112 C 352 152, 304 178, 238 172 C 178 166, 118 174, 68 148" fill="none" stroke="#e5512a" stroke-width="4" stroke-dasharray="8 6" stroke-linecap="round" />
+      <path d="M 154 60 C 184 48, 214 46, 248 50" fill="none" stroke="#1f7a3d" stroke-width="6.5" stroke-linecap="round" />
+      <circle cx="68" cy="148" r="6" fill="#161614" />
+      <text x="80" y="144" font-size="12" font-weight="700" fill="#161614" font-family="sans-serif">Start / Finish</text>
+      <text x="200" y="34" text-anchor="middle" font-size="12" font-weight="700" fill="#1f7a3d" font-family="sans-serif">Quarry Hill (km 2.3–3.5)</text>
+      <text x="288" y="158" text-anchor="middle" font-size="12" fill="#54524c" font-family="sans-serif">New gravel leg (26%)</text>
+      <rect x="404" y="6" width="290" height="192" rx="10" fill="#f4f3ee" stroke="#e4e2da" />
+      <text x="420" y="28" font-size="12" font-weight="700" fill="#161614" font-family="sans-serif">Elevation profile (+128 m)</text>
+      <path d="M 420 160 L 466 154 L 514 88 L 544 82 L 594 126 L 636 140 L 678 160 L 678 174 L 420 174 Z" fill="#4a55c8" opacity="0.16" />
+      <path d="M 420 160 L 466 154 L 514 88 L 544 82 L 594 126 L 636 140 L 678 160" fill="none" stroke="#4a55c8" stroke-width="2.5" stroke-linejoin="round" />
+      <text x="518" y="74" text-anchor="middle" font-size="12" font-weight="600" fill="#1f7a3d" font-family="sans-serif">+68 m climb</text>
+      <text x="420" y="190" font-size="11" fill="#54524c" font-family="sans-serif">0 km</text>
+      <text x="548" y="190" text-anchor="middle" font-size="11" fill="#54524c" font-family="sans-serif">5 km</text>
+      <text x="678" y="190" text-anchor="end" font-size="11" fill="#54524c" font-family="sans-serif">10.1 km</text>
+    </svg>
+    <div class="plot-cap">Solid = 74% familiar ground (30 m grid cells in local Postgres) · Dashed = 26% new ground</div>
+  </div>`;
+
+const SCENARIOS = {
+  segment: {
+    trigger: 'user_message',
+    role: 'coach_agent (SELECT + segment cache)',
+    cmd: `coach analysis segments history quarry \\\n  --since 2026-01-01 --plot\ncoach send photo out/segment-quarry.png`,
+    why: 'Matches every effort from per-second FIT tracks in Postgres, fits pace = a + b·HR across all 39 efforts, renders the PNG via thresy.analysis.plots, and writes it to the outbox.',
+    foot: 'Real matplotlib PNG rendered by thresy.analysis.plots.plot_segment.',
+    html: `
+      <div class="msg msg-user">
+        Analyse Quarry Hill and how I performed over the last 5 years — send me a plot.
+        <div class="ts">08:14</div>
+      </div>
+      <div class="msg msg-bot">
+        <div class="plot-frame">
+          <img src="plots/segment-quarry-5y.png" alt="5-year Quarry Hill segment analysis plot">
+          <div class="plot-cap">out/segment-quarry.png · slope −2.16 s/km per bpm (R² = 0.66, n = 39)</div>
+        </div>
+        <p>Clear 5-year gain on <strong>Quarry Hill</strong> (1.15 km, +68 m; 39 matched efforts since 2026): at a steady <strong>158 bpm</strong>, you’re <strong>29 s/km faster</strong> than in 2026 (5:35 &rarr; 5:06/km).</p>
+        <table class="mini">
+          <thead><tr><th>Year</th><th>Efforts</th><th>Best</th><th>Pace @158 bpm</th></tr></thead>
+          <tbody>
+            <tr><td>2026</td><td>8</td><td>6:01</td><td>5:35/km</td></tr>
+            <tr><td>2027</td><td>8</td><td>6:02</td><td>5:26/km</td></tr>
+            <tr><td>2028</td><td>8</td><td>5:33</td><td>5:19/km</td></tr>
+            <tr><td>2029</td><td>9</td><td>5:18</td><td>5:14/km</td></tr>
+            <tr><td><strong>2030</strong></td><td><strong>6</strong></td><td><strong>5:21</strong></td><td class="good">5:06/km</td></tr>
+          </tbody>
+        </table>
+        <p>Your 5:21 two weeks ago was only 3 s off your all-time 5:18 PR from Sep 2029 — at 3 bpm lower HR (170 vs. 173). On fresh legs, sub-5:15 is already there.</p>
+        <div class="ts">08:14 ✓✓</div>
+      </div>`
+  },
+  sensor: {
+    trigger: 'post_run (auto)',
+    role: 'coach_agent (SELECT + outbox INSERT)',
+    cmd: `coach analysis sensor 7000527 --plot\ncoach analysis activity 7000527\ncoach send photo out/sensor-7000527.png`,
+    why: 'The post-run playbook checks heart-rate plausibility before interpreting HR. It detects optical wrist cadence lock (r = 0.97, +27 bpm step jump) and ignores the corrupted 8-minute window.',
+    foot: 'Real matplotlib PNG rendered by thresy.analysis.plots.plot_sensor.',
+    html: `
+      <div class="notice">Sync detected new run · proactive debrief started (180 s settle delay)</div>
+      <div class="msg msg-bot">
+        <div class="plot-frame">
+          <img src="plots/sensor-cadence-lock.png" alt="Heart-rate sensor cadence-lock plot">
+          <div class="plot-cap">out/sensor-7000527.png · verdict: unreliable · 20.6% flagged (km 3.09–4.50)</div>
+        </div>
+        <p><strong>Ignore Garmin’s 166 bpm max on today’s easy run</strong> (6.79 km, 5:44/km) — wrist HR locked onto your cadence for 8 minutes (r = 0.97, +27 bpm jump with steady pace).</p>
+        <p>Excluding the locked window, the run stayed completely aerobic: <strong>132 bpm avg</strong> (max <strong>145 bpm</strong>) instead of 137 / 166. Marked done in the plan; Thursday stays unchanged.</p>
+        <div class="ts">07:52 ✓✓</div>
+      </div>`
+  },
+  briefing: {
+    trigger: 'morning_briefing (auto)',
+    role: 'coach_agent (SELECT + planned_workouts)',
+    cmd: `coach analysis night\ncoach analysis wellness --days 14\ncoach plan show\ncoach weather --hourly\ncoach send choice "Today's plan?" "Run before lunch" "Swap to easy 7 km" "Move to tomorrow"`,
+    why: 'Fires once per morning after sleep_arrived passes the 05:00 night guard and 180 s settle delay. Never shows yesterday as "last night"; pressed Telegram buttons come back as choice_answer events.',
+    foot: 'Click any Telegram button below to test the live plan update.',
+    html: `
+      <div class="notice">sleep_arrived (wake_date 2030-04-18) · morning briefing</div>
+      <div class="msg msg-bot">
+        <p><strong>Good to go:</strong> 6h 59m asleep (score 84, 2h 30m deep), HRV <strong>66 ms</strong> inside your usual range (59–75), resting HR 47 bpm as usual.</p>
+        <p>Today as planned: <strong>3 &times; 10 min threshold</strong> at 4:05–4:10/km (2 min jog). Dry and 9 &deg;C until 14:00, strong gusts and rain from 15:00 — run before lunch if you can.</p>
+        <div id="choiceWrap" class="choices">
+          <button type="button" class="choice-btn" data-choice="Run before lunch">Run before lunch</button>
+          <button type="button" class="choice-btn" data-choice="Swap to easy 7 km">Swap to easy 7 km</button>
+          <button type="button" class="choice-btn" data-choice="Move to tomorrow">Move to tomorrow</button>
+        </div>
+        <div class="ts">07:12 ✓✓</div>
+      </div>
+      <div id="choiceReplies" style="display:flex;flex-direction:column;gap:12px;"></div>`
+  },
+  route: {
+    trigger: 'user_message',
+    role: 'coach_agent (SQL 30m grid cells, local only)',
+    cmd: `coach route plan --via segment:quarry \\\n  --distance 10 --warmup 2 --prefer familiar --plot\ncoach send document out/route-10k-b4fe46-1.gpx`,
+    why: 'Only start/via coordinates go to openrouteservice (or your self-hosted instance). Familiarity ("74% run before") is computed locally in Postgres so zero running history leaves your server.',
+    foot: 'GPX delivered in Telegram for one-tap import into Garmin Connect or komoot.',
+    html: `
+      <div class="msg msg-user">
+        Plan a 10 km loop hitting Quarry Hill after ~2 km warmup, mostly familiar paths.
+        <div class="ts">16:40</div>
+      </div>
+      <div class="msg msg-bot">
+        ${ROUTE_SVG}
+        <div class="gpx-box">
+          <div>
+            <div class="gpx-name">route-10k-b4fe46-1.gpx</div>
+            <div class="gpx-meta">42 KB · GPX track · ready for Garmin Connect / komoot</div>
+          </div>
+          <span class="badge">GPX</span>
+        </div>
+        <p><strong>10.1 km loop</strong> (+128 m, 2% retraced): hits <strong>Quarry Hill</strong> at km 2.3–3.5 after your warmup. <strong>74% on ground you’ve run before</strong> (solid), with one 2.6 km new gravel stretch on the return (dashed).</p>
+        <div class="ts">16:41 ✓✓</div>
+      </div>`
+  }
+};
+
+const CHOICE_ANSWERS = {
+  'Run before lunch': 'Logged — keeping 3 × 10 min threshold on today. I’ll debrief automatically a few minutes after your watch syncs.',
+  'Swap to easy 7 km': 'Updated via <code>coach plan change</code>: today is now 7 km easy (HR &lt; 145), and 3 × 10 min threshold moved to Saturday morning (dry, 11 °C).',
+  'Move to tomorrow': 'Done via <code>coach plan move</code>: today set to Rest, threshold shifted to Friday. Tomorrow’s forecast is dry 8 °C until noon.'
+};
+
+function selectTab(key) {
+  const s = SCENARIOS[key];
+  document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === key)));
+  document.getElementById('triggerBadge').textContent = s.trigger;
+  document.getElementById('chatBody').innerHTML = s.html;
+  document.getElementById('chatFootNote').textContent = s.foot;
+  document.getElementById('cmdBox').textContent = s.cmd;
+  document.getElementById('whyBox').textContent = s.why;
+  document.getElementById('roleBox').textContent = s.role;
+
+  document.querySelectorAll('.choice-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const choice = btn.dataset.choice;
+      document.getElementById('choiceWrap').innerHTML =
+        `<div class="badge" style="grid-column:1/-1;text-align:center;padding:6px;">✓ ${choice}</div>`;
+      document.getElementById('choiceReplies').innerHTML = `
+        <div class="msg msg-user">Pressed button: “${choice}”<div class="ts">07:13</div></div>
+        <div class="msg msg-bot"><p>${CHOICE_ANSWERS[choice]}</p><div class="ts">07:13 ✓✓</div></div>`;
+    });
+  });
+}
+
+document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => selectTab(b.dataset.tab)));
+document.getElementById('harness').addEventListener('change', e => {
+  document.getElementById('harnessLabel').textContent = e.target.value;
+});
+document.getElementById('themeBtn').addEventListener('click', () => {
+  const cur = document.documentElement.getAttribute('data-theme');
+  const next = cur === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+});
+
+selectTab('segment');
+</script>
+</body>
+</html>
