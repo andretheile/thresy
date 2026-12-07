@@ -465,11 +465,14 @@ def plot_segment(
         bar.outline.set_visible(False)
     if efforts:
         b = int(np.argmin(minutes))
+        t_min, t_max = min(dates), max(dates)
+        near_right = t_max > t_min and (dates[b] - t_min) / (t_max - t_min) > 0.72
         ax_t.annotate(
             f"{lab['best']} {int(minutes[b])}:{round(minutes[b] % 1 * 60):02d}",
             (dates[b], minutes[b]),
-            xytext=(8, -12),
+            xytext=(-8, 6) if near_right else (8, 6),
             textcoords="offset points",
+            ha="right" if near_right else "left",
             color=INK,
             fontsize=9,
         )

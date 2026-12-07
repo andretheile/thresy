@@ -131,3 +131,46 @@ def test_pace_at_heart_rate_fit() -> None:
     assert fit["slope_s_per_bpm"] == pytest.approx(-2.0) and fit["r2"] == pytest.approx(1.0)
     rows[0]["pace_s_per_km"] = 100  # noisy but still negative
     assert sg._pace_hr_fit(rows[:4]) is None  # fewer than five efforts
+
+
+def test_plot_segment_flips_best_label_near_right_edge(tmp_path, monkeypatch) -> None:
+    from datetime import datetime
+
+    from thresy.analysis import plots
+
+    captured: list[dict[str, object]] = []
+    real_plt = plots._plt()
+    orig_annotate = real_plt.Axes.annotate
+
+    def spy_annotate(self, text, xy, *args, **kwargs):
+        captured.append({"text": text, "ha": kwargs.get("ha"), "xytext": kwargs.get("xytext")})
+        return orig_annotate(self, text, xy, *args, **kwargs)
+
+    monkeypatch.setattr(real_plt.Axes, "annotate", spy_annotate)
+
+    efforts = [
+        {
+            "start_local": datetime(2026, 1, 10),
+            "duration_s": 390.0,
+            "avg_hr": 156.0,
+            "pace_s_per_km": 339.0,
+        },
+        {
+            "start_local": datetime(2028, 6, 15),
+            "duration_s": 360.0,
+            "avg_hr": 160.0,
+            "pace_s_per_km": 313.0,
+        },
+        {
+            "start_local": datetime(2030, 4, 1),
+            "duration_s": 320.0,
+            "avg_hr": 168.0,
+            "pace_s_per_km": 278.0,
+        },
+    ]
+    path = plots.plot_segment(
+        "Synthetic hill", efforts, lang="en", name="seg-right", out_dir=tmp_path
+    )
+    assert path.exists() and path.stat().st_size > 1000
+    assert captured[-1]["ha"] == "right"
+    assert captured[-1]["xytext"][0] < 0
