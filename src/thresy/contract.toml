@@ -44,12 +44,15 @@ status = ["coach", "db", "status", "--json"]
 
 # Stable read surface for dashboards (all timestamps UTC except *_local and local_date / wake_date).
 views = [
-    "runs", # activities WHERE is_run + distance_km, pace_s_per_km, formatted pace
+    "runs",  # activities WHERE is_run + distance_km, pace_s_per_km, formatted pace
+    "shoes", # gear WHERE type is shoes + max_distance_km, total_distance_km
 ]
 tables = [
     "activities",       # one row per Garmin activity (id, local_date, type, is_run, distance_m, moving_s, avg_hr, ...)
     "activity_laps",    # laps per activity (activity_id, lap_no, duration_s, dist_m, avg_hr, intensity, ...)
     "activity_records", # per-second FIT samples (activity_id, ts, elapsed_s, lat, lon, alt_m, dist_m, speed_mps, hr, cadence_spm, power_w, ...)
+    "activity_gear",    # many-to-many link between activities and gear (activity_id, gear_uuid)
+    "gear",             # shoes, bikes, ... (uuid, name, brand, model, type, status, first_use_date, max_distance_m, total_distance_m, total_activities, notes)
     "wellness_daily",   # one row per wake_date (sleep_s, sleep_score, deep_s, light_s, rem_s, awake_s, hrv_night_avg, hrv_weekly_avg, hrv_balanced_low/high, resting_hr, steps, sleep_synced_at)
     "hrv_readings",     # 5-minute overnight HRV readings (ts, wake_date, value_ms)
     "sleep_levels",     # sleep stage intervals (start_utc, end_utc, wake_date, stage)

@@ -387,3 +387,52 @@ def test_store_calls_join_an_outer_transaction(conn) -> None:
         raise Boom
     assert conn.execute("SELECT count(*) AS n FROM activities").fetchone()["n"] == 0
     assert conn.execute("SELECT count(*) AS n FROM events").fetchone()["n"] == 0
+
+
+@pytestmark_db
+def test_gear_upsert_shoes_view_and_activity_links(conn) -> None:
+    shoe_uuid = "11111111-2222-3333-4444-555555555555"
+    bike_uuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    items = [
+        {
+            "uuid": shoe_uuid,
+            "name": "Daily Trainer",
+            "brand": "Acme",
+            "model": "Stride 4",
+            "gearType": "SHOES",
+            "gearStatus": "ACTIVE",
+            "firstUseDate": "2029-06-01",
+            "maxUsageDistanceMeters": 800_000,
+            "notes": "Easy and long runs",
+        },
+        {
+            "uuid": bike_uuid,
+            "name": "Commuter",
+            "brand": "Acme",
+            "model": "Gravel 1",
+            "gearType": "BIKE",
+            "gearStatus": "ACTIVE",
+            "maxUsageDistanceMeters": 0,
+        },
+    ]
+    assert store.upsert_gear(conn, items) == 2
+    assert store.upsert_gear_stats(
+        conn, shoe_uuid, {"uuid": shoe_uuid, "totalDistance": 412_500.0, "totalActivities": 38}
+    )
+    # Re-upserting gear without stats keeps the stored distance and count.
+    assert store.upsert_gear(conn, [items[0]]) == 1
+
+    shoes = conn.execute("SELECT * FROM shoes").fetchall()
+    assert len(shoes) == 1
+    assert shoes[0]["uuid"] == shoe_uuid
+    assert shoes[0]["name"] == "Daily Trainer"
+    assert shoes[0]["max_distance_km"] == pytest.approx(800.0)
+    assert shoes[0]["total_distance_km"] == pytest.approx(412.5)
+    assert shoes[0]["total_activities"] == 38
+
+    store.upsert_activity(conn, synthetic.activity(1001), source="test")
+    assert store.replace_activity_gear(conn, 1001, [shoe_uuid, "missing-uuid"]) == 1
+    # link_gear_activities ignores activity IDs not stored in activities (no FK error).
+    assert store.link_gear_activities(conn, shoe_uuid, [1001, 999_999]) == 0
+    rows = conn.execute("SELECT activity_id, gear_uuid FROM activity_gear").fetchall()
+    assert rows == [{"activity_id": 1001, "gear_uuid": shoe_uuid}]

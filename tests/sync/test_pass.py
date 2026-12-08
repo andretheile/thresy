@@ -309,6 +309,79 @@ def test_personal_records_refresh_daily_and_after_new_runs(conn, config, fake) -
     assert label == "5k"
 
 
+def test_gear_refreshes_daily_and_links_activities(conn, config, fake) -> None:
+    from thresy import store
+
+    active_uuid = "11111111-2222-3333-4444-555555555555"
+    retired_uuid = "22222222-3333-4444-5555-666666666666"
+    fake.gear = [
+        {
+            "uuid": active_uuid,
+            "name": "Daily Trainer",
+            "brand": "Acme",
+            "model": "Stride 4",
+            "gearType": "SHOES",
+            "gearStatus": "ACTIVE",
+            "maxUsageDistanceMeters": 800_000,
+        },
+        {
+            "uuid": retired_uuid,
+            "name": "Old Pair",
+            "brand": "Acme",
+            "model": "Stride 3",
+            "gearType": "SHOES",
+            "gearStatus": "RETIRED",
+            "totalDistanceMeters": 750_000,
+            "totalActivities": 70,
+        },
+    ]
+    fake.gear_stats[active_uuid] = {
+        "uuid": active_uuid,
+        "totalDistance": 320_000.0,
+        "totalActivities": 30,
+    }
+    # Pre-existing historical activity already in DB before first gear sync.
+    store.upsert_activity(
+        conn, activity_at(5001, at(6, day=TODAY - timedelta(days=30))), source="test"
+    )
+    fake.gear_activities[retired_uuid] = [{"activityId": 5001}, {"activityId": 999999}]
+
+    first = run_pass(conn, fake, config, now=at(6))
+    assert first.gear_synced == 2
+    assert first.gear_links == 1
+    # Retired gear already had totals, so get_gear_stats ran only for active_uuid.
+    assert fake.call_count("get_gear_stats") == 1
+    assert fake.call_count("get_gear_activities") == 2
+
+    # Second pass an hour later with no new activities makes no gear requests at all.
+    second = run_pass(conn, fake, config, now=at(7))
+    assert second.gear_synced is None
+    assert fake.call_count("get_gear") == 1
+
+    # A new activity triggers gear refresh and links the new activity via get_activity_gear.
+    fake.add_activity(activity_at(5012, at(7)), original=zipped(fit_file(at(7))))
+    fake.activity_gear[5012] = [{"uuid": active_uuid}]
+    third = run_pass(conn, fake, config, now=at(8))
+    assert third.gear_synced == 2
+    assert third.gear_links == 1
+    assert fake.call_count("get_gear_activities") == 2  # historical link ran only once
+
+    links = {
+        (r["activity_id"], r["gear_uuid"])
+        for r in conn.execute("SELECT activity_id, gear_uuid FROM activity_gear").fetchall()
+    }
+    assert links == {(5001, retired_uuid), (5012, active_uuid)}
+
+    shoes = {r["uuid"]: r for r in conn.execute("SELECT * FROM shoes").fetchall()}
+    assert shoes[active_uuid]["total_distance_km"] == pytest.approx(320.0)
+    assert shoes[retired_uuid]["total_distance_km"] == pytest.approx(750.0)
+
+    # A non-auth Garmin error on gear warns without failing the pass.
+    fake.fail("get_gear", GarminError("HTTP 500"))
+    fourth = run_pass(conn, fake, config, now=at(9, day=TODAY + timedelta(days=1)))
+    assert fourth.gear_synced is None and any("gear" in w for w in fourth.warnings)
+
+
 # sync_once: bookkeeping, back-off, sync_failed ---------------------------------------------------
 
 

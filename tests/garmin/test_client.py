@@ -90,6 +90,28 @@ def test_personal_records_list(offline, client) -> None:
     assert client.get_personal_records() == [{"typeId": 3, "value": 1500.0}]
 
 
+def test_gear_endpoints(offline, client) -> None:
+    gear_uuid = "11111111-2222-3333-4444-555555555555"
+    offline.routes["/gear-service/gear/v2/list"] = [
+        {"uuid": gear_uuid, "name": "Daily Trainer", "gearType": "SHOES", "gearStatus": "ACTIVE"},
+        "garbage",
+    ]
+    offline.routes[f"/gear-service/gear/stats/{gear_uuid}"] = {
+        "uuid": gear_uuid,
+        "totalDistance": 250_000.0,
+        "totalActivities": 22,
+    }
+    offline.routes["/gear-service/activity/v2/1001"] = [{"uuid": gear_uuid}]
+    offline.routes[f"/activitylist-service/activities/{gear_uuid}/gear"] = [{"activityId": 1001}]
+
+    assert client.get_gear() == [
+        {"uuid": gear_uuid, "name": "Daily Trainer", "gearType": "SHOES", "gearStatus": "ACTIVE"}
+    ]
+    assert client.get_gear_stats(gear_uuid)["totalDistance"] == 250_000.0
+    assert client.get_activity_gear(1001) == [{"uuid": gear_uuid}]
+    assert client.get_gear_activities(gear_uuid) == [{"activityId": 1001}]
+
+
 @pytest.mark.parametrize(
     ("error", "expected"),
     [

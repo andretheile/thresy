@@ -83,6 +83,8 @@ class PassResult:
     sleep_synced: bool = False
     events: list[str] = field(default_factory=list)  # dedupe keys of the events raised
     personal_records: int | None = None
+    gear_synced: int | None = None
+    gear_links: int = 0
     warnings: list[str] = field(default_factory=list)
     stopped_early: bool = False
 
@@ -105,6 +107,8 @@ class PassResult:
         parts.append(f"wellness fetched for {days}")
         night = "synced" if self.sleep_synced else "not synced yet"
         parts.append(f"sleep of {self.wake_date.isoformat()} {night}")
+        if self.gear_synced:
+            parts.append(f"{self.gear_synced} gear items synced")
         if self.events:
             parts.append(f"events: {', '.join(self.events)}")
         if self.stopped_early:
@@ -430,12 +434,91 @@ class _Pass:
         self.result.personal_records = store.upsert_personal_records(self.conn, records)
         state.put(self.conn, state.PERSONAL_RECORDS, {"at": state.iso(self.now)})
 
+    # Gear (shoes, bikes, ...) -----------------------------------------------------------
+
+    def gear(self) -> None:
+        gear_state = state.get(self.conn, state.GEAR)
+        last = state.parse_time(gear_state.get("at"))
+        due = last is None or self.now - last >= timedelta(hours=self.config.gear_refresh_h)
+        if not (due or self.result.new_activities):
+            return
+        try:
+            items = self.client.get_gear()
+        except (GarminRateLimited, GarminAuthError):
+            raise
+        except GarminError as exc:
+            self.result.warnings.append(f"gear not refreshed: {exc}")
+            return
+
+        self.result.gear_synced = store.upsert_gear(self.conn, items, source=SOURCE)
+
+        stored = self.conn.execute("SELECT uuid, status, total_distance_m FROM gear").fetchall()
+        for row in stored:
+            if row["status"] == "RETIRED" and row["total_distance_m"] is not None:
+                continue
+            if self.stop_requested():
+                return
+            try:
+                stats = self.client.get_gear_stats(row["uuid"])
+            except (GarminRateLimited, GarminAuthError):
+                raise
+            except GarminError as exc:
+                self.result.warnings.append(f"gear stats {row['uuid']} failed: {exc}")
+                continue
+            store.upsert_gear_stats(self.conn, row["uuid"], stats)
+
+        for aid in self.result.new_activities:
+            if self.stop_requested():
+                return
+            try:
+                linked = self.client.get_activity_gear(aid)
+            except (GarminRateLimited, GarminAuthError):
+                raise
+            except GarminError as exc:
+                self.result.warnings.append(f"activity {aid} gear failed: {exc}")
+                continue
+            if linked:
+                store.upsert_gear(self.conn, linked, source=SOURCE)
+            uuids = [u for item in linked if (u := store._gear_uuid(item))]
+            self.result.gear_links += store.replace_activity_gear(self.conn, aid, uuids)
+
+        new_state = dict(gear_state)
+        has_activities = bool(self.conn.execute("SELECT 1 FROM activities LIMIT 1").fetchone())
+        if not new_state.get("linked_at") and stored and has_activities:
+            linked_ok = True
+            for row in stored:
+                if self.stop_requested():
+                    return
+                try:
+                    acts = self.client.get_gear_activities(row["uuid"])
+                except (GarminRateLimited, GarminAuthError):
+                    raise
+                except GarminError as exc:
+                    self.result.warnings.append(f"gear activities {row['uuid']} failed: {exc}")
+                    linked_ok = False
+                    continue
+                act_ids = [
+                    int(a["activityId"])
+                    for a in acts
+                    if isinstance(a, Mapping) and a.get("activityId") is not None
+                ]
+                self.result.gear_links += store.link_gear_activities(
+                    self.conn, row["uuid"], act_ids
+                )
+            if linked_ok:
+                new_state["linked_at"] = state.iso(self.now)
+
+        new_state["at"] = state.iso(self.now)
+        state.put(self.conn, state.GEAR, new_state)
+
     def run(self) -> PassResult:
         self.activities()
         if not self.stop_requested():
             self.wellness()
         if not self.stop_requested():
             self.personal_records()
+        if not self.stop_requested():
+            self.gear()
         row = self.conn.execute(
             "SELECT sleep_synced_at FROM wellness_daily WHERE wake_date = %s", (self.today,)
         ).fetchone()

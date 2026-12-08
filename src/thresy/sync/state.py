@@ -43,6 +43,7 @@ WELLNESS = "wellness_fetched"
 PENDING = "activities_pending"
 FIT_FAILURES = "fit_failures"
 PERSONAL_RECORDS = "personal_records_at"
+GEAR = "gear_at"
 BACKFILL = "backfill"
 
 

@@ -10,8 +10,8 @@ from thresy import db, migrate
 pytestmark = pytest.mark.db
 
 CONTRACT_TABLES = {
-    "activities", "activity_records", "activity_laps", "wellness_daily", "hrv_readings",
-    "sleep_levels", "personal_records", "segments", "segment_efforts", "races",
+    "activities", "activity_records", "activity_laps", "activity_gear", "gear", "wellness_daily",
+    "hrv_readings", "sleep_levels", "personal_records", "segments", "segment_efforts", "races",
     "planned_workouts", "agent_sessions", "agent_runs", "messages", "outbox", "events",
     "sync_state", "schema_migrations",
 }  # fmt: skip
@@ -43,7 +43,7 @@ def test_session_database_has_contract_schema(conn) -> None:
     }
     assert tables >= CONTRACT_TABLES
     views = {r["viewname"] for r in conn.execute("SELECT viewname FROM pg_views")}
-    assert "runs" in views
+    assert {"runs", "shoes"} <= views
     owners = {
         r["tableowner"]
         for r in conn.execute("SELECT tableowner FROM pg_tables WHERE schemaname = 'public'")
@@ -171,7 +171,7 @@ def test_plain_single_schema_role_migrates_via_pgoptions(pg_server, monkeypatch)
                         "SELECT viewname FROM pg_views WHERE schemaname = %s", (schema,)
                     )
                 }
-                assert "runs" in views
+                assert {"runs", "shoes"} <= views
                 in_public = conn.execute(
                     "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
                 ).fetchall()

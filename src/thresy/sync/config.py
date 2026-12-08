@@ -47,6 +47,8 @@ class SyncSettings(BaseSettings):
     """A day's step count counts as final when it was fetched this long after the day ended."""
     sync_pr_refresh_h: float = Field(24, gt=0)
     """Personal records are refreshed this often, and after every new run."""
+    sync_gear_refresh_h: float = Field(24, gt=0)
+    """Gear (shoes, ...) is refreshed this often, and after every new activity."""
     sync_fit_max_attempts: int = Field(3, ge=1)
     """Downloads of an activity's original file before giving up on it."""
     sync_login_retry_h: float = Field(24, gt=0)
@@ -85,6 +87,7 @@ class SyncConfig:
     recheck_interval_s: float = 3 * 3600
     steps_final_after_h: float = 12
     pr_refresh_h: float = 24
+    gear_refresh_h: float = 24
     fit_max_attempts: int = 3
     login_retry_h: float = 24
     rate_limit_backoff_s: float = 300
@@ -121,6 +124,7 @@ class SyncConfig:
             recheck_interval_s=s.sync_recheck_interval_s,
             steps_final_after_h=s.sync_steps_final_after_h,
             pr_refresh_h=s.sync_pr_refresh_h,
+            gear_refresh_h=s.sync_gear_refresh_h,
             fit_max_attempts=s.sync_fit_max_attempts,
             login_retry_h=s.sync_login_retry_h,
             rate_limit_backoff_s=s.sync_rate_limit_backoff_s,

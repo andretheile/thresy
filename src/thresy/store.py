@@ -641,6 +641,187 @@ def upsert_personal_records(conn: Conn, records: Iterable[PersonalRecord]) -> in
     return len(rows)
 
 
+# Gear -----------------------------------------------------------------------------------------
+
+
+def _gear_uuid(payload: Mapping[str, Any]) -> str | None:
+    raw = payload.get("uuid") or payload.get("gearUuid") or payload.get("gearPk")
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    return text or None
+
+
+def _gear_date(value: Any) -> date | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    text = str(value).strip()
+    if len(text) >= 10:
+        try:
+            return date.fromisoformat(text[:10])
+        except ValueError:
+            return None
+    return None
+
+
+def _gear_positive_meters(value: Any) -> float | None:
+    num = _num(value)
+    return num if num is not None and num > 0 else None
+
+
+def gear_row(
+    payload: Mapping[str, Any],
+    *,
+    stats: Mapping[str, Any] | None = None,
+    source: str = "garmin",
+) -> dict[str, Any]:
+    """Map a Garmin gear-service v2 (or legacy) payload and optional stats to a ``gear`` row."""
+    uuid = _gear_uuid(payload)
+    if uuid is None:
+        raise ValueError("gear payload has no uuid")
+    raw_stats = dict(stats) if stats and is_ok_payload(stats) else None
+    total_distance = _num(
+        (raw_stats or {}).get("totalDistance")
+        if raw_stats and raw_stats.get("totalDistance") is not None
+        else payload.get("totalDistanceMeters")
+        if payload.get("totalDistanceMeters") is not None
+        else payload.get("totalDistance")
+    )
+    total_activities = _int(
+        (raw_stats or {}).get("totalActivities")
+        if raw_stats and raw_stats.get("totalActivities") is not None
+        else payload.get("totalActivities")
+    )
+    brand = payload.get("brand") or payload.get("gearMakeName")
+    model = payload.get("model") or payload.get("customMakeModel") or payload.get("gearModelName")
+    name = payload.get("name") or payload.get("displayName") or model
+    gear_type = payload.get("gearType") or payload.get("gearTypeName")
+    status = payload.get("gearStatus") or payload.get("status") or payload.get("gearStatusName")
+    notes = payload.get("notes")
+    return {
+        "uuid": uuid,
+        "name": str(name).strip() if name is not None and str(name).strip() else None,
+        "brand": str(brand).strip() if brand is not None and str(brand).strip() else None,
+        "model": str(model).strip() if model is not None and str(model).strip() else None,
+        "type": str(gear_type).strip()
+        if gear_type is not None and str(gear_type).strip()
+        else None,
+        "status": str(status).strip().upper()
+        if status is not None and str(status).strip()
+        else None,
+        "first_use_date": _gear_date(payload.get("firstUseDate") or payload.get("dateBegin")),
+        "max_distance_m": _gear_positive_meters(
+            payload.get("maxUsageDistanceMeters")
+            if payload.get("maxUsageDistanceMeters") is not None
+            else payload.get("maximumMeters")
+        ),
+        "total_distance_m": total_distance,
+        "total_activities": total_activities,
+        "notes": str(notes) if notes is not None and str(notes) != "" else None,
+        "raw": to_jsonb(dict(payload)),
+        "raw_stats": to_jsonb(raw_stats) if raw_stats is not None else None,
+        "source": source,
+    }
+
+
+def upsert_gear(
+    conn: Conn,
+    items: Iterable[Mapping[str, Any]],
+    *,
+    stats_by_uuid: Mapping[str, Mapping[str, Any]] | None = None,
+    source: str = "garmin",
+) -> int:
+    """Upsert gear rows by ``uuid``; missing stats never overwrite stored totals."""
+    stats_map = stats_by_uuid or {}
+    rows: list[dict[str, Any]] = []
+    for item in items:
+        if not is_ok_payload(item):
+            continue
+        uuid = _gear_uuid(item)
+        if uuid is None:
+            continue
+        rows.append(gear_row(item, stats=stats_map.get(uuid), source=source))
+    if not rows:
+        return 0
+    with conn.transaction(), conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO gear (uuid, name, brand, model, type, status, first_use_date,"
+            " max_distance_m, total_distance_m, total_activities, notes, raw, raw_stats, source)"
+            " VALUES (%(uuid)s, %(name)s, %(brand)s, %(model)s, %(type)s, %(status)s,"
+            " %(first_use_date)s, %(max_distance_m)s, %(total_distance_m)s,"
+            " %(total_activities)s, %(notes)s, %(raw)s, %(raw_stats)s, %(source)s)"
+            " ON CONFLICT (uuid) DO UPDATE SET"
+            " name = COALESCE(EXCLUDED.name, gear.name),"
+            " brand = COALESCE(EXCLUDED.brand, gear.brand),"
+            " model = COALESCE(EXCLUDED.model, gear.model),"
+            " type = COALESCE(EXCLUDED.type, gear.type),"
+            " status = COALESCE(EXCLUDED.status, gear.status),"
+            " first_use_date = COALESCE(EXCLUDED.first_use_date, gear.first_use_date),"
+            " max_distance_m = COALESCE(EXCLUDED.max_distance_m, gear.max_distance_m),"
+            " total_distance_m = COALESCE(EXCLUDED.total_distance_m, gear.total_distance_m),"
+            " total_activities = COALESCE(EXCLUDED.total_activities, gear.total_activities),"
+            " notes = COALESCE(EXCLUDED.notes, gear.notes),"
+            " raw = COALESCE(EXCLUDED.raw, gear.raw),"
+            " raw_stats = COALESCE(EXCLUDED.raw_stats, gear.raw_stats),"
+            " source = EXCLUDED.source",
+            rows,
+        )
+    return len(rows)
+
+
+def upsert_gear_stats(conn: Conn, gear_uuid: str, stats: Mapping[str, Any] | None) -> bool:
+    """Update one gear item's cumulative stats from ``get_gear_stats``."""
+    if not stats or not is_ok_payload(stats):
+        return False
+    total_distance = _num(stats.get("totalDistance"))
+    total_activities = _int(stats.get("totalActivities"))
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            "UPDATE gear SET"
+            " total_distance_m = COALESCE(%s, total_distance_m),"
+            " total_activities = COALESCE(%s, total_activities),"
+            " raw_stats = %s"
+            " WHERE uuid = %s",
+            (total_distance, total_activities, to_jsonb(dict(stats)), gear_uuid),
+        )
+        return cur.rowcount > 0
+
+
+def replace_activity_gear(conn: Conn, activity_id: int, gear_uuids: Iterable[str]) -> int:
+    """Replace the gear linked to ``activity_id`` (only UUIDs already present in ``gear``)."""
+    unique = sorted({u.strip() for u in gear_uuids if u and u.strip()})
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute("DELETE FROM activity_gear WHERE activity_id = %s", (int(activity_id),))
+        if not unique:
+            return 0
+        cur.execute(
+            "INSERT INTO activity_gear (activity_id, gear_uuid)"
+            " SELECT %s, g.uuid FROM gear g WHERE g.uuid = ANY(%s)"
+            " ON CONFLICT DO NOTHING",
+            (int(activity_id), unique),
+        )
+        return cur.rowcount
+
+
+def link_gear_activities(conn: Conn, gear_uuid: str, activity_ids: Iterable[int]) -> int:
+    """Link existing activities in ``activities`` to ``gear_uuid`` (idempotent)."""
+    ids = sorted({int(aid) for aid in activity_ids})
+    if not ids:
+        return 0
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO activity_gear (activity_id, gear_uuid)"
+            " SELECT a.id, %s FROM activities a WHERE a.id = ANY(%s)"
+            " ON CONFLICT DO NOTHING",
+            (gear_uuid, ids),
+        )
+        return cur.rowcount
+
+
 # Events ---------------------------------------------------------------------------------------
 
 

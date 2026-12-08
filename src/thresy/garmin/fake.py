@@ -38,6 +38,10 @@ class FakeGarminClient:
         self.stats: dict[date, Any] = {}
         self.steps: dict[date, Any] = {}
         self.personal_records: list[dict[str, Any]] = []
+        self.gear: list[dict[str, Any]] = []
+        self.gear_stats: dict[str, dict[str, Any]] = {}
+        self.activity_gear: dict[int, list[dict[str, Any]]] = {}
+        self.gear_activities: dict[str, list[dict[str, Any]]] = {}
         self.calls: list[tuple[str, Any]] = []
         self._failures: dict[str, list[BaseException | Callable[[], Any]]] = {}
 
@@ -137,6 +141,30 @@ class FakeGarminClient:
         if handled:
             return value
         return copy.deepcopy(self.personal_records)
+
+    def get_gear(self) -> list[dict[str, Any]]:
+        handled, value = self._record("get_gear")
+        if handled:
+            return value
+        return copy.deepcopy(self.gear)
+
+    def get_gear_stats(self, gear_uuid: str) -> dict[str, Any] | None:
+        handled, value = self._record("get_gear_stats", gear_uuid)
+        if handled:
+            return value
+        return copy.deepcopy(self.gear_stats.get(gear_uuid))
+
+    def get_activity_gear(self, activity_id: int) -> list[dict[str, Any]]:
+        handled, value = self._record("get_activity_gear", int(activity_id))
+        if handled:
+            return value
+        return copy.deepcopy(self.activity_gear.get(int(activity_id), []))
+
+    def get_gear_activities(self, gear_uuid: str, *, limit: int = 1000) -> list[dict[str, Any]]:
+        handled, value = self._record("get_gear_activities", gear_uuid)
+        if handled:
+            return value
+        return copy.deepcopy(self.gear_activities.get(gear_uuid, [])[:limit])
 
     # Convenience --------------------------------------------------------------------------
 

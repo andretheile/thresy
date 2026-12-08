@@ -57,6 +57,22 @@ class GarminClient(Protocol):
         """The athlete's personal records (``store.garmin_personal_records`` maps them)."""
         ...
 
+    def get_gear(self) -> list[dict[str, Any]]:
+        """All gear (shoes, bikes, ...) via Garmin's gear-service v2 list."""
+        ...
+
+    def get_gear_stats(self, gear_uuid: str) -> dict[str, Any] | None:
+        """Cumulative distance and activity count for one gear UUID."""
+        ...
+
+    def get_activity_gear(self, activity_id: int) -> list[dict[str, Any]]:
+        """Gear items linked to one activity."""
+        ...
+
+    def get_gear_activities(self, gear_uuid: str, *, limit: int = 1000) -> list[dict[str, Any]]:
+        """Activities that used ``gear_uuid`` (each summary carries ``activityId``)."""
+        ...
+
 
 def none_if_empty(payload: Any) -> Any:
     """``None`` for Garmin's empty answers (``None``, ``{}``, ``[]``), else ``payload``."""
@@ -213,3 +229,31 @@ class ConnectClient:
         if isinstance(payload, Mapping):  # documented as a dict, delivered as a list
             payload = payload.get("personalRecords") or []
         return [dict(item) for item in payload or [] if isinstance(item, Mapping)]
+
+    @_translated
+    def get_gear(self) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        start = 0
+        page_size = 100
+        while True:
+            page = self.garmin.get_gear_list(start=start, limit=page_size)
+            items = [dict(item) for item in page or [] if isinstance(item, Mapping)]
+            out.extend(items)
+            if len(items) < page_size:
+                break
+            start += page_size
+        return out
+
+    @_translated
+    def get_gear_stats(self, gear_uuid: str) -> dict[str, Any] | None:
+        return none_if_empty(self.garmin.get_gear_stats(gear_uuid))
+
+    @_translated
+    def get_activity_gear(self, activity_id: int) -> list[dict[str, Any]]:
+        items = self.garmin.get_activity_gear_v2(int(activity_id))
+        return [dict(item) for item in items or [] if isinstance(item, Mapping)]
+
+    @_translated
+    def get_gear_activities(self, gear_uuid: str, *, limit: int = 1000) -> list[dict[str, Any]]:
+        items = self.garmin.get_gear_activities(gear_uuid, limit=limit)
+        return [dict(item) for item in items or [] if isinstance(item, Mapping)]

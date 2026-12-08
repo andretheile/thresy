@@ -10,8 +10,9 @@ from thresy import migrate
 
 def test_packaged_migrations_are_discoverable() -> None:
     migrations = migrate.discover()
-    assert [m.version for m in migrations] == [1, 2, 3]
+    assert [m.version for m in migrations] == [1, 2, 3, 4]
     assert migrations[0].filename == "0001_init.sql"
+    assert migrations[-1].filename == "0004_gear.sql"
     assert migrations[0].path.parent == migrate.default_migrations_dir()
 
 
@@ -33,8 +34,15 @@ def test_contract_toml_is_valid_and_complete() -> None:
 
     db = contract["database"]
     assert db["migrate"][:3] == ["coach", "db", "migrate"]
-    assert "runs" in db["views"]
-    assert {"activities", "activity_records", "wellness_daily", "sync_state"} <= set(db["tables"])
+    assert {"runs", "shoes"} <= set(db["views"])
+    assert {
+        "activities",
+        "activity_records",
+        "activity_gear",
+        "gear",
+        "wellness_daily",
+        "sync_state",
+    } <= set(db["tables"])
 
     # Every table and view named in the contract must exist in the packaged SQL migrations.
     all_sql = "\n".join(m.path.read_text("utf-8") for m in migrate.discover())

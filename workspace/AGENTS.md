@@ -29,6 +29,7 @@ The data (`coach sql --help`; timestamps are UTC, `*_local` columns local time, 
 | `activity_laps`, `activity_records` | laps; per-second samples (`hr`, `speed_mps`, `cadence_spm`, `power_w`, `alt_m`, …): many rows, aggregate |
 | `wellness_daily` | one row per `wake_date`: `sleep_s`, `sleep_score`, `deep_s`, `rem_s`, `awake_s`, `sleep_start_utc`, `sleep_end_utc`, `hrv_night_avg`, `hrv_weekly_avg`, `hrv_status`, `hrv_balanced_low`/`_high`, `resting_hr`, `steps`, `sleep_synced_at` |
 | `personal_records` | Garmin's bests and race bests found in the data (`value` in seconds or metres) |
+| `gear`, view `shoes`, `activity_gear` | running shoes and other gear (`name`, `brand`, `model`, `status`, `total_distance_km`, `max_distance_km`) and which gear was used on each activity |
 | `planned_workouts`, `races` | the plan and the race list: change them only through `coach plan` and `coach races` |
 | `messages` | the chat log (`ts`, `direction` in/out, `text`) |
 
