@@ -12,6 +12,7 @@ Run migrations as the role that should own the tables (``coach_app``).
 from __future__ import annotations
 
 import hashlib
+import importlib.resources
 import logging
 import re
 from dataclasses import dataclass
@@ -63,8 +64,8 @@ class MigrationStatus:
 
 
 def default_migrations_dir() -> Path:
-    """``migrations/`` at the repository root (the package is installed from a checkout)."""
-    return Path(__file__).resolve().parents[2] / "migrations"
+    """Packaged ``thresy.migrations`` directory (ships inside wheels as well as checkouts)."""
+    return Path(str(importlib.resources.files("thresy.migrations")))
 
 
 def discover(directory: Path | None = None) -> list[Migration]:
@@ -99,7 +100,9 @@ def discover(directory: Path | None = None) -> list[Migration]:
 def _applied(conn: psycopg.Connection[Any]) -> dict[int, tuple[str, str, datetime]]:
     """version -> (name, checksum, applied_at) for every recorded migration."""
     with conn.cursor(row_factory=tuple_row) as cur:
-        cur.execute("SELECT to_regclass('schema_migrations') IS NOT NULL")
+        cur.execute(
+            "SELECT to_regclass(format('%I.schema_migrations', current_schema())) IS NOT NULL"
+        )
         row = cur.fetchone()
         if not row or not row[0]:
             return {}

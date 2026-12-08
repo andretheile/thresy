@@ -1,0 +1,86 @@
+# Runtime contract for hosting thresy as a data-sync package (e.g. inside Tilee).
+# Ships inside the thresy wheel; read via importlib.resources.files("thresy").joinpath("contract.toml").
+
+schema_version = 1
+
+[package]
+name = "thresy"
+extra = "core" # default install covers `coach db ...` and `coach sync ...` (wheels only)
+
+[network]
+# Exact HTTPS hosts reached by `coach sync` (via garminconnect==0.3.20). No plain HTTP.
+protocol = "https"
+hosts = [
+    "sso.garmin.com",
+    "diauth.garmin.com",
+    "connectapi.garmin.com",
+    "connect.garmin.com",
+    "mobile.integration.garmin.com",
+]
+
+[secrets]
+# Environment variables read during sign-in; never stored in database tables.
+env = [
+    "COACH_GARMIN_EMAIL",
+    "COACH_GARMIN_PASSWORD",
+]
+# Sign-in writes session state inside COACH_GARMIN_TOKEN_DIR (dir mode 0700, files mode 0600).
+# After sign-in succeeds, `coach sync once` and `coach sync backfill` use the saved token and
+# do not need the password unless the session expires.
+outputs = [
+    { path = "$COACH_GARMIN_TOKEN_DIR/garmin_tokens.json", purpose = "OAuth session tokens, refreshed in place by garminconnect", mode = "0600", persistent = true },
+    { path = "$COACH_GARMIN_TOKEN_DIR/mfa_pending.json", purpose = "Temporary SSO cookie state between step 1 and `--code` (deleted on completion, 1h TTL)", mode = "0600", persistent = false },
+]
+
+[database]
+# Database connection comes from COACH_DATABASE_URL.
+# Target schema is preserved from PGOPTIONS (e.g. `-c search_path=<schema>`), URL `options=`,
+# or COACH_DATABASE_SCHEMA. Migrations succeed as a plain role owning one schema with none of
+# coach_app / coach_agent / coach_ro present.
+env = ["COACH_DATABASE_URL"]
+schema_env = ["PGOPTIONS", "COACH_DATABASE_SCHEMA"]
+migrate = ["coach", "db", "migrate", "--json"]
+status = ["coach", "db", "status", "--json"]
+
+# Stable read surface for dashboards (all timestamps UTC except *_local and local_date / wake_date).
+views = [
+    "runs", # activities WHERE is_run + distance_km, pace_s_per_km, formatted pace
+]
+tables = [
+    "activities",       # one row per Garmin activity (id, local_date, type, is_run, distance_m, moving_s, avg_hr, ...)
+    "activity_laps",    # laps per activity (activity_id, lap_no, duration_s, dist_m, avg_hr, intensity, ...)
+    "activity_records", # per-second FIT samples (activity_id, ts, elapsed_s, lat, lon, alt_m, dist_m, speed_mps, hr, cadence_spm, power_w, ...)
+    "wellness_daily",   # one row per wake_date (sleep_s, sleep_score, deep_s, light_s, rem_s, awake_s, hrv_night_avg, hrv_weekly_avg, hrv_balanced_low/high, resting_hr, steps, sleep_synced_at)
+    "hrv_readings",     # 5-minute overnight HRV readings (ts, wake_date, value_ms)
+    "sleep_levels",     # sleep stage intervals (start_utc, end_utc, wake_date, stage)
+    "personal_records", # Garmin personal records (key, label, value, date, activity_id)
+    "sync_state",       # JSONB bookkeeping (sync_status, garmin_auth, backfill progress)
+]
+
+[commands]
+# Two-step non-interactive login (exit 0 = signed in, exit 3 = mfa_required, exit 1 = error).
+login_start = ["coach", "sync", "login", "--json"]
+login_code = ["coach", "sync", "login", "--code", "{code}", "--json"]
+
+# Incremental refresh pass. Typical steady-state pass is 5-8 HTTPS requests (~5-15 s), well
+# inside a 60 s refresh budget; handles SIGTERM cooperatively between items.
+sync_once = ["coach", "sync", "once", "--json"]
+sync_once_budget_s = 60
+
+# Resumable history import (pauses 2 s between Garmin requests by default; progress is saved
+# in sync_state so re-running after SIGTERM or rate-limit resumes cleanly).
+backfill = ["coach", "sync", "backfill", "--since", "{since}", "--json"]
+
+# Read-only status report from Postgres and token directory (makes no Garmin network calls).
+status = ["coach", "sync", "status", "--json"]
+
+[disk]
+token_dir_env = "COACH_GARMIN_TOKEN_DIR"
+token_dir_approx_bytes = 8192 # ~4-8 KB for garmin_tokens.json (+ transient mfa_pending.json)
+
+data_dir_env = "COACH_DATA_DIR"
+data_dir_layout = "fit/<YYYY>/<activity_id>.fit"
+# Measured on a 6-year archive (~8,700 km, 1,040 activities): ~243 MB of FIT files (~30 MB per
+# 1,000 km of per-second running) and ~400 MB in Postgres (~40 MB per 1,000 km).
+fit_bytes_per_1000km = 31457280
+db_bytes_per_1000km = 41943040

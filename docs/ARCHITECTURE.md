@@ -44,8 +44,7 @@ Code, comments and docs are in English. The language the coach speaks is a deplo
 ```
 AGENTS.md  CLAUDE.md  README.md  pyproject.toml  uv.lock
 docs/            architecture and per-package notes
-migrations/      NNNN_name.sql, applied in order
-src/thresy/      the Python package (see Components)
+src/thresy/      the Python package (see Components; includes migrations/ and contract.toml)
 tests/           pytest; tests/<package>/ mirrors src
 workspace/       coach workspace template
 docker/          Dockerfile(s)
@@ -58,11 +57,11 @@ legacy/          old export, ignored by git
 
 - Python 3.13, managed with `uv`. Lint and format with `ruff`. Tests with `pytest`.
 - Postgres 16. Driver: `psycopg` 3. No ORM; write SQL.
-- Migrations: plain SQL files plus a small runner that records applied files in `schema_migrations`. No Alembic.
+- Migrations: plain SQL files in `src/thresy/migrations/` plus a small runner that records applied files in `schema_migrations`. No Alembic.
 - Settings: `pydantic-settings`, environment variables prefixed `COACH_`, optional `.env`.
 - CLI: one entry point `coach` built with `typer`. Each package registers its sub-commands.
-- FIT parsing: `fitparse` (parity with the old parser). Garmin API: `garminconnect`, pinned.
-- Analysis: `pandas`, `numpy`, `matplotlib`.
+- FIT parsing: `fitdecode` (MIT, pure-Python wheel, parity with the old parser). Garmin API: `garminconnect`, pinned.
+- Analysis: `pandas`, `numpy`, `matplotlib` (optional extras; core covers `coach db` and `coach sync`).
 - The `runner` package uses the standard library only.
 
 ## Database contract

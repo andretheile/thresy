@@ -6,25 +6,60 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.13"
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.13",
+]
+# Core dependencies cover `coach db ...` and `coach sync ...` (wheels only on Linux x86_64/arm64).
 dependencies = [
-    "fitparse>=1.2.0",
+    "fitdecode>=0.11.0",
     "garminconnect==0.3.20",
-    "google-cloud-storage>=3.4",
-    "gpxpy>=1.6.2",
-    "httpx>=0.28.1",
-    "jinja2>=3.1",
-    "markdown-it-py>=4",
+    "psycopg[binary]>=3.2",
+    "pydantic-settings>=2.10",
+    "python-dotenv>=1.1",
+    "requests>=2.32",
+    "typer>=0.16",
+]
+
+[project.urls]
+Homepage = "https://github.com/andretheile/thresy"
+Repository = "https://github.com/andretheile/thresy"
+Issues = "https://github.com/andretheile/thresy/issues"
+
+[project.optional-dependencies]
+analysis = [
     "matplotlib>=3.11",
     "numpy>=2.3",
     "pandas>=2.3",
-    "psycopg[binary,pool]>=3.2",
-    "pydantic-settings>=2.10",
-    "python-dotenv>=1.1",
+]
+bridge = [
+    "markdown-it-py>=4",
+    "psycopg[pool]>=3.2",
     "python-telegram-bot>=22.0",
-    "requests>=2.32",
+]
+web = [
+    "jinja2>=3.1",
+    "markdown-it-py>=4",
+    "numpy>=2.3",
+    "pandas>=2.3",
+    "psycopg[pool]>=3.2",
     "starlette>=1.0",
-    "typer>=0.16",
     "uvicorn>=0.35",
+]
+backup = [
+    "google-cloud-storage>=3.4",
+]
+tools = [
+    "gpxpy>=1.6.2",
+    "httpx>=0.28.1",
+    "matplotlib>=3.11",
+    "numpy>=2.3",
+]
+all = [
+    "thresy[analysis,bridge,web,backup,tools]",
 ]
 
 [project.scripts]
@@ -34,6 +69,7 @@ coach = "thresy.cli:main"
 dev = [
     "pytest>=8.4",
     "ruff>=0.13",
+    "thresy[all]",
 ]
 # Only needed to compare against the old bot's Parquet files (legacy parity tests).
 legacy = [

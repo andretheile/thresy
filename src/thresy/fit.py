@@ -28,7 +28,6 @@ Differences from the old parser (all deliberate):
 from __future__ import annotations
 
 import io
-import warnings
 import zipfile
 from collections.abc import Mapping
 from dataclasses import dataclass, fields
@@ -235,12 +234,12 @@ def lap_from_values(lap_no: int, values: Mapping[str, Any]) -> Lap:
 # File parsing --------------------------------------------------------------------------------
 
 
-def _record_values(message: Any) -> dict[str, Any]:
-    """Field values of a fitparse record message, plus ``_resp`` from field 108."""
+def _message_values(message: Any, *, extract_resp_108: bool = False) -> dict[str, Any]:
+    """Field values of a fitdecode data message (optionally scaling unknown field 108)."""
     values: dict[str, Any] = {}
     for fd in message.fields:
         values[fd.name] = fd.value
-        if fd.def_num == RESP_RATE_FIELD_NUM and fd.name.startswith("unknown"):
+        if extract_resp_108 and fd.def_num == RESP_RATE_FIELD_NUM and fd.name.startswith("unknown"):
             values["_resp"] = fd.value / 100 if fd.value is not None else None
     return values
 
@@ -251,31 +250,40 @@ def parse_fit(source: str | Path | bytes | BinaryIO) -> FitData:
     Raises :class:`FitError` when the file cannot be parsed. A valid file without records
     returns empty lists.
     """
-    import fitparse  # imported lazily: keeps `coach --help` fast
+    import fitdecode  # imported lazily: keeps `coach --help` fast
 
-    src: Any = str(source) if isinstance(source, Path) else source
-    try:
-        with warnings.catch_warnings():
-            # fitparse 1.2 calls datetime.utcfromtimestamp(), deprecated since Python 3.12.
-            warnings.filterwarnings("ignore", category=DeprecationWarning, module="fitparse")
-            fit = fitparse.FitFile(src)
-            fit.parse()  # decodes every message now; get_messages() below reads the cache
-    except (fitparse.FitParseError, OSError, ValueError) as exc:
-        raise FitError(f"cannot parse FIT file: {exc}") from exc
+    src: Any
+    if isinstance(source, bytes | bytearray):
+        src = io.BytesIO(source)
+    elif isinstance(source, Path):
+        src = str(source)
+    else:
+        src = source
 
     sport = sub_sport = None
-    for message in fit.get_messages("session"):
-        values = message.get_values()
-        sport = _str_or_none(values.get("sport"))
-        sub_sport = _str_or_none(values.get("sub_sport"))
-        break
-    cadence_is_steps = sport not in RPM_CADENCE_SPORTS
+    raw_records: list[dict[str, Any]] = []
+    raw_laps: list[dict[str, Any]] = []
+    try:
+        with fitdecode.FitReader(src) as reader:
+            for frame in reader:
+                if not isinstance(frame, fitdecode.FitDataMessage):
+                    continue
+                if frame.name == "session" and sport is None:
+                    values = _message_values(frame)
+                    sport = _str_or_none(values.get("sport"))
+                    sub_sport = _str_or_none(values.get("sub_sport"))
+                elif frame.name == "record":
+                    raw_records.append(_message_values(frame, extract_resp_108=True))
+                elif frame.name == "lap":
+                    raw_laps.append(_message_values(frame))
+    except (fitdecode.FitError, OSError, ValueError) as exc:
+        raise FitError(f"cannot parse FIT file: {exc}") from exc
 
+    cadence_is_steps = sport not in RPM_CADENCE_SPORTS
     records: list[Record] = []
     seen: set[datetime] = set()
     first_ts: datetime | None = None
-    for message in fit.get_messages("record"):
-        values = _record_values(message)
+    for values in raw_records:
         if values.get("timestamp") is None:
             continue
         ts = as_utc(values["timestamp"])
@@ -287,10 +295,7 @@ def parse_fit(source: str | Path | bytes | BinaryIO) -> FitData:
             first_ts = ts
         records.append(record_from_values(values, first_ts, cadence_is_steps=cadence_is_steps))
 
-    laps = [
-        lap_from_values(n, message.get_values())
-        for n, message in enumerate(fit.get_messages("lap"), start=1)
-    ]
+    laps = [lap_from_values(n, values) for n, values in enumerate(raw_laps, start=1)]
     return FitData(sport=sport, sub_sport=sub_sport, records=records, laps=laps)
 
 

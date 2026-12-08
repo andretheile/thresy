@@ -92,3 +92,44 @@ def test_missing_url_is_a_clear_error(monkeypatch) -> None:
             db.database_url()
     finally:
         get_settings.cache_clear()
+
+
+@pytest.mark.parametrize("read_only,timeout", [(False, None), (True, 30)])
+def test_connection_options_preserves_pgoptions(
+    monkeypatch, tmp_path, read_only: bool, timeout: float | None
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("COACH_DATABASE_SCHEMA", raising=False)
+    monkeypatch.setenv("PGOPTIONS", "-c search_path=tilee_s1")
+    get_settings.cache_clear()
+    try:
+        opts = db.connection_options(
+            "postgresql://u:p@localhost/db",
+            read_only=read_only,
+            statement_timeout_s=timeout,
+        )
+        assert opts.startswith("-c search_path=tilee_s1 ")
+        assert "-c TimeZone=UTC" in opts
+        assert ("-c default_transaction_read_only=on" in opts) is read_only
+        if timeout is not None:
+            assert f"-c statement_timeout={int(timeout * 1000)}" in opts
+    finally:
+        get_settings.cache_clear()
+
+
+def test_connection_options_url_options_and_schema_setting(monkeypatch, tmp_path) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PGOPTIONS", "-c search_path=from_env")
+    monkeypatch.setenv("COACH_DATABASE_SCHEMA", "from_setting")
+    get_settings.cache_clear()
+    try:
+        opts = db.connection_options(
+            "postgresql://u:p@localhost/db?options=-c%20search_path%3Dfrom_url",
+            read_only=False,
+        )
+        assert "-c search_path=from_url" in opts
+        assert "from_env" not in opts
+        assert "-c search_path=from_setting" in opts
+        assert "-c TimeZone=UTC" in opts
+    finally:
+        get_settings.cache_clear()

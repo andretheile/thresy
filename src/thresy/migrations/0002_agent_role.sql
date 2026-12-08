@@ -6,12 +6,18 @@
 -- test harness). Run as coach_app, the owner of the database.
 
 DO $$
+DECLARE
+  sch text := current_schema();
+  is_db_owner boolean;
 BEGIN
   IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'coach_agent') THEN
-    GRANT USAGE ON SCHEMA public TO coach_agent;
+    EXECUTE format('GRANT USAGE ON SCHEMA %I TO coach_agent', sch);
 
-    GRANT SELECT ON ALL TABLES IN SCHEMA public TO coach_agent;
-    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO coach_agent;
+    EXECUTE format('GRANT SELECT ON ALL TABLES IN SCHEMA %I TO coach_agent', sch);
+    EXECUTE format(
+      'ALTER DEFAULT PRIVILEGES IN SCHEMA %I GRANT SELECT ON TABLES TO coach_agent',
+      sch
+    );
 
     GRANT INSERT ON outbox TO coach_agent;
     GRANT INSERT, UPDATE, DELETE ON planned_workouts, races, segments, segment_efforts
@@ -23,7 +29,17 @@ BEGIN
   END IF;
 
   -- No role but the owner may create temporary tables either (CREATE on the public schema is
-  -- already revoked from PUBLIC on Postgres 15+ and by the init script).
-  EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', current_database());
+  -- already revoked from PUBLIC on Postgres 15+ and by the init script). Skip when migrating as
+  -- a plain role that only owns a single schema inside a shared database.
+  SELECT pg_has_role(current_user, d.datdba, 'USAGE')
+    INTO is_db_owner
+    FROM pg_database d
+   WHERE d.datname = current_database();
+  IF is_db_owner THEN
+    EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', current_database());
+  ELSE
+    RAISE NOTICE 'current role does not own database %; REVOKE TEMPORARY skipped',
+      current_database();
+  END IF;
 END
 $$;

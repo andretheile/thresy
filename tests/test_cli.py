@@ -87,6 +87,28 @@ def test_broken_plugin_is_not_hidden(monkeypatch) -> None:
         cli.register_plugins(_fresh_root())
 
 
+def test_missing_optional_dependency_is_skipped_but_internal_error_raises(monkeypatch) -> None:
+    monkeypatch.setattr(cli, "PLUGINS", {"opt": "opt", "broken": "broken"})
+    real_import = cli.importlib.import_module
+
+    def fake_import(name: str, package: str | None = None):
+        if name == "thresy.opt.cli":
+            raise ModuleNotFoundError("No module named 'pandas'", name="pandas")
+        if name == "thresy.broken.cli":
+            raise ModuleNotFoundError(
+                "No module named 'thresy.missing_mod'", name="thresy.missing_mod"
+            )
+        return real_import(name, package)
+
+    monkeypatch.setattr(cli.importlib, "import_module", fake_import)
+    monkeypatch.setattr(cli, "PLUGINS", {"opt": "opt"})
+    assert cli.register_plugins(_fresh_root()) == []
+
+    monkeypatch.setattr(cli, "PLUGINS", {"broken": "broken"})
+    with pytest.raises(ModuleNotFoundError, match=r"thresy\.missing_mod"):
+        cli.register_plugins(_fresh_root())
+
+
 def test_help_lists_db_commands() -> None:
     result = runner.invoke(cli.get_app(), ["--help"])
     assert result.exit_code == 0

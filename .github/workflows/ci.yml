@@ -52,6 +52,23 @@ jobs:
         run: |
           docker compose -f compose.yml config --quiet
           docker compose -f compose.dev.yml config --quiet
+      - name: Verify core wheel (wheels-only, packaged migrations and contract)
+        run: |
+          uv build --wheel --out-dir /tmp/thresy-dist
+          uv venv /tmp/thresy-core --python 3.13
+          uv pip install --python /tmp/thresy-core/bin/python --only-binary :all: /tmp/thresy-dist/*.whl
+          /tmp/thresy-core/bin/coach db --help > /dev/null
+          /tmp/thresy-core/bin/coach sync --help > /dev/null
+          /tmp/thresy-core/bin/python - <<'EOF'
+          import importlib.resources, tomllib
+          from thresy import migrate
+          migs = migrate.discover()
+          assert migs and migs[0].version == 1
+          contract = tomllib.loads(
+              importlib.resources.files("thresy").joinpath("contract.toml").read_text("utf-8")
+          )
+          assert contract["network"]["protocol"] == "https"
+          EOF
 
   test:
     name: Tests

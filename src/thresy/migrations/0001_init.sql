@@ -260,11 +260,13 @@ CREATE TRIGGER sync_state_updated_at BEFORE UPDATE ON sync_state
 -- skipped with a notice so that the schema also works on a plain single-user database.
 
 DO $$
+DECLARE
+  sch text := current_schema();
 BEGIN
   IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'coach_ro') THEN
-    GRANT USAGE ON SCHEMA public TO coach_ro;
-    GRANT SELECT ON ALL TABLES IN SCHEMA public TO coach_ro;
-    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO coach_ro;
+    EXECUTE format('GRANT USAGE ON SCHEMA %I TO coach_ro', sch);
+    EXECUTE format('GRANT SELECT ON ALL TABLES IN SCHEMA %I TO coach_ro', sch);
+    EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %I GRANT SELECT ON TABLES TO coach_ro', sch);
   ELSE
     RAISE NOTICE 'role coach_ro does not exist; read-only grants skipped';
   END IF;
@@ -272,12 +274,25 @@ BEGIN
   IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'coach_app')
      AND current_user <> 'coach_app' THEN
     -- Migrations were run by another role (for example a superuser): let coach_app work anyway.
-    GRANT USAGE ON SCHEMA public TO coach_app;
-    GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA public TO coach_app;
-    GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO coach_app;
-    ALTER DEFAULT PRIVILEGES IN SCHEMA public
-      GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON TABLES TO coach_app;
-    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO coach_app;
+    EXECUTE format('GRANT USAGE ON SCHEMA %I TO coach_app', sch);
+    EXECUTE format(
+      'GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA %I TO coach_app',
+      sch
+    );
+    EXECUTE format(
+      'GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA %I TO coach_app',
+      sch
+    );
+    EXECUTE format(
+      'ALTER DEFAULT PRIVILEGES IN SCHEMA %I'
+      ' GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON TABLES TO coach_app',
+      sch
+    );
+    EXECUTE format(
+      'ALTER DEFAULT PRIVILEGES IN SCHEMA %I'
+      ' GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO coach_app',
+      sch
+    );
   END IF;
 END
 $$;

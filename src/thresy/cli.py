@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import dataclasses
 import importlib
+import importlib.util
 import json
 import os
 import sys
@@ -48,6 +49,30 @@ PLUGINS: dict[str, str | None] = {
     "backup": "backup",
     "web": "web",
 }
+
+# Optional plugins that need extra dependencies beyond the core (`coach db`, `coach sync`).
+# package -> (extra name, top-level import names that must be available)
+PLUGIN_EXTRAS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "analysis": ("analysis", ("pandas", "numpy", "matplotlib")),
+    "bridge": ("bridge", ("telegram", "markdown_it", "psycopg_pool")),
+    "backup": ("backup", ("google.cloud.storage",)),
+    "web": ("web", ("starlette", "uvicorn", "jinja2", "pandas", "numpy", "psycopg_pool")),
+}
+
+
+def _has_optional_deps(package: str) -> bool:
+    spec = PLUGIN_EXTRAS.get(package)
+    if spec is None:
+        return True
+    _, modules = spec
+    for name in modules:
+        try:
+            if importlib.util.find_spec(name) is None:
+                return False
+        except ModuleNotFoundError:
+            return False
+    return True
+
 
 JsonOption = Annotated[bool, typer.Option("--json", help="Print JSON instead of text.")]
 
@@ -172,11 +197,15 @@ def register_plugins(root: typer.Typer = app) -> list[str]:
     mounted = []
     for package, mount in PLUGINS.items():
         module_name = f"thresy.{package}.cli"
+        if module_name not in sys.modules and not _has_optional_deps(package):
+            continue  # optional extra not installed: skip quietly
         try:
             module = importlib.import_module(module_name)
         except ModuleNotFoundError as exc:
             if exc.name in (module_name, f"thresy.{package}"):
                 continue  # package not built (yet): skip quietly
+            if exc.name is not None and not exc.name.startswith("thresy"):
+                continue  # optional third-party dependency not installed
             raise
         sub = getattr(module, "app", None)
         if not isinstance(sub, typer.Typer):

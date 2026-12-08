@@ -17,9 +17,11 @@ rights without doing anything special. :func:`connect_ro` uses ``COACH_DATABASE_
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 import psycopg
+from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import RowFactory, dict_row
 
 from thresy.config import get_settings
@@ -27,8 +29,34 @@ from thresy.config import get_settings
 DEFAULT_CONNECT_TIMEOUT_S = 10
 
 
-def _options(*, read_only: bool, statement_timeout_s: float | None) -> str:
-    opts = ["-c TimeZone=UTC"]
+def _inherited_options(conninfo: str | None) -> str:
+    """Options from ``conninfo`` when present, else ``PGOPTIONS`` (matching libpq precedence)."""
+    if conninfo:
+        try:
+            raw = conninfo_to_dict(conninfo).get("options")
+        except psycopg.ProgrammingError:
+            raw = None
+        if raw:
+            return str(raw).strip()
+    return os.environ.get("PGOPTIONS", "").strip()
+
+
+def connection_options(
+    conninfo: str | None = None,
+    *,
+    read_only: bool = False,
+    statement_timeout_s: float | None = None,
+    schema: str | None = None,
+) -> str:
+    """Build libpq ``options`` preserving ``PGOPTIONS`` / URL options (such as ``search_path``)."""
+    opts: list[str] = []
+    inherited = _inherited_options(conninfo)
+    if inherited:
+        opts.append(inherited)
+    resolved_schema = schema if schema is not None else get_settings().database_schema
+    if resolved_schema:
+        opts.append(f"-c search_path={resolved_schema}")
+    opts.append("-c TimeZone=UTC")
     if read_only:
         opts.append("-c default_transaction_read_only=on")
     if statement_timeout_s is not None:
@@ -52,12 +80,15 @@ def connect(
 
     Use it as a context manager so it is closed: ``with connect() as conn: ...``.
     """
+    target = url or database_url()
     return psycopg.connect(
-        url or database_url(),
+        target,
         autocommit=autocommit,
         row_factory=row_factory,
         connect_timeout=DEFAULT_CONNECT_TIMEOUT_S,
-        options=_options(read_only=False, statement_timeout_s=statement_timeout_s),
+        options=connection_options(
+            target, read_only=False, statement_timeout_s=statement_timeout_s
+        ),
     )
 
 
@@ -73,12 +104,13 @@ def connect_ro(
     ``statement_timeout_s`` seconds (``None`` disables the limit). The ``coach_ro`` role has
     SELECT privileges only, so this is defence in depth, not the only barrier.
     """
+    target = url or database_url(read_only=True)
     return psycopg.connect(
-        url or database_url(read_only=True),
+        target,
         autocommit=True,
         row_factory=row_factory,
         connect_timeout=DEFAULT_CONNECT_TIMEOUT_S,
-        options=_options(read_only=True, statement_timeout_s=statement_timeout_s),
+        options=connection_options(target, read_only=True, statement_timeout_s=statement_timeout_s),
     )
 
 
@@ -90,10 +122,13 @@ async def connect_async(
     statement_timeout_s: float | None = None,
 ) -> psycopg.AsyncConnection[Any]:
     """Async variant of :func:`connect` / :func:`connect_ro` for asyncio code (the bridge)."""
+    target = url or database_url(read_only=read_only)
     return await psycopg.AsyncConnection.connect(
-        url or database_url(read_only=read_only),
+        target,
         autocommit=True,
         row_factory=row_factory,
         connect_timeout=DEFAULT_CONNECT_TIMEOUT_S,
-        options=_options(read_only=read_only, statement_timeout_s=statement_timeout_s),
+        options=connection_options(
+            target, read_only=read_only, statement_timeout_s=statement_timeout_s
+        ),
     )

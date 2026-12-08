@@ -22,6 +22,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
+from thresy import db
 from thresy.store import to_jsonb
 
 from .clock import Clock, SystemClock
@@ -42,7 +43,7 @@ class Repo:
             kwargs={
                 "autocommit": True,
                 "row_factory": dict_row,
-                "options": "-c TimeZone=UTC",
+                "options": db.connection_options(url, read_only=False),
                 "connect_timeout": 10,
             },
             check=AsyncConnectionPool.check_connection,
