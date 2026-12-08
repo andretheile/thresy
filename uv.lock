@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.13"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'win32'",
@@ -440,10 +440,13 @@ wheels = [
 ]
 
 [[package]]
-name = "fitparse"
-version = "1.2.0"
+name = "fitdecode"
+version = "0.11.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/61/ed/5637fe96c56d55dfa6317ab16745f9a83ef2690d093cee8f0b59f983675f/fitparse-1.2.0.tar.gz", hash = "sha256:2d691022452dea6dabad13cc6e017ca467fe8a3a895cd3ac67a50a7bb716b4a9", size = 65716, upload-time = "2020-09-07T03:27:21.926Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/87/19/1bde056f443d8ce890dbc0f0bd8a216cc9ebfda4221619767f80cf1835e2/fitdecode-0.11.0.tar.gz", hash = "sha256:52d920e50eaa76eb065b20bfd4e42f72195e894a079098dacc1cafa908cd4b83", size = 107149, upload-time = "2025-08-06T08:08:42.105Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7b/7b/75829f9b77b2546f955ec265de10de993939bf3218b5d957ca79803a2d28/fitdecode-0.11.0-py3-none-any.whl", hash = "sha256:a1bdb9b4d1e9ebac0001fc58c22fe07a3f9967ca4e13258c6ef99cdb8d697a78", size = 109961, upload-time = "2025-08-06T08:08:39.033Z" },
+]
 
 [[package]]
 name = "fonttools"
@@ -1608,8 +1611,17 @@ name = "thresy"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
-    { name = "fitparse" },
+    { name = "fitdecode" },
     { name = "garminconnect" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "pydantic-settings" },
+    { name = "python-dotenv" },
+    { name = "requests" },
+    { name = "typer" },
+]
+
+[package.optional-dependencies]
+all = [
     { name = "google-cloud-storage" },
     { name = "gpxpy" },
     { name = "httpx" },
@@ -1618,13 +1630,37 @@ dependencies = [
     { name = "matplotlib" },
     { name = "numpy" },
     { name = "pandas" },
-    { name = "psycopg", extra = ["binary", "pool"] },
-    { name = "pydantic-settings" },
-    { name = "python-dotenv" },
+    { name = "psycopg", extra = ["pool"] },
     { name = "python-telegram-bot" },
-    { name = "requests" },
     { name = "starlette" },
-    { name = "typer" },
+    { name = "uvicorn" },
+]
+analysis = [
+    { name = "matplotlib" },
+    { name = "numpy" },
+    { name = "pandas" },
+]
+backup = [
+    { name = "google-cloud-storage" },
+]
+bridge = [
+    { name = "markdown-it-py" },
+    { name = "psycopg", extra = ["pool"] },
+    { name = "python-telegram-bot" },
+]
+tools = [
+    { name = "gpxpy" },
+    { name = "httpx" },
+    { name = "matplotlib" },
+    { name = "numpy" },
+]
+web = [
+    { name = "jinja2" },
+    { name = "markdown-it-py" },
+    { name = "numpy" },
+    { name = "pandas" },
+    { name = "psycopg", extra = ["pool"] },
+    { name = "starlette" },
     { name = "uvicorn" },
 ]
 
@@ -1632,6 +1668,7 @@ dependencies = [
 dev = [
     { name = "pytest" },
     { name = "ruff" },
+    { name = "thresy", extra = ["all"] },
 ]
 legacy = [
     { name = "pyarrow" },
@@ -1639,30 +1676,40 @@ legacy = [
 
 [package.metadata]
 requires-dist = [
-    { name = "fitparse", specifier = ">=1.2.0" },
+    { name = "fitdecode", specifier = ">=0.11.0" },
     { name = "garminconnect", specifier = "==0.3.20" },
-    { name = "google-cloud-storage", specifier = ">=3.4" },
-    { name = "gpxpy", specifier = ">=1.6.2" },
-    { name = "httpx", specifier = ">=0.28.1" },
-    { name = "jinja2", specifier = ">=3.1" },
-    { name = "markdown-it-py", specifier = ">=4" },
-    { name = "matplotlib", specifier = ">=3.11" },
-    { name = "numpy", specifier = ">=2.3" },
-    { name = "pandas", specifier = ">=2.3" },
-    { name = "psycopg", extras = ["binary", "pool"], specifier = ">=3.2" },
+    { name = "google-cloud-storage", marker = "extra == 'backup'", specifier = ">=3.4" },
+    { name = "gpxpy", marker = "extra == 'tools'", specifier = ">=1.6.2" },
+    { name = "httpx", marker = "extra == 'tools'", specifier = ">=0.28.1" },
+    { name = "jinja2", marker = "extra == 'web'", specifier = ">=3.1" },
+    { name = "markdown-it-py", marker = "extra == 'bridge'", specifier = ">=4" },
+    { name = "markdown-it-py", marker = "extra == 'web'", specifier = ">=4" },
+    { name = "matplotlib", marker = "extra == 'analysis'", specifier = ">=3.11" },
+    { name = "matplotlib", marker = "extra == 'tools'", specifier = ">=3.11" },
+    { name = "numpy", marker = "extra == 'analysis'", specifier = ">=2.3" },
+    { name = "numpy", marker = "extra == 'tools'", specifier = ">=2.3" },
+    { name = "numpy", marker = "extra == 'web'", specifier = ">=2.3" },
+    { name = "pandas", marker = "extra == 'analysis'", specifier = ">=2.3" },
+    { name = "pandas", marker = "extra == 'web'", specifier = ">=2.3" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
+    { name = "psycopg", extras = ["pool"], marker = "extra == 'bridge'", specifier = ">=3.2" },
+    { name = "psycopg", extras = ["pool"], marker = "extra == 'web'", specifier = ">=3.2" },
     { name = "pydantic-settings", specifier = ">=2.10" },
     { name = "python-dotenv", specifier = ">=1.1" },
-    { name = "python-telegram-bot", specifier = ">=22.0" },
+    { name = "python-telegram-bot", marker = "extra == 'bridge'", specifier = ">=22.0" },
     { name = "requests", specifier = ">=2.32" },
-    { name = "starlette", specifier = ">=1.0" },
+    { name = "starlette", marker = "extra == 'web'", specifier = ">=1.0" },
+    { name = "thresy", extras = ["analysis", "bridge", "web", "backup", "tools"], marker = "extra == 'all'" },
     { name = "typer", specifier = ">=0.16" },
-    { name = "uvicorn", specifier = ">=0.35" },
+    { name = "uvicorn", marker = "extra == 'web'", specifier = ">=0.35" },
 ]
+provides-extras = ["analysis", "bridge", "web", "backup", "tools", "all"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "pytest", specifier = ">=8.4" },
     { name = "ruff", specifier = ">=0.13" },
+    { name = "thresy", extras = ["all"] },
 ]
 legacy = [{ name = "pyarrow", specifier = ">=21" }]
 

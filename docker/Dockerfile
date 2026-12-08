@@ -41,13 +41,12 @@ ENV UV_COMPILE_BYTECODE=1 \
 WORKDIR /app
 COPY pyproject.toml uv.lock .python-version README.md LICENSE ./
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-install-project
+    uv sync --frozen --no-dev --extra all --no-install-project
 COPY src ./src
-COPY migrations ./migrations
-# Editable install on purpose: the package finds migrations/ and workspace/ next to src/.
-# The sources are compiled here because /app is read-only for the users at run time.
+# Editable install on purpose: the package finds workspace/ next to src/ and compiles sources
+# here because /app is read-only for the users at run time.
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev \
+    uv sync --frozen --no-dev --extra all \
  && /app/.venv/bin/python -m compileall -q src
 
 # --- runtime -------------------------------------------------------------------------------------

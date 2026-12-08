@@ -7,7 +7,6 @@
 !README.md
 !LICENSE
 !src/
-!migrations/
 !workspace/
 !docker/install-agent.sh
 !docker/install-pg-client.sh

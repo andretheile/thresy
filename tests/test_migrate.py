@@ -109,3 +109,76 @@ def test_contract_migration_on_fresh_database(fresh_db) -> None:
         assert ro.execute("SELECT count(*) AS n FROM activities").fetchone()["n"] == 0
         with pytest.raises(psycopg.errors.ReadOnlySqlTransaction):
             ro.execute("INSERT INTO sync_state (key, value) VALUES ('k', '1')")
+
+
+def test_plain_single_schema_role_migrates_via_pgoptions(pg_server, monkeypatch) -> None:
+    """A plain role owning one schema (not the database) migrates cleanly via PGOPTIONS."""
+    import uuid
+
+    from psycopg import sql
+
+    from thresy.config import get_settings
+
+    suffix = uuid.uuid4().hex[:10]
+    dbname = f"thresy_tilee_{suffix}"
+    role = f"tilee_role_{suffix}"
+    schema = f"tilee_sch_{suffix}"
+    password = f"pw_{suffix}"
+
+    with pg_server.admin() as admin:
+        admin.execute(
+            sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(
+                sql.Identifier(role), sql.Literal(password)
+            )
+        )
+        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(dbname)))
+    try:
+        with pg_server.admin(dbname) as admin:
+            admin.execute(
+                sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
+                    sql.Identifier(dbname), sql.Identifier(role)
+                )
+            )
+            admin.execute(
+                sql.SQL("CREATE SCHEMA {} AUTHORIZATION {}").format(
+                    sql.Identifier(schema), sql.Identifier(role)
+                )
+            )
+            admin.execute("REVOKE CREATE ON SCHEMA public FROM PUBLIC")
+
+        plain_url = pg_server.url(user=role, password=password, dbname=dbname)
+        monkeypatch.setenv("PGOPTIONS", f"-c search_path={schema}")
+        monkeypatch.delenv("COACH_DATABASE_SCHEMA", raising=False)
+        get_settings.cache_clear()
+        try:
+            with db.connect(plain_url) as conn:
+                assert conn.execute("SELECT current_schema() AS s").fetchone()["s"] == schema
+                applied = migrate.migrate(conn)
+                assert [m.version for m in applied] == [m.version for m in migrate.discover()]
+                assert migrate.migrate(conn) == []
+                assert all(s.state == "applied" for s in migrate.status(conn))
+
+                tables = {
+                    r["tablename"]
+                    for r in conn.execute(
+                        "SELECT tablename FROM pg_tables WHERE schemaname = %s", (schema,)
+                    )
+                }
+                assert tables >= CONTRACT_TABLES
+                views = {
+                    r["viewname"]
+                    for r in conn.execute(
+                        "SELECT viewname FROM pg_views WHERE schemaname = %s", (schema,)
+                    )
+                }
+                assert "runs" in views
+                in_public = conn.execute(
+                    "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
+                ).fetchall()
+                assert in_public == []
+        finally:
+            get_settings.cache_clear()
+    finally:
+        pg_server.drop_database(dbname)
+        with pg_server.admin() as admin:
+            admin.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(role)))

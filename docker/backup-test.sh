@@ -35,7 +35,7 @@ docker run --rm -v "$PWD:/src:ro" "$NETWORK" \
       "psycopg[binary,pool]==3.3.9" "pydantic-settings==2.16.3" "typer==0.29.2" \
       "python-dotenv==1.2.4" "google-cloud-storage==3.17.1" "pytest==9.2.0"
     mkdir /work
-    cp -r /src/src /src/tests /src/migrations /src/workspace /src/pyproject.toml /work/
+    cp -r /src/src /src/tests /src/workspace /src/pyproject.toml /work/
     # Not as root, like the backup service (uid coach): root reads files a test made unreadable.
     useradd --create-home tester && chown -R tester /work
     cd /work

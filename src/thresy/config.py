@@ -59,6 +59,10 @@ class Settings(BaseSettings):
     """URL of the ``coach_agent`` role. The bridge hands it to the agent as the agent's own
     ``COACH_DATABASE_URL``; services never connect with it themselves."""
 
+    database_schema: str | None = None
+    """Optional Postgres schema for ``search_path`` (``COACH_DATABASE_SCHEMA``); alternatively
+    pass ``-c search_path=...`` through ``PGOPTIONS`` or the database URL."""
+
     data_dir: Path = Path("private/data")
     """FIT files, plots and other runtime files. ``activities.fit_path`` is relative to this."""
 
@@ -89,6 +93,15 @@ class Settings(BaseSettings):
 
     legacy_dir: Path | None = None
     """The old bot's export (``COACH_LEGACY_DIR``); used by the importer and parity tests."""
+
+    @field_validator("database_schema")
+    @classmethod
+    def _check_schema(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not value.isidentifier():
+            raise ValueError(f"invalid Postgres schema name {value!r}")
+        return value
 
     @field_validator("telegram_chat_ids", mode="before")
     @classmethod

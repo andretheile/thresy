@@ -232,7 +232,7 @@ leave `ANTHROPIC_API_KEY` unset. Backups: [docs/backup.md](docs/backup.md).
   [tile usage policy](https://operations.osmfoundation.org/policies/tiles/); the tile server sees
   which area is shown. `COACH_ROUTE_TILE_URL=none` switches them off. Thanks to both projects and
   to everyone who maps.
-- **Libraries** this project leans on most: [fitparse](https://github.com/dtcooper/python-fitparse)
+- **Libraries** this project leans on most: [fitdecode](https://github.com/polyvertex/fitdecode)
   for FIT files, [python-telegram-bot](https://python-telegram-bot.org/) for the chat,
   [psycopg](https://www.psycopg.org/) for Postgres.
 - **Other names.** Telegram, Claude, Codex, Cursor, Grok, komoot, Muse and Dots are products of

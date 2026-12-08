@@ -551,6 +551,8 @@ def db_source_factory(
     from psycopg.rows import dict_row
     from psycopg_pool import ConnectionPool
 
+    from thresy import db
+
     pool = ConnectionPool(
         conninfo=url,
         min_size=1,
@@ -561,9 +563,7 @@ def db_source_factory(
             "autocommit": True,
             "row_factory": dict_row,
             "connect_timeout": 10,
-            "options": (
-                "-c TimeZone=UTC -c default_transaction_read_only=on -c statement_timeout=20000"
-            ),
+            "options": db.connection_options(url, read_only=True, statement_timeout_s=20),
         },
         name="thresy-web",
     )
