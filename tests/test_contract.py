@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import importlib.resources
 import tomllib
 from pathlib import Path
 
+import thresy
 from thresy import migrate
+
+
+def test_version_matches_the_package_metadata() -> None:
+    assert thresy.__version__ == importlib.metadata.version("thresy")
 
 
 def test_packaged_migrations_are_discoverable() -> None:
