@@ -65,6 +65,8 @@ def test_session_database_has_contract_schema(conn) -> None:
                 (view,),
             )
         }
+        if view == "runs":  # every column of runs is listed
+            assert set(expected_cols) == actual_cols, set(expected_cols) ^ actual_cols
         assert set(expected_cols) <= actual_cols, (
             f"view {view} missing columns: {set(expected_cols) - actual_cols}"
         )

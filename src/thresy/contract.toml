@@ -80,6 +80,9 @@ tables = [
 ]
 
 [database.view_columns]
+# Personal columns of `runs`: `raw` is Garmin's whole activity summary as Garmin sent it (it can
+# hold the start coordinates and the activity's name); `name`, `location` and `fit_path` are
+# personal too. A tile must not show or share them.
 runs = [
     "id",
     "start_utc",
@@ -109,6 +112,7 @@ runs = [
     "location",
     "has_records",
     "fit_path",
+    "raw",      # Garmin's whole activity summary (jsonb); personal, see above
     "source",
     "created_at",
     "updated_at",
