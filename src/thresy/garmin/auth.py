@@ -170,9 +170,17 @@ class GarminLogin:
     constructor); tests pass a stub.
     """
 
-    def __init__(self, store: TokenStore, *, factory: GarminFactory | None = None) -> None:
+    def __init__(
+        self,
+        store: TokenStore,
+        *,
+        factory: GarminFactory | None = None,
+        retries: int | None = None,
+    ) -> None:
         self.store = store
         self.factory = factory or _default_factory
+        # garminconnect's ``retry_attempts`` (5xx and network errors; default 3) when not None
+        self.options: dict[str, Any] = {} if retries is None else {"retry_attempts": retries}
 
     def token_login(self) -> ConnectClient:
         """Log in with the saved tokens.
@@ -184,7 +192,8 @@ class GarminLogin:
         if not self.store.has_token():
             raise TokenMissing(f"no saved Garmin session in {self.store.directory}")
         self.store.ensure_private()
-        garmin = self.factory()  # no credentials: no silent password login inside the library
+        # no credentials: no silent password login inside the library
+        garmin = self.factory(**self.options)
         try:
             garmin.login(str(self.store.directory))
         except Exception as exc:
@@ -202,7 +211,7 @@ class GarminLogin:
         register_secret(password)  # e.g. typed in by `coach sync login`, not in the environment
         self.store.ensure_private()
         self.store.clear_pending_mfa()
-        garmin = self.factory(email=email, password=password, return_on_mfa=True)
+        garmin = self.factory(email=email, password=password, return_on_mfa=True, **self.options)
         try:
             status, state = garmin.login()
         except Exception as exc:
@@ -237,7 +246,7 @@ class GarminLogin:
             if pending.expired(now):
                 self.store.clear_pending_mfa()
                 raise GarminAuthError("the waiting Garmin login has expired; start a new one")
-            garmin = self.factory(return_on_mfa=True)
+            garmin = self.factory(return_on_mfa=True, **self.options)
         state = pending.client_state if pending else {}
         try:
             garmin.resume_login(state, code)

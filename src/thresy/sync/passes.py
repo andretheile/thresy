@@ -512,7 +512,8 @@ class _Pass:
         state.put(self.conn, state.GEAR, new_state)
 
     def run(self) -> PassResult:
-        self.activities()
+        if not self.stop_requested():  # the login before the pass may have used the time up
+            self.activities()
         if not self.stop_requested():
             self.wellness()
         if not self.stop_requested():

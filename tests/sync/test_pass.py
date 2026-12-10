@@ -286,9 +286,17 @@ def test_no_events_without_raise_events(conn, config, fake) -> None:
 
 def test_should_stop_ends_the_pass_between_steps(conn, config, fake) -> None:
     fake.add_activity(activity_at(5010, at(5)), original=zipped(fit_file(at(5))))
-    result = run_pass(conn, fake, config, now=at(6), should_stop=lambda: True)
+    checks = iter([False])  # the check before the first step passes, every later one stops
+    result = run_pass(conn, fake, config, now=at(6), should_stop=lambda: next(checks, True))
     assert result.stopped_early and result.new_activities == [5010]
     assert fake.call_count("download_original") == 0 and fake.call_count("get_sleep_data") == 0
+
+
+def test_should_stop_before_the_pass_makes_no_request(conn, config, fake) -> None:
+    fake.add_activity(activity_at(5010, at(5)), original=zipped(fit_file(at(5))))
+    result = run_pass(conn, fake, config, now=at(6), should_stop=lambda: True)
+    assert result.stopped_early and result.new_activities == []
+    assert fake.calls == []
 
 
 # Personal records -------------------------------------------------------------------------------

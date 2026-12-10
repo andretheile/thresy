@@ -162,11 +162,17 @@ login_code_stdin = "one line containing the 6-digit Garmin verification code (di
 login_code_pattern = "^[0-9]{6}$"
 
 # Incremental refresh pass. Typical steady-state pass is 5-8 HTTPS requests (~5-15 s).
-# `--budget-s 40` stops cooperatively between items well inside a 60 s hard kill timeout so
-# partial progress and refreshed OAuth tokens are never lost. Also refuses to run while a
-# backfill or poller holds the lock (exit 5 = busy).
-sync_once = ["coach", "sync", "once", "--budget-s", "40", "--json"]
-sync_once_budget_s = 40
+# `--budget-s 25` is checked between items (an activity file, a day of wellness, a gear call):
+# no item starts once less than a reserve is left (15 s, one request's timeout, but at most
+# half the budget: 12.5 s here, so no item starts after 12.5 s), and garminconnect's own
+# retries are off. One call under way still runs to its end (up to 15 s
+# per request), so a host that kills the run about 40 s after its start rarely cuts an item;
+# finished items are saved as they finish. garminconnect rewrites the token file (atomically)
+# whenever it refreshes the session, at any point of a run: keep the token file after ANY run
+# in which it changed, also a failed or killed one, not only after exit 0. Also refuses to run
+# while a backfill or poller holds the lock (exit 5 = busy).
+sync_once = ["coach", "sync", "once", "--budget-s", "25", "--json"]
+sync_once_budget_s = 25
 
 # Resumable history import (pauses 2 s between Garmin requests by default; progress is saved
 # in sync_state so re-running after SIGTERM or rate-limit resumes cleanly).

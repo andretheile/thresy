@@ -105,13 +105,22 @@ def test_once_budget_s_stops_cooperatively(env, monkeypatch) -> None:
     bad = invoke(sync_cli.app, ["once", "--budget-s", "0"])
     assert bad.exit_code == 2
 
-    # First call sets deadline = 100.0 + 40.0; subsequent calls are past deadline.
-    ticks = iter([100.0, 200.0, 200.0, 200.0])
-    monkeypatch.setattr(sync_cli.time, "monotonic", lambda: next(ticks, 200.0))
-    result = invoke(sync_cli.app, ["once", "--budget-s", "40", "--json"])
-    assert result.exit_code == 0, result.output
-    data = json.loads(result.output)
-    assert data["ok"] is True and data["stopped_early"] is True
+    # The first call sets the deadline: 100.0 + 40.0 - the 15 s reserve = 125.0.
+    retries: list[bool] = []
+
+    def provider(_config, **kw):
+        retries.append(kw.get("retries", True))
+        return StaticProvider(env["fake"])
+
+    monkeypatch.setattr(sync_cli, "make_provider", provider)
+    for later, stopped in ((124.0, False), (126.0, True)):  # 126 is inside 140 but in the reserve
+        ticks = iter([100.0])
+        monkeypatch.setattr(sync_cli.time, "monotonic", lambda i=ticks, t=later: next(i, t))
+        result = invoke(sync_cli.app, ["once", "--budget-s", "40", "--json"])
+        assert result.exit_code == 0, result.output
+        data = json.loads(result.output)
+        assert data["ok"] is True and data["stopped_early"] is stopped
+    assert retries == [False, False]  # garminconnect's retries are off under a budget
 
 
 def _answer_requests_in_background(env, *, delay: float = 0.3) -> threading.Thread:

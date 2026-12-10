@@ -80,7 +80,7 @@ def test_contract_toml_is_valid_and_complete() -> None:
     assert cmds["login_code_pattern"] == "^[0-9]{6}$"
     assert cmds["sync_once"][:3] == ["coach", "sync", "once"]
     assert "--budget-s" in cmds["sync_once"]
-    assert cmds["sync_once_budget_s"] == 40
+    assert cmds["sync_once_budget_s"] == 25
     assert cmds["backfill"][:3] == ["coach", "sync", "backfill"]
     assert cmds["backfill_timeout_s"] >= 21600
     assert cmds["backfill_progress"] == "ndjson"

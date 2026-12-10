@@ -36,6 +36,11 @@ AUTH_REQUIRED = 4
 BUSY = 5
 RATE_LIMITED = 75
 
+BUDGET_RESERVE_S = 15.0
+"""``once --budget-s``: no new item starts when less than this is left (at most half the
+budget). It is garminconnect's timeout for one API request, so an item that starts in time
+normally ends before the budget does."""
+
 
 # Hooks (tests replace them) -------------------------------------------------------------------
 
@@ -46,10 +51,15 @@ def make_config() -> Any:
     return SyncConfig.load()
 
 
-def make_provider(config: Any) -> Any:
+def make_provider(config: Any, *, retries: bool = True) -> Any:
+    from thresy.garmin.auth import GarminLogin, TokenStore
     from thresy.sync.auth import ClientProvider
 
-    return ClientProvider(config)
+    if retries:
+        return ClientProvider(config)
+    # garminconnect retries a failed request up to 3 times with back-off; under a budget a
+    # failure ends the item instead.
+    return ClientProvider(config, login=GarminLogin(TokenStore(config.token_dir), retries=0))
 
 
 def make_login(config: Any) -> Any:
@@ -133,7 +143,11 @@ def once(
         typer.Option(
             "--budget-s",
             metavar="SECONDS",
-            help="Stop cooperatively after this many seconds; finished items stay saved.",
+            help=(
+                "Stop cooperatively within this many seconds: no item starts when less than "
+                "15 s (at most half the budget) is left, and Garmin requests are not retried; "
+                "finished items stay saved."
+            ),
         ),
     ] = None,
     json_out: JsonOption = False,
@@ -167,7 +181,10 @@ def once(
                     code=BUSY,
                 )
             with _stop_on_sigterm() as stop:
-                deadline = time.monotonic() + budget_s if budget_s is not None else None
+                deadline = None
+                if budget_s is not None:
+                    reserve = min(BUDGET_RESERVE_S, budget_s / 2)
+                    deadline = time.monotonic() + budget_s - reserve
                 should_stop = (
                     (lambda: stop.is_set() or time.monotonic() >= deadline)
                     if deadline is not None
@@ -176,7 +193,9 @@ def once(
                 outcome, _ids = agent_requests.sync_and_answer(
                     conn,
                     config,
-                    make_provider(config),
+                    make_provider(config)
+                    if budget_s is None
+                    else make_provider(config, retries=False),
                     now=utc_now(),
                     handled_by=agent_requests.handler_name(),
                     should_stop=should_stop,

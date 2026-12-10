@@ -59,6 +59,13 @@ def test_password_login_saves_tokens_privately_and_token_login_reuses_them(offli
     assert offline.count("password_login") == 1  # no second password login
 
 
+def test_retries_option_reaches_the_library(offline, login) -> None:
+    login.start_password_login("athlete@example.invalid", "secret", now=NOW)
+    assert login.token_login().garmin.retry_attempts == 3  # the library's default
+    no_retries = GarminLogin(login.store, retries=0)
+    assert no_retries.token_login().garmin.retry_attempts == 0
+
+
 def test_rejected_token_is_an_auth_error_and_never_sends_the_password(offline, login) -> None:
     login.start_password_login("athlete@example.invalid", "secret", now=NOW)
     offline.profile_error = api_error(401)
