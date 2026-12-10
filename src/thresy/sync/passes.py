@@ -437,6 +437,17 @@ class _Pass:
     # Gear (shoes, bikes, ...) -----------------------------------------------------------
 
     def gear(self) -> None:
+        # Gear is extra data: an unexpected error in it (a payload the library refuses, ...)
+        # is a warning of the pass, not its failure. Rate limits and rejected sessions are not.
+        try:
+            self._gear()
+        except (GarminRateLimited, GarminAuthError, psycopg.OperationalError):
+            raise
+        except Exception as exc:
+            log.warning("gear not refreshed", exc_info=True)
+            self.result.warnings.append(redact(f"gear not refreshed: {type(exc).__name__}: {exc}"))
+
+    def _gear(self) -> None:
         gear_state = state.get(self.conn, state.GEAR)
         last = state.parse_time(gear_state.get("at"))
         due = last is None or self.now - last >= timedelta(hours=self.config.gear_refresh_h)

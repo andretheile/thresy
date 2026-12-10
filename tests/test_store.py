@@ -390,6 +390,13 @@ def test_store_calls_join_an_outer_transaction(conn) -> None:
 
 
 @pytestmark_db
+def test_gear_without_a_uuid_is_skipped(conn) -> None:
+    # gearPk is Garmin's numeric key, not a UUID the gear calls accept.
+    assert store.upsert_gear(conn, [{"gearPk": 12345, "gearType": "SHOES"}]) == 0
+    assert conn.execute("SELECT count(*) AS n FROM gear").fetchone()["n"] == 0
+
+
+@pytestmark_db
 def test_gear_upsert_shoes_view_and_activity_links(conn) -> None:
     shoe_uuid = "11111111-2222-3333-4444-555555555555"
     bike_uuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"

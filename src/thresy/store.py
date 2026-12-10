@@ -645,7 +645,7 @@ def upsert_personal_records(conn: Conn, records: Iterable[PersonalRecord]) -> in
 
 
 def _gear_uuid(payload: Mapping[str, Any]) -> str | None:
-    raw = payload.get("uuid") or payload.get("gearUuid") or payload.get("gearPk")
+    raw = payload.get("uuid") or payload.get("gearUuid")  # not gearPk: a number, no UUID
     if raw is None:
         return None
     text = str(raw).strip()

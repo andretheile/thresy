@@ -82,6 +82,7 @@ def none_if_empty(payload: Any) -> Any:
 
 
 NO_DATA_MESSAGE = "No data received from server"  # garminconnect's get_user_summary
+GEAR_MAX_PAGES = 10  # get_gear reads at most 10 pages of 100 items
 _STATUS_RE = re.compile(r"(?:API Error|Error|HTTP)\s*\(?(\d{3})")
 
 
@@ -235,7 +236,7 @@ class ConnectClient:
         out: list[dict[str, Any]] = []
         start = 0
         page_size = 100
-        while True:
+        for _page in range(GEAR_MAX_PAGES):  # a cap, should Garmin ever ignore ``start``
             page = self.garmin.get_gear_list(start=start, limit=page_size)
             items = [dict(item) for item in page or [] if isinstance(item, Mapping)]
             out.extend(items)

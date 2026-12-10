@@ -390,6 +390,22 @@ def test_gear_refreshes_daily_and_links_activities(conn, config, fake) -> None:
     assert fourth.gear_synced is None and any("gear" in w for w in fourth.warnings)
 
 
+def test_an_unexpected_gear_error_is_a_warning_of_the_pass(conn, config, fake) -> None:
+    fake.add_activity(activity_at(5010, at(5)), original=zipped(fit_file(at(5))))
+    fake.set_wellness(TODAY, sleep=synthetic.sleep(TODAY))
+    fake.gear = [{"uuid": "11111111-2222-3333-4444-555555555555", "gearType": "SHOES"}]
+    # The library refuses an id that is no UUID before sending anything.
+    fake.fail("get_gear_stats", ValueError("gearUUID must be a valid UUID, got: '123456'"))
+    result = run_pass(conn, fake, config, now=at(6))
+    assert result.new_activities == [5010] and result.sleep_arrived
+    assert any("gear not refreshed: ValueError" in w for w in result.warnings)
+
+    # Rate limits still end the pass.
+    fake.fail("get_gear", GarminRateLimited("429"))
+    with pytest.raises(GarminRateLimited):
+        run_pass(conn, fake, config, now=at(7, day=TODAY + timedelta(days=1)))
+
+
 # sync_once: bookkeeping, back-off, sync_failed ---------------------------------------------------
 
 
