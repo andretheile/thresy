@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import signal
 import threading
 import time
 from datetime import UTC, datetime, timedelta
@@ -270,6 +272,20 @@ def test_backfill_command(env, conn) -> None:
     assert conn.execute("SELECT count(*) AS n FROM events").fetchone()["n"] == 0
     bad = invoke(sync_cli.app, ["backfill", "--since", "yesterday"])
     assert bad.exit_code == 2
+
+
+def test_backfill_stopped_by_sigterm_exits_not_finished(env) -> None:
+    since = (env["today"] - timedelta(days=3)).isoformat()
+
+    def term_while_listing(*_args):
+        os.kill(os.getpid(), signal.SIGTERM)
+        return []
+
+    env["fake"].fail("get_activities_by_date", term_while_listing)
+    result = invoke(sync_cli.app, ["backfill", "--since", since, "--json"])
+    assert result.exit_code == sync_cli.NOT_FINISHED, result.output
+    summary = json.loads(result.output.strip().splitlines()[-1])
+    assert summary["finished"] is False and summary["stopped_early"] is True
 
 
 def test_backfill_exit_codes_for_busy_auth_and_rate_limit(env, monkeypatch) -> None:

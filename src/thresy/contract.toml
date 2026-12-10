@@ -175,7 +175,7 @@ sync_once = ["coach", "sync", "once", "--budget-s", "25", "--json"]
 sync_once_budget_s = 25
 
 # Resumable history import (pauses 2 s between Garmin requests by default; progress is saved
-# in sync_state so re-running after SIGTERM or rate-limit resumes cleanly).
+# in sync_state so re-running after SIGTERM (exit 3) or rate-limit (exit 75) resumes cleanly).
 # Two years of history takes ~2.5-3 hours; allow ~6 h (21600 s) for the job timeout.
 # With `--json`, writes NDJSON on stdout: one `{"progress": 0.42, "note": "wellness 2025-03"}`
 # line per chunk followed by a single-line JSON summary object at completion.
@@ -190,10 +190,20 @@ status = ["coach", "sync", "status", "--json"]
 ok = 0
 error = 1
 usage = 2
-mfa_required = 3  # login waits for verification code (including retry after wrong code)
+mfa_required = 3  # not finished yet: login waits for verification code (including retry after
+                  # wrong code); backfill stopped by SIGTERM before it finished (progress is
+                  # saved; run the same command to continue)
 auth_required = 4 # Garmin session missing, expired, or rejected; run login again
 busy = 5          # another sync poller, `sync once`, or `backfill` holds the advisory lock
 rate_limited = 75 # Garmin HTTP 429/427 rate limit; retry later
+
+[commands.exit_codes_by_command]
+# The codes each command can return (2 = usage is possible for every command).
+login_start = [0, 1, 2, 3, 75]
+login_code = [0, 1, 2, 3, 75]
+sync_once = [0, 1, 2, 4, 5, 75]
+backfill = [0, 1, 2, 3, 4, 5, 75]
+status = [0, 1, 2]
 
 [commands.status_schema]
 # Top-level JSON object printed by `coach sync status --json`.

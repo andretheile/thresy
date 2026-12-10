@@ -5,7 +5,8 @@ Exit codes:
 * 1: general failure
 * 2: invalid CLI arguments
 * 3: not finished yet (login waiting for its verification code, including a rejected code while
-  the pending login is still valid; or ``request --wait`` timing out)
+  the pending login is still valid; ``request --wait`` timing out; or a backfill stopped by
+  SIGTERM before it finished: run the same command to continue)
 * 4: Garmin sign-in needed (missing, expired, or rejected session)
 * 5: busy (another sync poller, ``sync once``, or ``backfill`` holds the lock)
 * 75: Garmin rate limit (HTTP 429/427), try again later
@@ -330,6 +331,8 @@ def backfill(
             f"days skipped, {result.requests} requests"
         )
         typer.echo(text)
+    if not result.finished:  # stopped by SIGTERM; progress is saved
+        raise typer.Exit(NOT_FINISHED)
 
 
 @app.command()
