@@ -11,6 +11,7 @@
 * Progress is stored in ``sync_state["backfill"]`` after every chunk and day. Running the same
   command again continues where it stopped; ``restart`` starts over. Everything is idempotent.
 * No events are raised: neither ``new_activity`` nor ``sleep_arrived``.
+* A finished backfill makes the next sync pass refresh gear and link it to all activities.
 * ``until`` is at most yesterday (local date): today belongs to the poller, which raises the
   events for it.
 """
@@ -177,6 +178,8 @@ def backfill(
     if not result.stopped_early:
         result.finished = True
         save(finished_at=state.iso(state.utc_now()))
+        # The next pass refreshes gear and links it to every activity, the imported ones too.
+        state.merge(conn, state.GEAR, at=None, linked_at=None)
     return result
 
 
