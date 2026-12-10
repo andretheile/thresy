@@ -5,7 +5,8 @@ schema_version = 1
 
 [package]
 name = "thresy"
-extra = "core" # default install covers `coach db ...` and `coach sync ...` (wheels only)
+# Default install (`pip install thresy`, no extras) covers `coach db ...` and `coach sync ...`
+# with pure-Python/binary wheels only on Linux x86_64 and arm64.
 
 [network]
 # Exact HTTPS hosts reached by `coach sync` (via garminconnect==0.3.20). No plain HTTP.
@@ -17,6 +18,9 @@ hosts = [
     "connect.garmin.com",
     "mobile.integration.garmin.com",
 ]
+# Both `requests` and `curl_cffi` inside garminconnect honour standard proxy and CA variables.
+honours_proxy_env = true # HTTPS_PROXY, HTTP_PROXY, NO_PROXY
+honours_ca_env = true    # REQUESTS_CA_BUNDLE, SSL_CERT_FILE, CURL_CA_BUNDLE
 
 [secrets]
 # Environment variables read during sign-in; never stored in database tables.
@@ -32,6 +36,16 @@ outputs = [
     { path = "$COACH_GARMIN_TOKEN_DIR/mfa_pending.json", purpose = "Temporary SSO cookie state between step 1 and `--code` (deleted on completion, 1h TTL)", mode = "0600", persistent = false },
 ]
 
+[settings]
+# By default, pydantic-settings reads `.env` from the current working directory if present.
+# Set COACH_NO_DOTENV=1 in managed/container runs to ignore any `.env` file on disk.
+dotenv_behavior = "reads .env from the working directory by default; set COACH_NO_DOTENV=1 to disable"
+no_dotenv_env = "COACH_NO_DOTENV"
+optional = [
+    { env = "COACH_TZ", default = "UTC", type = "iana_timezone", description = "Athlete IANA time zone (e.g. Europe/Berlin); determines local 'today' for sleep/wellness and activity lookback." },
+    { env = "COACH_NO_DOTENV", default = "0", type = "bool", description = "Set to 1/true to ignore any .env file in the working directory." },
+]
+
 [database]
 # Database connection comes from COACH_DATABASE_URL.
 # Target schema is preserved from PGOPTIONS (e.g. `-c search_path=<schema>`), URL `options=`,
@@ -40,16 +54,24 @@ outputs = [
 env = ["COACH_DATABASE_URL"]
 schema_env = ["PGOPTIONS", "COACH_DATABASE_SCHEMA"]
 migrate = ["coach", "db", "migrate", "--json"]
+# `coach db migrate` is quick (milliseconds when up to date) and idempotent: safe to run on
+# every startup or deploy; applied versions are tracked in schema_migrations.
+migrate_idempotent = true
 status = ["coach", "db", "status", "--json"]
 
 # Stable read surface for dashboards (all timestamps UTC except *_local and local_date / wake_date).
 views = [
-    "runs", # activities WHERE is_run + distance_km, pace_s_per_km, formatted pace
+    "runs",     # activities WHERE is_run + distance_km, pace_s_per_km, formatted pace
+    "shoes",    # gear WHERE type is shoes + max_distance_km, total_distance_km
+    "wellness", # wellness_daily without raw JSONB payloads + sleep_h
 ]
+# Underlying tables (dashboards should prefer the views above where available).
 tables = [
     "activities",       # one row per Garmin activity (id, local_date, type, is_run, distance_m, moving_s, avg_hr, ...)
     "activity_laps",    # laps per activity (activity_id, lap_no, duration_s, dist_m, avg_hr, intensity, ...)
     "activity_records", # per-second FIT samples (activity_id, ts, elapsed_s, lat, lon, alt_m, dist_m, speed_mps, hr, cadence_spm, power_w, ...)
+    "activity_gear",    # many-to-many link between activities and gear (activity_id, gear_uuid)
+    "gear",             # shoes, bikes, ... (uuid, name, brand, model, type, status, first_use_date, max_distance_m, total_distance_m, total_activities, notes)
     "wellness_daily",   # one row per wake_date (sleep_s, sleep_score, deep_s, light_s, rem_s, awake_s, hrv_night_avg, hrv_weekly_avg, hrv_balanced_low/high, resting_hr, steps, sleep_synced_at)
     "hrv_readings",     # 5-minute overnight HRV readings (ts, wake_date, value_ms)
     "sleep_levels",     # sleep stage intervals (start_utc, end_utc, wake_date, stage)
@@ -57,26 +79,158 @@ tables = [
     "sync_state",       # JSONB bookkeeping (sync_status, garmin_auth, backfill progress)
 ]
 
-[commands]
-# Two-step non-interactive login (exit 0 = signed in, exit 3 = mfa_required, exit 1 = error).
-login_start = ["coach", "sync", "login", "--json"]
-login_code = ["coach", "sync", "login", "--code", "{code}", "--json"]
+[database.view_columns]
+# Personal columns of `runs`: `raw` is Garmin's whole activity summary as Garmin sent it (it can
+# hold the start coordinates and the activity's name); `name`, `location` and `fit_path` are
+# personal too. A tile must not show or share them.
+runs = [
+    "id",
+    "start_utc",
+    "start_local",
+    "local_date",
+    "type",
+    "is_run",
+    "name",
+    "distance_m",
+    "distance_km",
+    "duration_s",
+    "moving_s",
+    "elapsed_s",
+    "pace_s_per_km",
+    "pace",
+    "avg_hr",
+    "max_hr",
+    "elev_gain_m",
+    "elev_loss_m",
+    "avg_cadence_spm",
+    "avg_power_w",
+    "vo2max",
+    "aerobic_te",
+    "anaerobic_te",
+    "training_load",
+    "calories",
+    "location",
+    "has_records",
+    "fit_path",
+    "raw",      # Garmin's whole activity summary (jsonb); personal, see above
+    "source",
+    "created_at",
+    "updated_at",
+]
+shoes = [
+    "uuid",
+    "name",
+    "brand",
+    "model",
+    "status",
+    "first_use_date",
+    "max_distance_km",
+    "total_distance_km",
+    "total_activities",
+    "notes",
+    "updated_at",
+]
+wellness = [
+    "wake_date",
+    "sleep_score",
+    "sleep_s",
+    "sleep_h",
+    "deep_s",
+    "light_s",
+    "rem_s",
+    "awake_s",
+    "sleep_start_utc",
+    "sleep_end_utc",
+    "hrv_night_avg",
+    "hrv_weekly_avg",
+    "hrv_status",
+    "hrv_balanced_low",
+    "hrv_balanced_high",
+    "resting_hr",
+    "steps",
+    "stress_avg",
+    "body_battery_charged",
+    "sleep_synced_at",
+    "updated_at",
+]
 
-# Incremental refresh pass. Typical steady-state pass is 5-8 HTTPS requests (~5-15 s), well
-# inside a 60 s refresh budget; handles SIGTERM cooperatively between items.
-sync_once = ["coach", "sync", "once", "--json"]
-sync_once_budget_s = 60
+[commands]
+# Two-step non-interactive login:
+# - login_start: exit 0 = signed in, exit 3 = mfa_required, exit 75 = rate limited, exit 1 = error
+# - login_code: reads one line from stdin (`--code -`); exit 0 = signed in,
+#   exit 3 = code rejected (waiting login still intact; ask for code again),
+#   exit 75 = rate limited, exit 1 = error (e.g. expired/missing pending login)
+login_start = ["coach", "sync", "login", "--json"]
+login_code = ["coach", "sync", "login", "--code", "-", "--json"]
+login_code_stdin = "one line containing the 6-digit Garmin verification code (digits only; surrounding whitespace ignored)"
+login_code_pattern = "^[0-9]{6}$"
+
+# Incremental refresh pass. Typical steady-state pass is 5-8 HTTPS requests (~5-15 s).
+# `--budget-s 25` is checked between items (an activity file, a day of wellness, a gear call):
+# no item starts once less than a reserve is left (15 s, one request's timeout, but at most
+# half the budget: 12.5 s here, so no item starts after 12.5 s), and garminconnect's own
+# retries are off. One call under way still runs to its end (up to 15 s
+# per request), so a host that kills the run about 40 s after its start rarely cuts an item;
+# finished items are saved as they finish. garminconnect rewrites the token file (atomically)
+# whenever it refreshes the session, at any point of a run: keep the token file after ANY run
+# in which it changed, also a failed or killed one, not only after exit 0. Also refuses to run
+# while a backfill or poller holds the lock (exit 5 = busy).
+sync_once = ["coach", "sync", "once", "--budget-s", "25", "--json"]
+sync_once_budget_s = 25
 
 # Resumable history import (pauses 2 s between Garmin requests by default; progress is saved
-# in sync_state so re-running after SIGTERM or rate-limit resumes cleanly).
+# in sync_state so re-running after SIGTERM (exit 3) or rate-limit (exit 75) resumes cleanly).
+# Two years of history takes ~2.5-3 hours; allow ~6 h (21600 s) for the job timeout.
+# With `--json`, writes NDJSON on stdout: one `{"progress": 0.42, "note": "wellness 2025-03"}`
+# line per chunk followed by a single-line JSON summary object at completion.
 backfill = ["coach", "sync", "backfill", "--since", "{since}", "--json"]
+backfill_timeout_s = 21600
+backfill_progress = "ndjson"
 
 # Read-only status report from Postgres and token directory (makes no Garmin network calls).
 status = ["coach", "sync", "status", "--json"]
 
+[commands.exit_codes]
+ok = 0
+error = 1
+usage = 2
+mfa_required = 3  # not finished yet: login waits for verification code (including retry after
+                  # wrong code); backfill stopped by SIGTERM before it finished (progress is
+                  # saved; run the same command to continue)
+auth_required = 4 # Garmin session missing, expired, or rejected; run login again
+busy = 5          # another sync poller, `sync once`, or `backfill` holds the advisory lock
+rate_limited = 75 # Garmin HTTP 429/427 rate limit; retry later
+
+[commands.exit_codes_by_command]
+# The codes each command can return (2 = usage is possible for every command).
+login_start = [0, 1, 2, 3, 75]
+login_code = [0, 1, 2, 3, 75]
+sync_once = [0, 1, 2, 4, 5, 75]
+backfill = [0, 1, 2, 3, 4, 5, 75]
+status = [0, 1, 2]
+
+[commands.status_schema]
+# Top-level JSON object printed by `coach sync status --json`.
+poller_running = "bool"
+backfill_running = "bool"
+last_success_at = "iso8601 | null"
+last_attempt_at = "iso8601 | null"
+last_error = "string | null"
+last_error_kind = "string | null" # auth | rate_limit | garmin | error
+last_error_at = "iso8601 | null"
+consecutive_failures = "int"
+last_result = "object | null" # {new_activities: [int], sleep_synced: bool, wake_date: YYYY-MM-DD}
+rate_limited_until = "iso8601 | null"
+garmin_auth = "{status: string | null, reason: string | null, updated_at: iso8601 | null, last_ok_at: iso8601 | null, password_login_paused_until: iso8601 | null}"
+token = "{present: bool | null, modified_at: iso8601 | null, waiting_for_code: bool | null}"
+requests = "{pending: int, running: int}"
+today = "{wake_date: YYYY-MM-DD, sleep_synced_at: iso8601 | null}"
+
 [disk]
 token_dir_env = "COACH_GARMIN_TOKEN_DIR"
-token_dir_approx_bytes = 8192 # ~4-8 KB for garmin_tokens.json (+ transient mfa_pending.json)
+# garminconnect==0.3.20 writes a 3-key JSON object (di_token, di_refresh_token, di_client_id),
+# typically ~2-3 KB raw (well under 5,900 bytes); mfa_pending.json is transient during sign-in.
+token_dir_approx_bytes = 4096
 
 data_dir_env = "COACH_DATA_DIR"
 data_dir_layout = "fit/<YYYY>/<activity_id>.fit"

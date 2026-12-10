@@ -1,7 +1,15 @@
 """``coach sync once|poll|backfill|login|request|status``.
 
-Exit codes: 0 success; 1 failure; 3 "not finished yet" (a login waiting for its verification
-code, or ``request --wait`` timing out while the request is still pending or running).
+Exit codes:
+* 0: success
+* 1: general failure
+* 2: invalid CLI arguments
+* 3: not finished yet (login waiting for its verification code, including a rejected code while
+  the pending login is still valid; ``request --wait`` timing out; or a backfill stopped by
+  SIGTERM before it finished: run the same command to continue)
+* 4: Garmin sign-in needed (missing, expired, or rejected session)
+* 5: busy (another sync poller, ``sync once``, or ``backfill`` holds the lock)
+* 75: Garmin rate limit (HTTP 429/427), try again later
 """
 
 from __future__ import annotations
@@ -10,13 +18,14 @@ import contextlib
 import signal
 import sys
 import threading
+import time
 from collections.abc import Iterator
 from datetime import date
 from typing import Annotated, Any
 
 import typer
 
-from thresy.cli import JsonOption, emit, fail
+from thresy.cli import JsonOption, emit, fail, to_json_line
 
 app = typer.Typer(
     help="Garmin sync: one pass, the poller, history import, login and sync requests.",
@@ -24,6 +33,14 @@ app = typer.Typer(
 )
 
 NOT_FINISHED = 3
+AUTH_REQUIRED = 4
+BUSY = 5
+RATE_LIMITED = 75
+
+BUDGET_RESERVE_S = 15.0
+"""``once --budget-s``: no new item starts when less than this is left (at most half the
+budget). It is garminconnect's timeout for one API request, so an item that starts in time
+normally ends before the budget does."""
 
 
 # Hooks (tests replace them) -------------------------------------------------------------------
@@ -35,10 +52,15 @@ def make_config() -> Any:
     return SyncConfig.load()
 
 
-def make_provider(config: Any) -> Any:
+def make_provider(config: Any, *, retries: bool = True) -> Any:
+    from thresy.garmin.auth import GarminLogin, TokenStore
     from thresy.sync.auth import ClientProvider
 
-    return ClientProvider(config)
+    if retries:
+        return ClientProvider(config)
+    # garminconnect retries a failed request up to 3 times with back-off; under a budget a
+    # failure ends the item instead.
+    return ClientProvider(config, login=GarminLogin(TokenStore(config.token_dir), retries=0))
 
 
 def make_login(config: Any) -> Any:
@@ -48,7 +70,7 @@ def make_login(config: Any) -> Any:
 
 
 @contextlib.contextmanager
-def _database(json_out: bool) -> Iterator[Any]:
+def _database(json_out: bool, *, one_line: bool = False) -> Iterator[Any]:
     import psycopg
 
     from thresy import db
@@ -57,7 +79,7 @@ def _database(json_out: bool) -> Iterator[Any]:
     try:
         conn = db.connect()
     except (ConfigError, psycopg.OperationalError) as exc:
-        raise fail(f"database: {exc}", as_json=json_out) from exc
+        raise fail(f"database: {exc}", as_json=json_out, one_line=one_line) from exc
     with conn:
         try:
             yield conn
@@ -67,6 +89,7 @@ def _database(json_out: bool) -> Iterator[Any]:
             raise fail(
                 f"database is not migrated ({detail}); run `coach db migrate`",
                 as_json=json_out,
+                one_line=one_line,
             ) from exc
 
 
@@ -83,13 +106,20 @@ def _stop_on_sigterm() -> Iterator[threading.Event]:
             signal.signal(signal.SIGTERM, previous)
 
 
-def _parse_date(value: str | None, name: str, json_out: bool) -> date | None:
+def _parse_date(
+    value: str | None, name: str, json_out: bool, *, one_line: bool = False
+) -> date | None:
     if value is None:
         return None
     try:
         return date.fromisoformat(value)
     except ValueError as exc:
-        raise fail(f"{name} must be a date like 2030-01-31", as_json=json_out, code=2) from exc
+        raise fail(
+            f"{name} must be a date like 2030-01-31",
+            as_json=json_out,
+            code=2,
+            one_line=one_line,
+        ) from exc
 
 
 def _describe_result(result: dict[str, Any]) -> str:
@@ -108,14 +138,33 @@ def _describe_result(result: dict[str, Any]) -> str:
 
 
 @app.command()
-def once(json_out: JsonOption = False) -> None:
+def once(
+    budget_s: Annotated[
+        float | None,
+        typer.Option(
+            "--budget-s",
+            metavar="SECONDS",
+            help=(
+                "Stop cooperatively within this many seconds: no item starts when less than "
+                "15 s (at most half the budget) is left, and Garmin requests are not retried; "
+                "finished items stay saved."
+            ),
+        ),
+    ] = None,
+    json_out: JsonOption = False,
+) -> None:
     """Run one sync pass now (answers pending sync requests too).
 
-    Refused while the poller runs: then use `coach sync request --wait 120`.
+    Refused while the poller or a backfill runs (exits 5): when the poller runs, use
+    `coach sync request --wait 120`.
     """
     from thresy.sync import agent_requests
+    from thresy.sync import backfill as bf
     from thresy.sync.poller import holding_lock
     from thresy.sync.state import utc_now
+
+    if budget_s is not None and budget_s <= 0:
+        raise fail("--budget-s must be positive", as_json=json_out, code=2)
 
     config = make_config()
     with _database(json_out) as conn, holding_lock(conn) as locked:
@@ -123,27 +172,51 @@ def once(json_out: JsonOption = False) -> None:
             raise fail(
                 "the sync poller is running; ask it with `coach sync request --wait 120`",
                 as_json=json_out,
+                code=BUSY,
             )
-        with _stop_on_sigterm() as stop:
-            outcome, _ids = agent_requests.sync_and_answer(
-                conn,
-                config,
-                make_provider(config),
-                now=utc_now(),
-                handled_by=agent_requests.handler_name(),
-                should_stop=stop.is_set,
-            )
+        with holding_lock(conn, bf.BACKFILL_LOCK) as backfill_locked:
+            if not backfill_locked:
+                raise fail(
+                    "a backfill is running; wait for it to finish",
+                    as_json=json_out,
+                    code=BUSY,
+                )
+            with _stop_on_sigterm() as stop:
+                deadline = None
+                if budget_s is not None:
+                    reserve = min(BUDGET_RESERVE_S, budget_s / 2)
+                    deadline = time.monotonic() + budget_s - reserve
+                should_stop = (
+                    (lambda: stop.is_set() or time.monotonic() >= deadline)
+                    if deadline is not None
+                    else stop.is_set
+                )
+                outcome, _ids = agent_requests.sync_and_answer(
+                    conn,
+                    config,
+                    make_provider(config)
+                    if budget_s is None
+                    else make_provider(config, retries=False),
+                    now=utc_now(),
+                    handled_by=agent_requests.handler_name(),
+                    should_stop=should_stop,
+                )
     result = outcome.result
     data = {
         "ok": outcome.ok,
         "error": outcome.error,
         "error_kind": outcome.error_kind,
+        "stopped_early": bool(result and result.stopped_early),
         "result": result.request_result() if result else None,
         "summary": result.summary() if result else None,
         "warnings": result.warnings if result else [],
     }
     emit(data, as_json=json_out, text=result.summary() if result else f"error: {outcome.error}")
     if not outcome.ok:
+        if outcome.error_kind == "auth":
+            raise typer.Exit(AUTH_REQUIRED)
+        if outcome.error_kind == "rate_limit":
+            raise typer.Exit(RATE_LIMITED)
         raise typer.Exit(1)
 
 
@@ -171,19 +244,41 @@ def backfill(
     ] = False,
     json_out: JsonOption = False,
 ) -> None:
-    """Import history slowly and resumably; raises no events."""
-    from thresy.garmin.errors import GarminAuthRequired, GarminError
+    """Import history slowly and resumably; raises no events.
+
+    With ``--json``, emits one single-line JSON progress object per chunk
+    (``{"progress": 0.42, "note": "wellness 2025-03"}``) followed by the final summary line.
+    """
+    from thresy.garmin.errors import (
+        GarminAuthError,
+        GarminAuthRequired,
+        GarminError,
+        GarminRateLimited,
+    )
     from thresy.sync import backfill as bf
     from thresy.sync.poller import holding_lock
     from thresy.sync.state import utc_now
 
-    first = _parse_date(since, "--since", json_out)
-    last = _parse_date(until, "--until", json_out)
+    first = _parse_date(since, "--since", json_out, one_line=json_out)
+    last = _parse_date(until, "--until", json_out, one_line=json_out)
     assert first is not None
     config = make_config()
-    with _database(json_out) as conn, holding_lock(conn, bf.BACKFILL_LOCK) as locked:
+
+    def emit_progress(progress: float, note: str) -> None:
+        typer.echo(to_json_line({"progress": progress, "note": note}))
+        sys.stdout.flush()
+
+    with (
+        _database(json_out, one_line=json_out) as conn,
+        holding_lock(conn, bf.BACKFILL_LOCK) as locked,
+    ):
         if not locked:
-            raise fail("another backfill is running", as_json=json_out)
+            raise fail(
+                "another sync or backfill is running",
+                as_json=json_out,
+                code=BUSY,
+                one_line=json_out,
+            )
         now = utc_now()
         try:
             client = make_provider(config).get(conn, now)
@@ -199,30 +294,55 @@ def backfill(
                     restart=restart,
                     now=now,
                     should_stop=stop.is_set,
+                    on_progress=emit_progress if json_out else None,
                 )
-        except GarminAuthRequired as exc:
-            raise fail(exc.reason, as_json=json_out) from exc
-        except (GarminError, bf.BackfillStopped) as exc:
-            raise fail(f"{exc} (progress is saved; run the same command to continue)",
-                       as_json=json_out) from exc  # fmt: skip
+        except GarminAuthError as exc:
+            message = exc.reason if isinstance(exc, GarminAuthRequired) else str(exc)
+            raise fail(message, as_json=json_out, code=AUTH_REQUIRED, one_line=json_out) from exc
+        except (GarminRateLimited, bf.BackfillStopped) as exc:
+            raise fail(
+                f"{exc} (progress is saved; run the same command to continue)",
+                as_json=json_out,
+                code=RATE_LIMITED,
+                one_line=json_out,
+            ) from exc
+        except GarminError as exc:
+            raise fail(
+                f"{exc} (progress is saved; run the same command to continue)",
+                as_json=json_out,
+                one_line=json_out,
+            ) from exc
         except KeyboardInterrupt as exc:
-            raise fail("interrupted; progress is saved, run the same command to continue",
-                       as_json=json_out) from exc  # fmt: skip
-    state = "finished" if result.finished else "stopped (run the same command to continue)"
-    text = (
-        f"backfill {result.since.isoformat()}..{result.until.isoformat()} {state}: "
-        f"{result.activities} activities ({result.new_activities} new), "
-        f"{result.fit_stored} FIT files stored, {result.fit_failed} failed, "
-        f"{result.wellness_days} days of wellness fetched, {result.wellness_skipped} complete "
-        f"days skipped, {result.requests} requests"
-    )
-    emit(result, as_json=json_out, text=text)
+            raise fail(
+                "interrupted; progress is saved, run the same command to continue",
+                as_json=json_out,
+                one_line=json_out,
+            ) from exc
+    if json_out:
+        typer.echo(to_json_line(result))
+        sys.stdout.flush()
+    else:
+        state = "finished" if result.finished else "stopped (run the same command to continue)"
+        text = (
+            f"backfill {result.since.isoformat()}..{result.until.isoformat()} {state}: "
+            f"{result.activities} activities ({result.new_activities} new), "
+            f"{result.fit_stored} FIT files stored, {result.fit_failed} failed, "
+            f"{result.wellness_days} days of wellness fetched, {result.wellness_skipped} complete "
+            f"days skipped, {result.requests} requests"
+        )
+        typer.echo(text)
+    if not result.finished:  # stopped by SIGTERM; progress is saved
+        raise typer.Exit(NOT_FINISHED)
 
 
 @app.command()
 def login(
     code: Annotated[
-        str | None, typer.Option("--code", help="Verification code Garmin sent you.")
+        str | None,
+        typer.Option(
+            "--code",
+            help="Verification code Garmin sent you (pass '-' to read one line from stdin).",
+        ),
     ] = None,
     restart: Annotated[
         bool, typer.Option("--restart", help="Ignore the saved session and a waiting login.")
@@ -233,15 +353,23 @@ def login(
 
     On a terminal you are asked for missing credentials and the verification code. Without
     a terminal (e.g. `docker compose exec -T sync coach sync login`) the login waits for
-    `coach sync login --code <code>`.
+    `coach sync login --code <code>` (or `--code -` with the code on stdin).
     """
     import psycopg
 
     from thresy import db
     from thresy.config import ConfigError
-    from thresy.garmin.errors import GarminError, GarminMfaRequired
+    from thresy.garmin.errors import (
+        GarminError,
+        GarminMfaCodeRejected,
+        GarminMfaRequired,
+        GarminRateLimited,
+    )
     from thresy.sync.auth import human_login
     from thresy.sync.state import utc_now
+
+    if code == "-":
+        code = sys.stdin.readline().rstrip("\r\n")
 
     config = make_config()
     interactive = sys.stdin.isatty() and not json_out
@@ -274,6 +402,18 @@ def login(
     except GarminMfaRequired as exc:
         emit({"status": "mfa_required", "message": exc.reason}, as_json=json_out, text=exc.reason)
         raise typer.Exit(NOT_FINISHED) from exc
+    except GarminMfaCodeRejected as exc:
+        message = f"Verification code rejected: {exc}"
+        emit(
+            {"status": "mfa_required", "message": message, "error": message},
+            as_json=json_out,
+            text=message,
+        )
+        raise typer.Exit(NOT_FINISHED) from exc
+    except GarminRateLimited as exc:
+        raise fail(
+            f"Garmin login rate-limited: {exc}", as_json=json_out, code=RATE_LIMITED
+        ) from exc
     except GarminError as exc:
         raise fail(f"Garmin login failed: {exc}", as_json=json_out) from exc
     finally:

@@ -59,6 +59,13 @@ def test_password_login_saves_tokens_privately_and_token_login_reuses_them(offli
     assert offline.count("password_login") == 1  # no second password login
 
 
+def test_retries_option_reaches_the_library(offline, login) -> None:
+    login.start_password_login("athlete@example.invalid", "secret", now=NOW)
+    assert login.token_login().garmin.retry_attempts == 3  # the library's default
+    no_retries = GarminLogin(login.store, retries=0)
+    assert no_retries.token_login().garmin.retry_attempts == 0
+
+
 def test_rejected_token_is_an_auth_error_and_never_sends_the_password(offline, login) -> None:
     login.start_password_login("athlete@example.invalid", "secret", now=NOW)
     offline.profile_error = api_error(401)
@@ -111,10 +118,15 @@ def test_two_step_code_flow_across_processes(offline, tmp_path) -> None:
     assert mode(store.mfa_file) == 0o600 and not store.has_token()
     assert store.load_pending_mfa() == started.pending
 
-    # Later, another process: a wrong code keeps the waiting login.
+    # Later, another process: a wrong code keeps the waiting login and raises GarminMfaCodeRejected.
+    from thresy.garmin import GarminMfaCodeRejected
+
     later = GarminLogin(TokenStore(directory))
-    with pytest.raises(GarminAuthError, match="MFA verification failed"):
+    with pytest.raises(GarminMfaCodeRejected, match="MFA verification failed"):
         later.complete_mfa("000000", now=NOW + timedelta(minutes=2))
+    assert store.load_pending_mfa() is not None
+    with pytest.raises(GarminMfaCodeRejected, match="empty"):
+        later.complete_mfa("  ", now=NOW + timedelta(minutes=2))
     assert store.load_pending_mfa() is not None
 
     client = later.complete_mfa(f" {GOOD_CODE} ", now=NOW + timedelta(minutes=3))
@@ -134,15 +146,20 @@ def test_interactive_code_on_the_same_instance(offline, login) -> None:
 
 
 def test_complete_mfa_without_or_with_an_expired_waiting_login(offline, login) -> None:
-    with pytest.raises(GarminAuthError, match="no Garmin login is waiting"):
+    from thresy.garmin import GarminMfaCodeRejected
+
+    with pytest.raises(GarminAuthError, match="no Garmin login is waiting") as info:
         login.complete_mfa(GOOD_CODE, now=NOW)
+    assert not isinstance(info.value, GarminMfaCodeRejected)
     offline.password_result = "mfa"
     login.start_password_login("athlete@example.invalid", "secret", now=NOW)
-    with pytest.raises(GarminAuthError, match="expired"):
+    with pytest.raises(GarminAuthError, match="expired") as info:
         login.complete_mfa(GOOD_CODE, now=NOW + MFA_PENDING_TTL + timedelta(seconds=1))
+    assert not isinstance(info.value, GarminMfaCodeRejected)
     assert login.store.load_pending_mfa() is None
-    with pytest.raises(GarminAuthError, match="empty"):
+    with pytest.raises(GarminAuthError, match="empty") as info:
         login.complete_mfa("  ", now=NOW)
+    assert not isinstance(info.value, GarminMfaCodeRejected)
 
 
 def test_errors_never_carry_the_sso_ticket_or_the_password(login) -> None:

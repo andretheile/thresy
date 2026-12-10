@@ -23,13 +23,19 @@ can read its own without the others failing.
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import SecretStr, field_validator
-from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    NoDecode,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
 
 SETTINGS_CONFIG = SettingsConfigDict(
     env_prefix="COACH_",
@@ -40,14 +46,36 @@ SETTINGS_CONFIG = SettingsConfigDict(
 )
 
 
+def dotenv_disabled() -> bool:
+    """True when ``COACH_NO_DOTENV`` disables reading ``.env`` from the working directory."""
+    return os.environ.get("COACH_NO_DOTENV", "").strip().lower() in ("1", "true", "yes")
+
+
+class CoachSettings(BaseSettings):
+    """Base settings class honouring ``COACH_NO_DOTENV``."""
+
+    model_config = SETTINGS_CONFIG
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        if dotenv_disabled():
+            return (init_settings, env_settings, file_secret_settings)
+        return (init_settings, env_settings, dotenv_settings, file_secret_settings)
+
+
 class ConfigError(RuntimeError):
     """A required setting is missing or invalid."""
 
 
-class Settings(BaseSettings):
+class Settings(CoachSettings):
     """Deployment settings. Every field maps to ``COACH_<FIELD_NAME_IN_UPPER_CASE>``."""
-
-    model_config = SETTINGS_CONFIG
 
     database_url: str | None = None
     """Read/write connection URL (role ``coach_app``), e.g. ``postgresql://coach_app:...@db/thresy``."""

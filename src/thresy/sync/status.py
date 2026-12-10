@@ -13,6 +13,7 @@ from typing import Any
 from thresy.garmin.auth import TokenStore
 from thresy.store import Conn
 from thresy.sync import agent_requests, state
+from thresy.sync.backfill import BACKFILL_LOCK
 from thresy.sync.config import SyncConfig
 from thresy.sync.passes import local_today
 from thresy.sync.poller import POLLER_LOCK, lock_held
@@ -41,6 +42,7 @@ def status_report(conn: Conn, config: SyncConfig, *, now: datetime | None = None
     until = state.rate_limited_until(conn)
     return {
         "poller_running": lock_held(conn, POLLER_LOCK),
+        "backfill_running": lock_held(conn, BACKFILL_LOCK),
         "last_success_at": status.get("last_success_at"),
         "last_attempt_at": status.get("last_attempt_at"),
         "last_error": status.get("last_error"),

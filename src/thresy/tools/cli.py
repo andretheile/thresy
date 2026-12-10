@@ -186,9 +186,9 @@ SQL_HELP = _help(
     statement timeout.""",
     """Main tables: activities (and the view runs, which adds distance_km, pace_s_per_km and
     pace), activity_laps, activity_records (per-second samples: many rows, aggregate them),
-    wellness_daily (one row per wake_date: sleep, HRV, resting HR, steps), hrv_readings,
-    sleep_levels, personal_records, planned_workouts, races, segments, segment_efforts,
-    messages (the chat log), agent_runs.""",
+    gear (and the view shoes), activity_gear, wellness_daily (and the view wellness; one row
+    per wake_date: sleep, HRV, resting HR, steps), hrv_readings, sleep_levels, personal_records,
+    planned_workouts, races, segments, segment_efforts, messages (the chat log), agent_runs.""",
     """Timestamps are UTC (timestamptz); columns ending in _local are local time. Last night is
     the wellness_daily row whose wake_date is today's local date.""",
     """Only the first --limit rows are printed, with a note when there were more; aggregate in

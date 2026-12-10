@@ -12,6 +12,7 @@ from thresy.garmin.errors import GarminError, GarminRateLimited
 from thresy.garmin.fake import FakeGarminClient
 from thresy.sync import state
 from thresy.sync.backfill import BackfillStopped, backfill, clamp_until
+from thresy.sync.passes import run_pass
 
 pytestmark = pytest.mark.db
 
@@ -153,3 +154,69 @@ def test_nothing_to_do(conn, tmp_path) -> None:
     fake = FakeGarminClient()
     result = backfill(conn, fake, make_config(tmp_path), since=TODAY, now=NOW)
     assert result.finished and fake.calls == []
+
+
+def test_backfill_reports_monotonic_chunk_progress(conn, tmp_path) -> None:
+    config = make_config(tmp_path)
+    fake = history()
+    events: list[tuple[float, str]] = []
+    result = backfill(
+        conn,
+        fake,
+        config,
+        since=SINCE,
+        until=TODAY,
+        now=NOW,
+        sleep=lambda _s: None,
+        on_progress=lambda p, note: events.append((p, note)),
+    )
+    assert result.finished
+    # 3 activity chunks + 3 wellness chunks for 59 days (chunk size 28).
+    assert len(events) == 6
+    progresses = [p for p, _ in events]
+    assert progresses == sorted(progresses)
+    assert progresses[0] > 0.0 and progresses[-1] == 1.0
+    assert events[0][1].startswith("activities 2030-")
+    assert events[-1][1].startswith("wellness 2030-")
+
+    # Without wellness, activity chunks span 0..1.
+    no_well: list[tuple[float, str]] = []
+    backfill(
+        conn,
+        fake,
+        config,
+        since=SINCE,
+        until=TODAY,
+        wellness=False,
+        fit=False,
+        restart=True,
+        now=NOW,
+        sleep=lambda _s: None,
+        on_progress=lambda p, note: no_well.append((p, note)),
+    )
+    assert len(no_well) == 3 and no_well[-1][0] == 1.0
+
+
+def test_a_finished_backfill_gets_the_imported_activities_linked_to_their_gear(
+    conn, tmp_path
+) -> None:
+    config = make_config(tmp_path)
+    fake = history()
+    recent = datetime(2030, 2, 28, 7, tzinfo=UTC)
+    fake.add_activity(activity_at(8100, recent), original=zipped(fit_file(recent)))
+    shoe = "11111111-2222-3333-4444-555555555555"
+    fake.gear = [{"uuid": shoe, "gearType": "SHOES", "gearStatus": "ACTIVE"}]
+    fake.gear_activities[shoe] = [{"activityId": 8000 + i} for i in range(0, 60, 10)] + [
+        {"activityId": 8100}
+    ]
+
+    def links() -> int:
+        return count(conn, "activity_gear")
+
+    # The first pass (as when the tile connects) sees only the last week: one link.
+    run_pass(conn, fake, config, now=NOW)
+    assert links() == 1
+    assert backfill(conn, fake, config, since=SINCE, now=NOW, sleep=lambda _s: None).finished
+    # The next pass, an hour later and without a new activity, links the imported ones too.
+    run_pass(conn, fake, config, now=NOW + timedelta(hours=1))
+    assert links() == 7
