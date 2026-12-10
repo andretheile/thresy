@@ -153,3 +153,44 @@ def test_nothing_to_do(conn, tmp_path) -> None:
     fake = FakeGarminClient()
     result = backfill(conn, fake, make_config(tmp_path), since=TODAY, now=NOW)
     assert result.finished and fake.calls == []
+
+
+def test_backfill_reports_monotonic_chunk_progress(conn, tmp_path) -> None:
+    config = make_config(tmp_path)
+    fake = history()
+    events: list[tuple[float, str]] = []
+    result = backfill(
+        conn,
+        fake,
+        config,
+        since=SINCE,
+        until=TODAY,
+        now=NOW,
+        sleep=lambda _s: None,
+        on_progress=lambda p, note: events.append((p, note)),
+    )
+    assert result.finished
+    # 3 activity chunks + 3 wellness chunks for 59 days (chunk size 28).
+    assert len(events) == 6
+    progresses = [p for p, _ in events]
+    assert progresses == sorted(progresses)
+    assert progresses[0] > 0.0 and progresses[-1] == 1.0
+    assert events[0][1].startswith("activities 2030-")
+    assert events[-1][1].startswith("wellness 2030-")
+
+    # Without wellness, activity chunks span 0..1.
+    no_well: list[tuple[float, str]] = []
+    backfill(
+        conn,
+        fake,
+        config,
+        since=SINCE,
+        until=TODAY,
+        wellness=False,
+        fit=False,
+        restart=True,
+        now=NOW,
+        sleep=lambda _s: None,
+        on_progress=lambda p, note: no_well.append((p, note)),
+    )
+    assert len(no_well) == 3 and no_well[-1][0] == 1.0

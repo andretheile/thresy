@@ -142,6 +142,7 @@ def backfill(
     now: datetime | None = None,
     sleep: Callable[[float], None] = time_mod.sleep,
     should_stop: Callable[[], bool] = never,
+    on_progress: Callable[[float, str], None] | None = None,
 ) -> BackfillResult:
     """Import ``since``..``until`` (inclusive; see the module docstring)."""
     now = now or state.utc_now()
@@ -164,9 +165,15 @@ def backfill(
         job.update(changes, updated_at=state.iso(state.utc_now()))
         state.put(conn, state.BACKFILL, job)
 
-    _activities(conn, client, config, job, result, call, fit, now, save, should_stop)
+    def report(progress: float, note: str) -> None:
+        if on_progress is not None:
+            on_progress(round(max(0.0, min(1.0, progress)), 4), note)
+
+    _activities(
+        conn, client, config, job, result, call, fit, wellness, now, save, should_stop, report
+    )
     if wellness and not result.stopped_early:
-        _wellness(conn, client, config, job, result, call, now, save, should_stop)
+        _wellness(conn, client, config, job, result, call, now, save, should_stop, report)
     if not result.stopped_early:
         result.finished = True
         save(finished_at=state.iso(state.utc_now()))
@@ -181,12 +188,16 @@ def _activities(
     result: BackfillResult,
     call: _Polite,
     fit: bool,
+    wellness: bool,
     now: datetime,
     save: Callable[..., None],
     should_stop: Callable[[], bool],
+    report: Callable[[float, str], None],
 ) -> None:
     done = job.get("activities_done_through")
     start = date.fromisoformat(done) + timedelta(days=1) if done else result.since
+    total_days = (result.until - result.since).days + 1
+    weight = 0.2 if wellness else 1.0
     failures = state.get(conn, state.FIT_FAILURES)
     while start <= result.until:
         if should_stop():
@@ -221,6 +232,8 @@ def _activities(
                 else:
                     result.fit_failed += 1
         save(activities_done_through=end.isoformat())
+        done_days = (end - result.since).days + 1
+        report(weight * (done_days / total_days), f"activities {end:%Y-%m}")
         start = end + timedelta(days=1)
 
 
@@ -234,9 +247,11 @@ def _wellness(
     now: datetime,
     save: Callable[..., None],
     should_stop: Callable[[], bool],
+    report: Callable[[float, str], None],
 ) -> None:
     done = job.get("wellness_done_through")
     day = date.fromisoformat(done) + timedelta(days=1) if done else result.since
+    total_days = (result.until - result.since).days + 1
     while day <= result.until:
         if should_stop():
             result.stopped_early = True
@@ -268,4 +283,7 @@ def _wellness(
         else:
             result.wellness_skipped += 1
         save(wellness_done_through=day.isoformat())
+        done_days = (day - result.since).days + 1
+        if done_days % config.backfill_chunk_days == 0 or day == result.until:
+            report(0.2 + 0.8 * (done_days / total_days), f"wellness {day:%Y-%m}")
         day += timedelta(days=1)

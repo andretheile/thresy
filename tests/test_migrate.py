@@ -37,18 +37,37 @@ def test_discover_rejects_duplicate_versions(tmp_path: Path) -> None:
 
 
 def test_session_database_has_contract_schema(conn) -> None:
+    import importlib.resources
+    import tomllib
+
     tables = {
         r["tablename"]
         for r in conn.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
     }
     assert tables >= CONTRACT_TABLES
     views = {r["viewname"] for r in conn.execute("SELECT viewname FROM pg_views")}
-    assert {"runs", "shoes"} <= views
+    assert {"runs", "shoes", "wellness"} <= views
     owners = {
         r["tableowner"]
         for r in conn.execute("SELECT tableowner FROM pg_tables WHERE schemaname = 'public'")
     }
     assert owners == {"coach_app"}
+
+    contract = tomllib.loads(
+        importlib.resources.files("thresy").joinpath("contract.toml").read_text("utf-8")
+    )
+    for view, expected_cols in contract["database"]["view_columns"].items():
+        actual_cols = {
+            r["column_name"]
+            for r in conn.execute(
+                "SELECT column_name FROM information_schema.columns"
+                " WHERE table_schema = 'public' AND table_name = %s",
+                (view,),
+            )
+        }
+        assert set(expected_cols) <= actual_cols, (
+            f"view {view} missing columns: {set(expected_cols) - actual_cols}"
+        )
 
 
 def test_migrate_is_idempotent(conn) -> None:
@@ -171,7 +190,7 @@ def test_plain_single_schema_role_migrates_via_pgoptions(pg_server, monkeypatch)
                         "SELECT viewname FROM pg_views WHERE schemaname = %s", (schema,)
                     )
                 }
-                assert {"runs", "shoes"} <= views
+                assert {"runs", "shoes", "wellness"} <= views
                 in_public = conn.execute(
                     "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
                 ).fetchall()

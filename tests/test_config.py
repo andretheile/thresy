@@ -113,3 +113,19 @@ def test_rejects_unknown_time_zone(monkeypatch) -> None:
     monkeypatch.setenv("COACH_TZ", "Mars/Olympus")
     with pytest.raises(ValidationError, match="unknown time zone"):
         Settings(_env_file=None)
+
+
+def test_no_dotenv_switch_ignores_cwd_env_file(tmp_path: Path, monkeypatch) -> None:
+    from thresy.sync.config import SyncSettings
+
+    (tmp_path / ".env").write_text(
+        "COACH_TZ=Europe/Berlin\nCOACH_SYNC_LOOKBACK_DAYS=21\n", encoding="utf-8"
+    )
+    monkeypatch.chdir(tmp_path)
+
+    assert Settings().tz == "Europe/Berlin"
+    assert SyncSettings().sync_lookback_days == 21
+
+    monkeypatch.setenv("COACH_NO_DOTENV", "1")
+    assert Settings().tz == "UTC"
+    assert SyncSettings().sync_lookback_days == 7

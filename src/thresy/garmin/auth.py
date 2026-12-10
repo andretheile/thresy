@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import Any
 
 from thresy.garmin.client import ConnectClient, translate_error
-from thresy.garmin.errors import GarminAuthError, GarminError
+from thresy.garmin.errors import GarminAuthError, GarminError, GarminMfaCodeRejected
 from thresy.logs import redact, register_secret
 
 TOKEN_FILE = "garmin_tokens.json"  # the file name garminconnect uses inside a token directory
@@ -221,13 +221,16 @@ class GarminLogin:
 
         ``garmin`` is the instance that started the login (interactive use); otherwise the
         login is rebuilt from ``mfa_pending.json``. A wrong code leaves the waiting login in
-        place so the athlete can try again. Raises :class:`GarminAuthError` when there is
-        nothing to complete or Garmin refuses the code.
+        place so the athlete can try again and raises :class:`GarminMfaCodeRejected`. Raises
+        plain :class:`GarminAuthError` when there is nothing to complete or the waiting login
+        has expired.
         """
         code = code.strip()
-        if not code:
-            raise GarminAuthError("empty verification code")
         pending = self.store.load_pending_mfa()
+        if not code:
+            if garmin is not None or (pending is not None and not pending.expired(now)):
+                raise GarminMfaCodeRejected("empty verification code")
+            raise GarminAuthError("empty verification code")
         if garmin is None:
             if pending is None:
                 raise GarminAuthError("no Garmin login is waiting for a code")
@@ -239,7 +242,10 @@ class GarminLogin:
         try:
             garmin.resume_login(state, code)
         except Exception as exc:
-            raise _as_garmin_error(exc) from exc
+            err = _as_garmin_error(exc)
+            if isinstance(err, GarminAuthError):
+                raise GarminMfaCodeRejected(str(err)) from exc
+            raise err from exc
         self._save_tokens(garmin)
         self.store.clear_pending_mfa()
         return ConnectClient(garmin)

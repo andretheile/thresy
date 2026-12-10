@@ -38,3 +38,7 @@ class GarminMfaRequired(GarminAuthRequired):
     def __init__(self, reason: str, *, method: str | None = None) -> None:
         super().__init__("mfa_required", reason)
         self.method = method
+
+
+class GarminMfaCodeRejected(GarminAuthError):
+    """Garmin rejected the verification code; the waiting login is still intact to try again."""

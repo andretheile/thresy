@@ -14,15 +14,12 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from pydantic import Field
-from pydantic_settings import BaseSettings
 
-from thresy.config import SETTINGS_CONFIG, Settings, get_settings
+from thresy.config import CoachSettings, Settings, get_settings
 
 
-class SyncSettings(BaseSettings):
+class SyncSettings(CoachSettings):
     """``COACH_SYNC_*`` environment variables (all optional)."""
-
-    model_config = SETTINGS_CONFIG
 
     sync_lookback_days: int = Field(7, ge=1)
     """Activities started in the last N local days are listed on every pass."""

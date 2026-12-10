@@ -96,6 +96,11 @@ def to_json(data: Any) -> str:
     return json.dumps(data, default=_json_default, ensure_ascii=False, indent=2)
 
 
+def to_json_line(data: Any) -> str:
+    """Serialise ``data`` as one compact JSON line (for NDJSON streaming output)."""
+    return json.dumps(data, default=_json_default, ensure_ascii=False)
+
+
 def emit(data: Any, *, as_json: bool, text: str | None = None) -> None:
     """Print ``data`` as JSON when ``as_json``; otherwise print ``text`` (or ``data``)."""
     if as_json:
@@ -104,14 +109,17 @@ def emit(data: Any, *, as_json: bool, text: str | None = None) -> None:
         typer.echo(text if text is not None else str(data))
 
 
-def fail(message: str, *, as_json: bool = False, code: int = 1) -> typer.Exit:
+def fail(
+    message: str, *, as_json: bool = False, code: int = 1, one_line: bool = False
+) -> typer.Exit:
     """Print an error (to stderr, or as ``{"error": ...}`` JSON on stdout) and return an Exit.
 
     The message is redacted (:func:`thresy.logs.redact`): it often quotes an exception, and a
     connection error can quote a database URL with its password."""
     message = logs.redact(message)
     if as_json:
-        typer.echo(to_json({"error": message}))
+        serializer = to_json_line if one_line else to_json
+        typer.echo(serializer({"error": message}))
     else:
         typer.echo(f"error: {message}", err=True)
     return typer.Exit(code)

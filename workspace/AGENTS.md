@@ -27,7 +27,7 @@ The data (`coach sql --help`; timestamps are UTC, `*_local` columns local time, 
 |---|---|
 | `activities`, view `runs` | one row per activity: `id`, `local_date`, `start_local`, `type`, `is_run`, `name`, `distance_m`, `moving_s`, `duration_s`, `avg_hr`, `max_hr`, `elev_gain_m`, `avg_cadence_spm`, `avg_power_w`, `training_load`, `has_records`; `runs` adds `distance_km`, `pace` |
 | `activity_laps`, `activity_records` | laps; per-second samples (`hr`, `speed_mps`, `cadence_spm`, `power_w`, `alt_m`, …): many rows, aggregate |
-| `wellness_daily` | one row per `wake_date`: `sleep_s`, `sleep_score`, `deep_s`, `rem_s`, `awake_s`, `sleep_start_utc`, `sleep_end_utc`, `hrv_night_avg`, `hrv_weekly_avg`, `hrv_status`, `hrv_balanced_low`/`_high`, `resting_hr`, `steps`, `sleep_synced_at` |
+| `wellness_daily`, view `wellness` | one row per `wake_date`: `sleep_s`, `sleep_score`, `deep_s`, `rem_s`, `awake_s`, `sleep_start_utc`, `sleep_end_utc`, `hrv_night_avg`, `hrv_weekly_avg`, `hrv_status`, `hrv_balanced_low`/`_high`, `resting_hr`, `steps`, `sleep_synced_at`; `wellness` adds `sleep_h` |
 | `personal_records` | Garmin's bests and race bests found in the data (`value` in seconds or metres) |
 | `gear`, view `shoes`, `activity_gear` | running shoes and other gear (`name`, `brand`, `model`, `status`, `total_distance_km`, `max_distance_km`) and which gear was used on each activity |
 | `planned_workouts`, `races` | the plan and the race list: change them only through `coach plan` and `coach races` |
