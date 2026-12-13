@@ -163,7 +163,7 @@ were taken from; they are not measurements.
 
 | model | boundaries | built on |
 | --- | --- | --- |
-| `pct_max_hr` (heart-rate default) | Z1 < 60 %, Z2 60–70, Z3 70–80, Z4 80–90, Z5 ≥ 90 % | `max_hr` |
+| `pct_max_hr` | Z1 < 60 %, Z2 60–70, Z3 70–80, Z4 80–90, Z5 ≥ 90 % | `max_hr` |
 | `pct_lthr` | Z1 < 85 %, Z2 85–90, Z3 90–95, Z4 95–100, Z5 ≥ 100 % | `lthr` |
 | `hrr` (Karvonen) | resting + 60, 70, 80, 90 % of (max − resting) | `max_hr`, `resting_hr` |
 | `pct_ftp` (Coggan) | Z1 < 55 %, Z2 55–75, Z3 75–90, Z4 90–105, Z5 105–120, Z6 120–150, Z7 ≥ 150 % | `ftp_w` |
@@ -171,12 +171,20 @@ were taken from; they are not measurements.
 
 The lowest and highest zone are open; boundaries are rounded to whole bpm, watts and seconds per
 km, and a zone runs from its `low` (inclusive) to its `high` (exclusive). Pace zones run the
-other way (Z1 is the slowest). `DEFAULT_MODELS` names the model per kind. `show --sport S`
-prints the zones in force with their basis and source (`--hr-model` picks another heart-rate
-model); in JSON each zone is `{zone, name, low_bpm, high_bpm}` (`_w` for power, `_s_per_km` for
-pace), and `missing` says why a kind has none. For evaluations: `zones_in_force(conn, sport,
-day)` returns the same, and `time_in_zones(zone_set, values, durations)` the time and share per
-zone of a series (seconds per sample, missing values counted apart).
+other way (Z1 is the slowest).
+
+**Which heart-rate model.** A stored value beats an observed one (`default_hr_model`):
+`pct_lthr` when an LTHR is in force for the sport (its own or one for every sport, whatever
+its source); else `hrr` when maximum and resting heart rate are both stored, not observed; else
+`pct_max_hr`, on the stored maximum heart rate or, without one, the observed one. `--hr-model`
+overrides the choice. Power and pace have one model each.
+
+`show --sport S` prints the zones in force with their basis and source, and a line naming the
+heart-rate model and why it was chosen (`hr_model: {model, reason}` in JSON). In JSON each zone
+is `{zone, name, low_bpm, high_bpm}` (`_w` for power, `_s_per_km` for pace), and `missing` says
+why a kind has none. For evaluations: `zones_in_force(conn, sport, day)` returns the same
+zones, chosen by the same rule, and `time_in_zones(zone_set, values, durations)` the time and
+share per zone of a series (seconds per sample, missing values counted apart).
 
 ## Output conventions
 

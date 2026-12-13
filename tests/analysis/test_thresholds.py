@@ -152,13 +152,13 @@ def test_all_in_force_lists_stored_and_observed(conn) -> None:
 
 def test_zones_in_force(conn) -> None:
     th.add(conn, "max_hr", 190, valid_from=date(2030, 1, 1))
-    th.add(conn, "resting_hr", 50, valid_from=date(2030, 1, 1))
     th.add(conn, "threshold_pace_s_per_km", 300, valid_from=date(2030, 1, 1), sport="run")
     run = zones.zones_in_force(conn, "run", D)
     assert run.hr.model == "pct_max_hr" and run.hr.source == "manual"
     assert run.hr.zones[1].low == 114  # 60 % of 190
     assert run.pace.zones[-1].high == 300 and run.power is None
     assert run.missing == {"power": "no ftp_w stored for run"}
+    th.add(conn, "resting_hr", 50, valid_from=date(2030, 1, 1))
     hrr = zones.zones_in_force(conn, "run", D, hr_model="hrr")
     assert [t.metric for t in hrr.hr.basis] == ["max_hr", "resting_hr"]
     ride = zones.zones_in_force(conn, "ride", D, hr_model="pct_lthr")
@@ -169,6 +169,55 @@ def test_zones_in_force(conn) -> None:
     assert data["hr"]["basis"][0]["metric"] == "max_hr"
     with pytest.raises(ValueError, match="unknown heart-rate model"):
         zones.zones_in_force(conn, "run", D, hr_model="karvonen")
+
+
+def hr_model(conn, sport: str | None = "run") -> tuple[str, str, str]:
+    """The default heart-rate model on day D, its reason, and the sources it was built on."""
+    in_force = zones.zones_in_force(conn, sport, D)
+    values = th.for_sport(conn, D, sport)
+    model, reason = zones.default_hr_model(values)
+    assert in_force.hr is not None and in_force.hr.model == model
+    return model, reason, in_force.hr.source
+
+
+def test_a_stored_value_beats_an_observed_one_for_the_hr_model(conn) -> None:
+    # Only observed values: % of the observed maximum.
+    runs_with_max_hr(conn, [180, 182, 185, 186, 188])
+    resting(conn, [50] * 7)
+    model, reason, source = hr_model(conn)
+    assert (model, source) == ("pct_max_hr", "observed")
+    assert reason == "no lthr or max_hr stored; max_hr is observed"
+    # A stored maximum with an observed resting heart rate: still % of max, now stored.
+    th.add(conn, "max_hr", 192, valid_from=date(2030, 1, 1))
+    model, reason, source = hr_model(conn)
+    assert (model, source) == ("pct_max_hr", "manual")
+    assert "resting_hr is not stored" in reason
+    # Both stored: heart-rate reserve.
+    th.add(conn, "resting_hr", 48, valid_from=date(2030, 1, 1), source="garmin")
+    model, reason, source = hr_model(conn)
+    assert (model, source) == ("hrr", "manual+garmin")
+    assert reason == "no lthr stored; max_hr and resting_hr are both stored"
+    # An LTHR for another sport does not count; one for the sport (any source) does.
+    th.add(conn, "lthr", 160, valid_from=date(2030, 1, 1), sport="ride")
+    assert hr_model(conn)[0] == "hrr"
+    assert hr_model(conn, "ride")[:2] == ("pct_lthr", "lthr is stored for ride (manual)")
+    th.add(conn, "lthr", 170, valid_from=date(2030, 1, 1), source="estimate")
+    assert hr_model(conn)[:2] == ("pct_lthr", "lthr is stored for every sport (estimate)")
+    assert hr_model(conn, None)[0] == "pct_lthr"
+    # --hr-model still overrides.
+    assert zones.zones_in_force(conn, "run", D, hr_model="pct_max_hr").hr.model == "pct_max_hr"
+
+
+def test_lthr_beats_an_observed_max_hr(conn) -> None:
+    """The case found on real data: an LTHR stored, the maximum only observed."""
+    runs_with_max_hr(conn, [180, 182, 185, 186, 188])
+    th.add(conn, "lthr", 170, valid_from=date(2030, 1, 1), sport="run")
+    model, reason, source = hr_model(conn)
+    assert (model, reason, source) == ("pct_lthr", "lthr is stored for run (manual)", "manual")
+    assert zones.default_hr_model({}) == (
+        "pct_max_hr",
+        "no lthr stored, and no max_hr stored or observed",
+    )
 
 
 # The command, with the agent's role -------------------------------------------------------------
@@ -192,11 +241,15 @@ def test_the_agent_sets_shows_and_deletes_thresholds(conn, env) -> None:
         "threshold_pace_s_per_km": 245,
     }
     assert shown["zones"]["hr"]["model"] == "pct_max_hr"
+    assert shown["hr_model"] == {
+        "model": "pct_max_hr",
+        "reason": "no lthr stored; resting_hr is not stored, so no heart-rate reserve",
+    }
     assert shown["zones"]["pace"]["zones"][-1]["high_s_per_km"] == 245
     assert shown["zones"]["power"] is None  # ftp_w is for rides
 
     everything = ok(["athlete", "thresholds", "show", "--day", "2030-05-01"], env)
-    assert everything["zones"] is None
+    assert everything["zones"] is None and everything["hr_model"] is None
     assert [t["metric"] for t in everything["thresholds"]] == [
         "max_hr", "threshold_pace_s_per_km", "ftp_w",
     ]  # fmt: skip
@@ -238,3 +291,21 @@ def test_the_read_only_role_may_not_write(conn, test_db, tmp_path, monkeypatch) 
     assert result.exit_code == 1
     assert "may not change the thresholds" in json.loads(result.output)["error"]
     assert ok(["athlete", "thresholds", "history"], env)["thresholds"] == []
+
+
+def test_show_names_the_hr_model_and_why(conn, env) -> None:
+    ok(["athlete", "thresholds", "set", "lthr", "170", "--sport", "run", "--from", "2030-01-01"],
+       env)  # fmt: skip
+    runs_with_max_hr(conn, [180, 182, 185, 186, 188])
+    args = ["athlete", "thresholds", "show", "--sport", "run", "--day", "2030-05-01"]
+    shown = ok(args, env)
+    assert shown["hr_model"] == {"model": "pct_lthr", "reason": "lthr is stored for run (manual)"}
+    assert shown["zones"]["hr"]["model"] == "pct_lthr"
+    assert [b["metric"] for b in shown["zones"]["hr"]["basis"]] == ["lthr"]
+    asked = ok([*args, "--hr-model", "pct_max_hr"], env)
+    assert asked["hr_model"] == {"model": "pct_max_hr", "reason": "asked for with --hr-model"}
+    assert asked["zones"]["hr"]["source"] == "observed"
+    text = coach(args, env)
+    assert text.exit_code == 0, text.output
+    assert "HR zones (pct_lthr; lthr 170 bpm manual)" in text.output
+    assert "heart-rate model pct_lthr: lthr is stored for run (manual)" in text.output

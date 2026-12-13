@@ -43,3 +43,24 @@ def test_invalid_values_are_rejected(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("COACH_SYNC_LOOKBACK_DAYS", "0")
     with pytest.raises(ValueError, match="lookback"):
         SyncSettings()
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_every_sync_setting_reaches_the_container_and_the_example() -> None:
+    """A COACH_SYNC_* setting missing from compose.yml cannot be set in production; one missing
+    from .env.example is undiscoverable. The example may list rarer ones by suffix
+    (`_PR_REFRESH_H`) in its "also" note."""
+    compose = (ROOT / "compose.yml").read_text("utf-8")
+    sync_block = compose.split("\n  sync:\n", 1)[1].split("\n  bridge:\n", 1)[0]
+    example = (ROOT / ".env.example").read_text("utf-8")
+    names = [
+        f"COACH_{field.upper()}" for field in SyncSettings.model_fields if field.startswith("sync_")
+    ]
+    assert "COACH_SYNC_GEAR_REFRESH_H" in names
+    missing_compose = [n for n in names if f"\n      {n}:" not in sync_block]
+    missing_example = [
+        n for n in names if n not in example and n.removeprefix("COACH_SYNC") not in example
+    ]
+    assert missing_compose == [] and missing_example == []

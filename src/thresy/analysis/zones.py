@@ -17,10 +17,12 @@ value falls into a zone. Boundaries are rounded to whole bpm, watts and seconds 
 holds values from its ``low`` (inclusive) to its ``high`` (exclusive). Pace zones run the other
 way: Z1 is the slowest, so its ``low`` is the largest number of seconds per km.
 
-:data:`DEFAULT_MODELS` names the model used per kind when none is asked for. The heart-rate
-default is ``pct_max_hr`` because maximum heart rate always has a value when the athlete records
-heart rate: the stored one, else the observed fallback of :mod:`thresy.analysis.thresholds`
-(labelled ``observed``, never treated as measured).
+**Which heart-rate model** when none is asked for (:func:`default_hr_model`): a stored value
+beats an observed one. ``pct_lthr`` when an LTHR is in force for the sport (any stored source);
+else ``hrr`` when maximum and resting heart rate are both stored (not observed); else
+``pct_max_hr`` (:data:`DEFAULT_MODELS`), on the stored maximum heart rate or, without one, the
+observed fallback of :mod:`thresy.analysis.thresholds` (labelled ``observed``, never treated as
+measured). Power and pace have one model each.
 
 Standard library and psycopg only (no pandas), so the bridge can use it.
 """
@@ -56,7 +58,10 @@ DEFAULT_MODELS: dict[str, str] = {
     "power": "pct_ftp",
     "pace": "pct_threshold_pace",
 }
-"""The model used per kind of zone when none is asked for."""
+"""The model per kind when none is asked for. For heart rate this is the last resort:
+:func:`default_hr_model` prefers ``pct_lthr`` and ``hrr`` when their thresholds are stored."""
+HR_MODEL_PREFERENCE: tuple[str, ...] = ("pct_lthr", "hrr", "pct_max_hr")
+"""The heart-rate models in the order :func:`default_hr_model` tries them."""
 
 UNITS: dict[str, str] = {"hr": "bpm", "power": "w", "pace": "s_per_km"}
 """The unit of each kind's boundaries; JSON keys carry it (``low_bpm``, ``high_w``, ...)."""
@@ -266,6 +271,30 @@ def build_hr(model: str, values: Mapping[str, th.Threshold | None]) -> ZoneSet |
     raise ValueError(f"unknown heart-rate model {model!r}; use one of {', '.join(HR_MODELS)}")
 
 
+def _stored(t: th.Threshold | None) -> bool:
+    return t is not None and t.source != th.OBSERVED
+
+
+def default_hr_model(values: Mapping[str, th.Threshold | None]) -> tuple[str, str]:
+    """The heart-rate model to use when none is asked for, and why, from the resolved
+    ``lthr``, ``max_hr`` and ``resting_hr``: a stored value beats an observed one.
+
+    ``pct_lthr`` when an LTHR is in force (LTHR is never observed); else ``hrr`` when maximum
+    and resting heart rate are both stored; else ``pct_max_hr`` (on an observed maximum when
+    none is stored)."""
+    lthr, max_hr, resting = values.get("lthr"), values.get("max_hr"), values.get("resting_hr")
+    if lthr is not None:
+        where = f"for {lthr.sport}" if lthr.sport else "for every sport"
+        return "pct_lthr", f"lthr is stored {where} ({lthr.source})"
+    if _stored(max_hr) and _stored(resting):
+        return "hrr", "no lthr stored; max_hr and resting_hr are both stored"
+    if max_hr is None:
+        return "pct_max_hr", "no lthr stored, and no max_hr stored or observed"
+    if max_hr.source == th.OBSERVED:
+        return "pct_max_hr", "no lthr or max_hr stored; max_hr is observed"
+    return "pct_max_hr", "no lthr stored; resting_hr is not stored, so no heart-rate reserve"
+
+
 def zones_in_force(
     conn: psycopg.Connection[Any],
     sport: str | None,
@@ -277,14 +306,16 @@ def zones_in_force(
     from the thresholds in force then (:func:`thresy.analysis.thresholds.resolve`, observed
     fallbacks included), each with its basis and source.
 
-    Heart rate: ``hr_model`` (default :data:`DEFAULT_MODELS`). Power: from ``ftp_w`` for the
-    sport. Pace: from ``threshold_pace_s_per_km``, only for sports shown as pace per km (run,
-    walk)."""
-    model = hr_model or DEFAULT_MODELS["hr"]
-    if model not in HR_MODELS:
-        raise ValueError(f"unknown heart-rate model {model!r}; use one of {', '.join(HR_MODELS)}")
+    Heart rate: ``hr_model``, else :func:`default_hr_model` (a stored LTHR, then stored maximum
+    and resting heart rate, then the maximum heart rate, observed if need be). Power: from
+    ``ftp_w`` for the sport. Pace: from ``threshold_pace_s_per_km``, only for sports shown as
+    pace per km (run, walk)."""
+    if hr_model is not None and hr_model not in HR_MODELS:
+        known = ", ".join(HR_MODELS)
+        raise ValueError(f"unknown heart-rate model {hr_model!r}; use one of {known}")
     needed = {"max_hr", "lthr", "resting_hr", "ftp_w", "threshold_pace_s_per_km"}
     values = {name: th.resolve(conn, name, day, sport) for name in sorted(needed)}
+    model = hr_model or default_hr_model(values)[0]
     missing: dict[str, str] = {}
     hr = build_hr(model, values)
     if isinstance(hr, str):
