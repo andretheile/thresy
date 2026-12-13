@@ -327,6 +327,19 @@ def _history(h: dict[str, Any] | None, show: Any = None) -> str:
     return "  own history: " + (own_history_text(h, show) if show else own_history_text(h))
 
 
+HRV_HELP = c.paragraphs(
+    """Nightly HRV (Garmin's night average, rMSSD in ms) against Garmin's balanced range and
+    against the athlete's own baseline, per wake date.""",
+    """Baseline: mean and SD of ln(rMSSD) over the 60 nights before a night (at least 14). A
+    night is low or high beyond 1 SD; the 7-night mean is low or high outside mean +- 0.5 SD
+    (the normal range). Also the 7-night CV, streaks below the range and below the baseline,
+    the first 3 h of the night to --end (awake periods left out, as coach analysis night), its
+    place among the nights of the year, and for each race and hard day the nights until HRV was
+    back in the range and back to the baseline.""",
+    """Definitions and sources: docs/analysis/recovery.md (hrv).""",
+)
+
+
 @catalog.evaluation(
     "coach analysis hrv [--days N] [--end D] [--plot]",
     question=(
@@ -347,20 +360,14 @@ def _history(h: dict[str, Any] | None, show: Any = None) -> str:
     ),
     doc="docs/analysis/recovery.md#hrv",
 )
-@app.command()
+@app.command(help=HRV_HELP)
 def hrv(
     days: DaysOption = 28,
     end: EndOption = None,
     plot: PlotOption = False,
     json_out: JsonOption = False,
 ) -> None:
-    """Nightly HRV against Garmin's balanced range and the athlete's own baseline.
-
-    Baseline: mean and SD of ln(rMSSD) over the 60 nights before a night. A night is low or
-    high beyond 1 SD; the 7-night mean is low or high outside mean +- 0.5 SD (the normal
-    range). Also the 7-night CV, streaks below the range and below the baseline, the first 3 h
-    of last night, and for each race and hard day the nights until HRV was back in the range.
-    """
+    """Nightly HRV against Garmin's balanced range and the athlete's own baseline."""
     from thresy.analysis import fmt
     from thresy.analysis import hrv as hv
 
@@ -486,6 +493,17 @@ def hrv(
     c.out(result, json_out, text)
 
 
+RHR_HELP = c.paragraphs(
+    """Resting heart rate per wake date against its 7-day and 60-day baselines, as a z-score.""",
+    """A day is elevated at z >= 1 against the mean and SD of the final values of the 60 days
+    before it; the 7-day baseline is the mean of the 7 days before. Also the last 7 days
+    against the 60-day mean and the days in a row elevated.""",
+    """Today's value (and a recent day's until the sync has read its stats again after the day
+    ended) is provisional: Garmin recomputes it during the day. It is marked * and left out of
+    every baseline. Definitions: docs/analysis/recovery.md (rhr).""",
+)
+
+
 @catalog.evaluation(
     "coach analysis rhr [--days N] [--end D] [--plot]",
     question=(
@@ -497,20 +515,14 @@ def hrv(
     outputs=("latest", "trend", "streaks", "daily", "provisional_resting_hr", "own_history"),
     doc="docs/analysis/recovery.md#rhr",
 )
-@app.command()
+@app.command(help=RHR_HELP)
 def rhr(
     days: DaysOption = 28,
     end: EndOption = None,
     plot: PlotOption = False,
     json_out: JsonOption = False,
 ) -> None:
-    """Resting heart rate against its 7-day and 60-day baselines, as a z-score.
-
-    A day is elevated at z >= 1 against the mean and SD of the 60 days before it. Today's
-    value (and a recent day's until the sync has read its stats again after the day ended) is
-    provisional: Garmin recomputes it during the day. It is marked * and left out of every
-    baseline.
-    """
+    """Resting heart rate against its 7-day and 60-day baselines, as a z-score."""
     from thresy.analysis import fmt
     from thresy.analysis import rhr as rh
 
@@ -597,6 +609,17 @@ def rhr(
     c.out(result, json_out, text)
 
 
+SLEEP_HELP = c.paragraphs(
+    """Sleep per wake date: duration, Garmin's score and the stage shares; timing consistency;
+    sleep debt.""",
+    """Timing: SD of sleep start, end and mid-sleep in local time, and the shift between
+    work-day and free-day nights (wake date Saturday or Sunday), the social jet lag.""",
+    """Debt: the last 7 and 14 nights against the athlete's own median sleep time of the 60
+    nights before them (+ debt, - surplus), not against an assumed need. Definitions:
+    docs/analysis/recovery.md (sleep).""",
+)
+
+
 @catalog.evaluation(
     "coach analysis sleep [--days N] [--end D]",
     question=(
@@ -609,19 +632,13 @@ def rhr(
     outputs=("latest", "summary", "timing", "debt", "nights", "own_history"),
     doc="docs/analysis/recovery.md#sleep",
 )
-@app.command()
+@app.command(help=SLEEP_HELP)
 def sleep(
     days: DaysOption = 28,
     end: EndOption = None,
     json_out: JsonOption = False,
 ) -> None:
-    """Sleep duration, score and stage shares; timing consistency; sleep debt.
-
-    Timing: SD of sleep start, end and mid-sleep, and the shift between work-day and free-day
-    nights (wake date Saturday or Sunday), the social jet lag. Debt: the last 7 and 14 nights
-    against the athlete's own median sleep time of the 60 nights before them, not against an
-    assumed need.
-    """
+    """Sleep duration, score and stage shares; timing consistency; sleep debt."""
     from thresy.analysis import fmt
     from thresy.analysis import sleep as sl
 
@@ -722,6 +739,18 @@ def _signed_hours(seconds: float | None) -> str:
     return ("+" if seconds >= 0 else "-") + _hours(abs(seconds))
 
 
+READINESS_HELP = c.paragraphs(
+    """Today (or --date) in components, each against the athlete's own normal, with a plain
+    verdict: low, normal or high. They say where a value lies, not whether it is good.""",
+    """HRV (last night against the 60-night baseline, and the 7-night mean), resting heart rate
+    (z against 60 days, provisional marked), last night's sleep (against the own median of 60
+    nights), acute load (the 7 days before against the own 7-day sums of the year) and days
+    since the last race or hard day.""",
+    """No combined score; Garmin's own training readiness is not read yet (garmin: null).
+    Definitions: docs/analysis/recovery.md (readiness).""",
+)
+
+
 @catalog.evaluation(
     "coach analysis readiness [--date D]",
     question=(
@@ -734,21 +763,14 @@ def _signed_hours(seconds: float | None) -> str:
     outputs=("components", "deviations", "missing", "garmin"),
     doc="docs/analysis/recovery.md#readiness",
 )
-@app.command()
+@app.command(help=READINESS_HELP)
 def readiness(
     on: Annotated[
         str | None, typer.Option("--date", help="The day YYYY-MM-DD (default: today).")
     ] = None,
     json_out: JsonOption = False,
 ) -> None:
-    """Today in components, each against the athlete's own normal, with a plain verdict.
-
-    HRV (last night against the 60-night baseline), resting heart rate (z against 60 days,
-    provisional marked), last night's sleep (against the own median), acute load (the 7 days
-    before against the own 7-day sums of the year) and days since the last hard session. Low,
-    normal and high say where a value lies, not whether it is good. No combined score;
-    Garmin's own training readiness is not read yet (garmin: null).
-    """
+    """Today in components, each against the athlete's own normal, with a plain verdict."""
     from thresy.analysis import fmt
     from thresy.analysis import readiness as rd
 
@@ -839,6 +861,16 @@ def readiness(
     c.out(result, json_out, text)
 
 
+ILLNESS_HELP = c.paragraphs(
+    """The early-warning pattern of a coming illness: resting HR up, HRV down, night breathing
+    rate up. A training signal, not a diagnosis.""",
+    """Per wake date: resting HR at least 5 bpm above its 60-day mean on 2 or more days in a row;
+    HRV below its baseline (z < -1); the night's breathing rate at least 1 per minute above its
+    60-night mean (left out when the stored sleep data hold none). A day matches when 2 or more
+    fire. Definitions: docs/analysis/recovery.md (illness-watch).""",
+)
+
+
 @catalog.evaluation(
     "coach analysis illness-watch [--days N] [--end D]",
     question=(
@@ -850,19 +882,13 @@ def readiness(
     outputs=("matches", "daily", "components", "thresholds", "latest"),
     doc="docs/analysis/recovery.md#illness-watch",
 )
-@app.command("illness-watch")
+@app.command("illness-watch", help=ILLNESS_HELP)
 def illness_watch(
     days: DaysOption = 14,
     end: EndOption = None,
     json_out: JsonOption = False,
 ) -> None:
-    """The early-warning pattern: resting HR up, HRV down, night breathing rate up.
-
-    A training signal, not a diagnosis. Resting HR at least 5 bpm above its 60-day mean on 2
-    or more days in a row; HRV below its baseline (z < -1); the night's breathing rate at least
-    1 per minute above its 60-night mean (left out when the sleep data hold none). A day
-    matches when 2 or more of them fire.
-    """
+    """The early-warning pattern: resting HR up, HRV down, night breathing rate up."""
     from thresy.analysis import fmt
     from thresy.analysis import illness as il
 
