@@ -1,0 +1,205 @@
+"""The Garmin feed registry: every method exists and takes its arguments, identity fields go,
+and ``fetch_feed`` reaches only Connect API paths (the library runs offline)."""
+
+from __future__ import annotations
+
+import inspect
+from datetime import date
+
+import garminconnect
+import pytest
+from garminconnect.client import Client
+
+from tests.garmin.offline import OfflineGarmin, api_error
+from thresy.garmin import ConnectClient, GarminError, GarminNotFound, feeds
+from thresy.garmin.fake import FakeGarminClient
+from thresy.garmin.feeds import FEEDS, HISTORY_FEEDS, CallContext
+
+D = date(2030, 1, 2)
+CTX = CallContext(day=D, today=D, activity_id=123456)
+
+LEFT_OUT = ("golf", "badge", "challenge", "alarm", "message", "solar", "ecg", "privacy")
+
+
+def test_names_are_unique_and_methods_exist_with_matching_signatures() -> None:
+    names = [f.name for f in FEEDS]
+    assert len(names) == len(set(names)) and not set(names) & set(HISTORY_FEEDS)
+    for feed in FEEDS:
+        method = getattr(garminconnect.Garmin, feed.method)
+        args, kwargs = feed.call(CTX)
+        inspect.signature(method).bind(None, *args, **kwargs)  # None stands in for self
+        if feed.history is not None:
+            assert feed.scope == "day" and feed.history_name in HISTORY_FEEDS
+            history = getattr(garminconnect.Garmin, feed.history.method)
+            args, kwargs = feed.history_call(D, date(2030, 1, 29))
+            inspect.signature(history).bind(None, *args, **kwargs)
+            assert 1 <= feed.history.chunk_days <= 28
+        assert feed.refresh_h > 0 or feed.scope == "activity"
+
+
+def test_day_and_history_arguments_are_iso_strings() -> None:
+    for feed in FEEDS:
+        args, kwargs = feed.call(CTX)
+        for value in (*args, *kwargs.values()):
+            assert not isinstance(value, date)  # the library validates "YYYY-MM-DD" strings
+        if feed.scope == "day":
+            assert "2030-01-02" in args or "2030-01-02" in kwargs.values()
+
+
+def test_left_out_feeds_are_not_registered() -> None:
+    for feed in FEEDS:
+        for word in LEFT_OUT:
+            assert word not in feed.method and word not in feed.name
+
+
+def test_strip_identity_removes_names_contacts_locations_serials_and_credentials() -> None:
+    payload = {
+        "displayName": "x",
+        "fullName": "x",
+        "userProfilePK": 1,
+        "nested": [
+            {"ownerDisplayName": "x", "ownerProfileImageUrlSmall": "u", "value": 41},
+            {"contact": "someone@example.invalid", "kept": "plain text"},
+        ],
+        "deviceSerialNumber": "s",
+        "location": {"lat": 1.0},
+        "weatherLocationName": "x",
+        "accessToken": "t",
+        "emails": ["someone@example.invalid", "not an email"],
+        "calendarDate": "2030-01-02",
+        "trainingStatus": {"LoadFocus": 3, "userName": "x"},
+    }
+    assert feeds.strip_identity(payload) == {
+        "userProfilePK": 1,
+        "nested": [{"value": 41}, {"kept": "plain text"}],
+        "calendarDate": "2030-01-02",
+        "trainingStatus": {"LoadFocus": 3},
+    }
+    assert feeds.strip_identity([1, "a"]) == [1, "a"]
+    assert feeds.strip_identity(None) is None
+
+
+def test_parse_names_and_select() -> None:
+    assert feeds.parse_names(None) is None
+    assert feeds.parse_names("all") is None and feeds.parse_names(" ") is None
+    assert feeds.parse_names("stress, devices ,stress") == ("stress", "devices")
+    with pytest.raises(ValueError, match="unknown Garmin feed"):
+        feeds.parse_names("stress,nope")
+    assert [f.name for f in feeds.select(("devices", "stress"))] == ["stress", "devices"]
+    assert len(feeds.select(None, ("stress",))) == len(FEEDS) - 1
+    assert feeds.method_for("training_status_history") == "get_weekly_training_status"
+    with pytest.raises(ValueError):
+        feeds.method_for("get_user_profile")
+
+
+def test_activity_feeds_apply_by_type_and_required_columns() -> None:
+    sets = feeds.get("exercise_sets")
+    assert sets.applies_to("strength_training") and not sets.applies_to("running")
+    power = feeds.get("power_time_in_zones")
+    assert not power.applies_to("cycling", {"avg_power_w": None})
+    assert power.applies_to("cycling", {"avg_power_w": 180})
+    assert feeds.get("typed_splits").applies_to(None)
+    assert not feeds.get("stress").applies_to("running")
+    # With a sport-family function, families decide.
+    assert sets.applies_to("weird_gym_thing", family_of=lambda _t: "strength")
+    assert not sets.applies_to("strength_training", family_of=lambda _t: "run")
+
+
+def test_cost_estimates() -> None:
+    day = feeds.requests_per_day([f for f in FEEDS if f.scope != "activity"])
+    assert 50 < day < 400
+    assert feeds.requests_per_day([feeds.get("activity")], activities_per_day=2) == 2
+    assert feeds.history_requests_per_year(FEEDS) == sum(
+        14 * f.requests for f in FEEDS if f.history
+    )
+
+
+# Through the real library, offline ------------------------------------------------------------
+
+
+@pytest.fixture
+def offline(monkeypatch) -> OfflineGarmin:
+    test = OfflineGarmin(monkeypatch)
+
+    def no_network(*_args, **_kwargs):
+        raise AssertionError("a feed method left the Connect API GET path")
+
+    monkeypatch.setattr(Client, "request", no_network)
+    monkeypatch.setattr(Client, "post", no_network)
+    monkeypatch.setattr(Client, "put", no_network)
+    monkeypatch.setattr(Client, "delete", no_network)
+    return test
+
+
+@pytest.fixture
+def client(offline) -> ConnectClient:
+    garmin = garminconnect.Garmin()
+    garmin.display_name = "synthetic-user"
+    garmin.unit_system = "metric"
+    return ConnectClient(garmin)
+
+
+def every_call() -> list[tuple[str, tuple, dict]]:
+    calls = []
+    for feed in FEEDS:
+        args, kwargs = feed.call(CTX)
+        calls.append((feed.name, args, kwargs))
+        if feed.history is not None:
+            args, kwargs = feed.history_call(D, date(2030, 1, 29))
+            calls.append((feed.history_name, args, kwargs))
+    return calls
+
+
+@pytest.mark.parametrize(("name", "args", "kwargs"), every_call(), ids=lambda v: str(v)[:40])
+def test_every_feed_call_reaches_only_connect_api_paths(offline, client, name, args, kwargs):
+    offline.routes["/"] = []  # also ends the paging of list methods
+    client.fetch_feed(name, *args, **kwargs)
+    paths = offline.paths()
+    assert paths, f"{name} made no request"
+    for path in paths:
+        assert path.startswith("/") and "//" not in path, path  # connectapi.garmin.com only
+    # No hidden extra requests. The time zone lookup of methods that need the athlete's
+    # today (only lactate_threshold) happens once per client.
+    expected = feeds.BY_NAME[name].requests if name in feeds.BY_NAME else 1
+    lookups = [p for p in paths if p.startswith("/userprofile-service/userprofile/personal-")]
+    assert len(paths) - len(lookups) == expected, paths
+    assert len(lookups) <= (1 if name == "lactate_threshold" else 0), paths
+
+
+def test_fetch_feed_refuses_unregistered_names(client) -> None:
+    with pytest.raises(ValueError, match="unknown Garmin feed"):
+        client.fetch_feed("delete_activity", 1)
+
+
+def test_fetch_feed_translates_errors_and_empties(offline, client) -> None:
+    offline.routes["/"] = api_error(403)
+    with pytest.raises(GarminError) as info:
+        client.fetch_feed("hill_score", "2030-01-02")
+    assert "403" in str(info.value) and not isinstance(info.value, GarminNotFound)
+    offline.routes["/"] = api_error(404)
+    with pytest.raises(GarminNotFound):
+        client.fetch_feed("hill_score", "2030-01-02")
+    offline.routes["/"] = {}
+    assert client.fetch_feed("hill_score", "2030-01-02") is None
+
+
+# The fake ---------------------------------------------------------------------------------------
+
+
+def test_fake_serves_payloads_by_argument_prefix_and_counts_calls() -> None:
+    fake = FakeGarminClient()
+    fake.set_feed("user_profile", {"weight": 70})
+    fake.set_feed("stress", {"avg": 30})
+    fake.set_feed("stress", {"avg": 40}, D)
+    assert fake.fetch_feed("user_profile") == {"weight": 70}
+    assert fake.fetch_feed("stress", "2030-01-02") == {"avg": 40}
+    assert fake.fetch_feed("stress", "2030-01-03") == {"avg": 30}
+    assert fake.fetch_feed("spo2", "2030-01-03") is None
+    fake.fail_feed("stress", api_error(500), args=(D,))
+    with pytest.raises(garminconnect.GarminConnectConnectionError):
+        fake.fetch_feed("stress", "2030-01-02")
+    assert fake.fetch_feed("stress", "2030-01-02") == {"avg": 40}
+    assert fake.feed_calls("stress") == [("2030-01-02",), ("2030-01-03",)] + [("2030-01-02",)] * 2
+    assert fake.call_count("fetch_feed") == 6
+    with pytest.raises(ValueError):
+        fake.fetch_feed("nope")

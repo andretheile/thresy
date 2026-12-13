@@ -7,6 +7,11 @@ class GarminError(RuntimeError):
     """A Garmin request failed (network, server error, unexpected answer)."""
 
 
+class GarminNetworkError(GarminError):
+    """The request did not get an answer (network failure, timeout) or Garmin's servers
+    failed (HTTP 5xx, after the library's own retries): worth trying again later."""
+
+
 class GarminNotFound(GarminError):
     """The requested resource does not exist (HTTP 404), e.g. an activity without a file."""
 

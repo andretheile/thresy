@@ -6,10 +6,11 @@ sync code (for example the legacy importer)::
     fake = FakeGarminClient()
     fake.add_activity(summary, original=zip_bytes)
     fake.set_wellness(day, sleep=..., hrv=..., stats=...)
+    fake.set_feed("training_status", {...}, "2030-01-02")   # fetch_feed("training_status", ...)
     run_pass(conn, fake, config)
 
 Every call is recorded in :attr:`FakeGarminClient.calls`. :meth:`fail` makes a method raise,
-for error-path tests.
+:meth:`fail_feed` one feed, for error-path tests.
 """
 
 from __future__ import annotations
@@ -19,7 +20,13 @@ from collections.abc import Callable, Mapping
 from datetime import date
 from typing import Any
 
+from thresy.garmin import feeds
+from thresy.garmin.client import none_if_empty
 from thresy.garmin.errors import GarminNotFound
+
+
+def _arg(value: Any) -> Any:
+    return value.isoformat() if isinstance(value, date) else value
 
 
 def _local_date(summary: Mapping[str, Any]) -> date | None:
@@ -42,8 +49,10 @@ class FakeGarminClient:
         self.gear_stats: dict[str, dict[str, Any]] = {}
         self.activity_gear: dict[int, list[dict[str, Any]]] = {}
         self.gear_activities: dict[str, list[dict[str, Any]]] = {}
+        self.feeds: dict[str, dict[tuple[Any, ...], Any]] = {}
         self.calls: list[tuple[str, Any]] = []
         self._failures: dict[str, list[BaseException | Callable[[], Any]]] = {}
+        self._feed_failures: dict[str, list[tuple[tuple[Any, ...], Any]]] = {}
 
     # Setting up ---------------------------------------------------------------------------
 
@@ -73,6 +82,22 @@ class FakeGarminClient:
         ):
             if value is not None:
                 store[day] = value
+
+    def set_feed(self, feed: str, payload: Any, *args: Any) -> None:
+        """Serve ``payload`` from ``fetch_feed(feed, ...)`` for calls whose positional
+        arguments start with ``args`` (dates may be given as :class:`date`); without ``args``
+        for every call of the feed. The longest matching ``args`` wins."""
+        feeds.method_for(feed)  # a registered name
+        self.feeds.setdefault(feed, {})[tuple(_arg(a) for a in args)] = payload
+
+    def fail_feed(
+        self, feed: str, *errors: BaseException | Callable[[], Any], args: tuple[Any, ...] = ()
+    ) -> None:
+        """Make the next calls of ``feed`` (whose arguments start with ``args``) raise
+        ``errors`` in order, or run a callable that may raise or return the payload."""
+        feeds.method_for(feed)
+        prefix = tuple(_arg(a) for a in args)
+        self._feed_failures.setdefault(feed, []).extend((prefix, e) for e in errors)
 
     def fail(self, method: str, *errors: BaseException | Callable[[], Any]) -> None:
         """Make the next calls of ``method`` raise ``errors`` (in order), or run a callable
@@ -166,7 +191,45 @@ class FakeGarminClient:
             return value
         return copy.deepcopy(self.gear_activities.get(gear_uuid, [])[:limit])
 
+    def fetch_feed(self, feed: str, *args: Any, **kwargs: Any) -> Any:
+        feeds.method_for(feed)  # refuses names that are not registered, like the real client
+        call = tuple(_arg(a) for a in args)
+        handled, value = self._record("fetch_feed", (feed, call, dict(kwargs)))
+        if not handled:
+            handled, value = self._maybe_fail_feed(feed, call)
+        if handled:
+            return value
+        served = self.feeds.get(feed, {})
+        matches = [p for p in served if call[: len(p)] == p]
+        if not matches:
+            return None
+        return none_if_empty(copy.deepcopy(served[max(matches, key=len)]))
+
+    def _maybe_fail_feed(self, feed: str, call: tuple[Any, ...]) -> tuple[bool, Any]:
+        queue = self._feed_failures.get(feed) or []
+        for index, (prefix, item) in enumerate(queue):
+            if call[: len(prefix)] == prefix:
+                del queue[index]
+                if isinstance(item, BaseException):
+                    raise item
+                return True, item()
+        return False, None
+
     # Convenience --------------------------------------------------------------------------
+
+    def feed_calls(self, feed: str | None = None) -> list[tuple[Any, ...]]:
+        """The positional arguments of the ``fetch_feed`` calls (of ``feed``), in order; with
+        ``feed=None`` the ``(feed, args)`` pairs."""
+        out: list[tuple[Any, ...]] = []
+        for name, arg in self.calls:
+            if name != "fetch_feed":
+                continue
+            called, args, _kwargs = arg
+            if feed is None:
+                out.append((called, args))
+            elif called == feed:
+                out.append(args)
+        return out
 
     def days_requested(self, method: str) -> list[date]:
         """The days passed to ``method`` (e.g. ``"get_sleep_data"``), in call order."""
