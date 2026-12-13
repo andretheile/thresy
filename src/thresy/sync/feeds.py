@@ -320,7 +320,8 @@ class FeedStep:
             queued = state.parse_time(queue[aid].get("queued_at"))
             if not queue[aid].get("pending") or (queued is not None and queued < oldest):
                 del queue[aid]
-        self.state["enabled"] = [f.name for f in self.enabled]
+        on = self.config.feeds_per_pass > 0
+        self.state["enabled"] = [f.name for f in self.enabled] if on else []
         self.state["updated_at"] = state.iso(self.now)
 
     # Run --------------------------------------------------------------------------------
@@ -343,9 +344,9 @@ class FeedStep:
 
     def fetch(self, item: Item) -> bool:
         """One request; returns False when the step should end (a transient error)."""
-        args, kwargs = item.call(self.today)
         self.stats.requests += 1
         try:
+            args, kwargs = item.call(self.today)
             raw = self.client.fetch_feed(item.feed.name, *args, **kwargs)
         except (GarminRateLimited, GarminAuthError, psycopg.OperationalError):
             raise

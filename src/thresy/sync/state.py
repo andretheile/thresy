@@ -25,6 +25,10 @@ Keys (values are JSON; times are ISO 8601 UTC strings):
     last refresh of the personal records.
 ``backfill``
     progress of ``coach sync backfill`` (see :mod:`thresy.sync.backfill`).
+``garmin_feeds``
+    per Garmin feed: fetch times of recent keys, last error, unavailable until; activities
+    waiting for their activity feeds; the feeds the poller has enabled (see
+    :mod:`thresy.sync.feeds`).
 """
 
 from __future__ import annotations

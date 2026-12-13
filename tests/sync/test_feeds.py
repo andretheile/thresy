@@ -355,3 +355,22 @@ def test_stored_fit_files_are_matched_against_segments(conn, tmp_path, monkeypat
     result = run_pass(conn, fake, config, now=at(6))
     assert seen == [9001] and result.segment_efforts == 2
     assert "2 segment efforts cached" in result.summary()
+
+
+def test_activity_feeds_are_queued_even_when_the_pass_fails_later(conn, tmp_path) -> None:
+    config = make_config(tmp_path, feeds_include=("typed_splits",))
+    fake = FakeGarminClient()
+    fake.add_activity(activity_at(9001, at(5)), original=zipped(fit_file(at(5))))
+    fake.fail("download_original", GarminRateLimited("429"))
+    outcome = sync_once(conn, config, StaticProvider(fake), now=at(6))
+    assert not outcome.ok and fake.feed_calls() == []
+    assert feed_state(conn)["activities"]["9001"]["pending"] == ["typed_splits"]
+    run_pass(conn, fake, config, now=at(7))  # 9001 is no longer new, its feeds still come
+    assert fake.feed_calls() == [("typed_splits", (9001,))]
+
+
+def test_switched_off_feeds_are_recorded_for_coach_sync_feeds(conn, tmp_path, fake) -> None:
+    run_pass(conn, fake, make_config(tmp_path, feeds_include=SOME), now=at(6))
+    assert feed_state(conn)["enabled"] == list(SOME)
+    run_pass(conn, fake, make_config(tmp_path, feeds_per_pass=0), now=at(7))
+    assert feed_state(conn)["enabled"] == []

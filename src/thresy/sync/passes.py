@@ -334,6 +334,7 @@ class _Pass:
             if new:
                 self.result.new_activities.append(row["id"])
                 self.new_runs += bool(row["is_run"])
+        self.queue_activity_feeds()
 
         failures = state.get(conn, state.FIT_FAILURES)
         for row in activities_missing_fit(conn, ids):
@@ -353,11 +354,11 @@ class _Pass:
 
         if pending and self.raise_events:
             self.flush_activity_events(pending, failures)
-        self.queue_activity_feeds()
 
     def queue_activity_feeds(self) -> None:
-        """Queue the activity feeds of the new activities (before anything can stop the pass,
-        so a pass that runs out of time leaves them for the next one)."""
+        """Queue the activity feeds of the new activities right after they are stored, before
+        any request that could end the pass: a pass that fails or runs out of time leaves them
+        for the next one (which no longer sees these activities as new)."""
         if not self.result.new_activities or self.config.feeds_per_pass <= 0:
             return
         try:
