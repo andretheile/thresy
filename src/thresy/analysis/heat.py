@@ -33,6 +33,12 @@ of the bins with at least :data:`MIN_BIN_N` sessions, interpolated linearly betw
 centres (held flat beyond the outer ones), gives the athlete's EF at any temperature. A session's
 adjusted EF = its EF · curve(reference) / curve(its temperature), with the median temperature of
 the sessions as the reference.
+
+**No temperature.** Many watches record none: their summaries have no ``minTemperature`` and
+their records no ``temp_c``. :func:`missing_temperature` then says which source is empty and
+whether the other has data. The way forward is the air temperature of Garmin's activity weather
+(the activity feed :data:`WEATHER_FEED`, which the sync stores for new activities in
+``garmin_payloads``); thresy does not read that payload yet.
 """
 
 from __future__ import annotations
@@ -49,6 +55,12 @@ BIN_C = 5.0
 MIN_BIN_N = 3
 MIN_SLOPE_SESSIONS = 6
 TEMP_SOURCES = ("summary", "records")
+WEATHER_FEED = "weather"
+"""The Garmin activity feed with the air temperature (:mod:`thresy.garmin.feeds`)."""
+WEATHER_TEXT = (
+    f"Garmin's activity weather (feed {WEATHER_FEED!r}, stored by the sync for new activities)"
+    " has the air temperature; thresy does not read it yet"
+)
 
 
 def set_temperatures(conn: Any, items: list[dict[str, Any]], source: str) -> None:
@@ -161,7 +173,10 @@ def adjust(
         if here:
             s["ef_adjusted"] = s["ef"] * ref_ef / here
             adjusted += 1
-    if ref_ef is None:
+    missing = missing_temperature(conn, items, temp_source)
+    if missing:
+        text = f"heat: not adjusted, {missing['reason']}. {missing['way_forward']}"
+    elif ref_ef is None:
         text = (
             f"heat: not adjusted, the curve needs two bins of {MIN_BIN_N} sessions with a"
             " temperature"
@@ -177,7 +192,45 @@ def adjust(
         "adjusted": adjusted,
         "sessions": len(items),
         "bins": built["bins"],
+        "no_temperature": missing,
         "text": text,
+    }
+
+
+def missing_temperature(
+    conn: Any, items: list[dict[str, Any]], temp_source: str
+) -> dict[str, Any] | None:
+    """Why no session has a temperature, or None when some have one (or there are none)."""
+    if not items or any(s.get("temp_c") is not None for s in items):
+        return None
+    ids = [s["id"] for s in items]
+    in_summary = sum(1 for s in items if s.get("temp_min_c") is not None)
+    in_records = conn.execute(
+        """SELECT count(DISTINCT activity_id) AS n FROM activity_records
+            WHERE activity_id = ANY(%s) AND temp_c IS NOT NULL""",
+        (ids,),
+    ).fetchone()["n"]
+    if temp_source == "summary" and in_records:
+        reason = (
+            f"none of the {len(items)} sessions has a temperature in its summary, {in_records}"
+            " have one in their records: try --temp-source records"
+        )
+    elif temp_source == "records" and in_summary:
+        reason = (
+            f"none of the {len(items)} sessions has a temperature in its records, {in_summary}"
+            " have one in their summary: try --temp-source summary"
+        )
+    else:
+        reason = (
+            f"the watch recorded no temperature: none of the {len(items)} sessions has one in"
+            " its summary (minTemperature) or its records (temp_c)"
+        )
+    return {
+        "sessions": len(items),
+        "in_summary": in_summary,
+        "in_records": in_records,
+        "reason": reason,
+        "way_forward": WEATHER_TEXT,
     }
 
 
@@ -200,6 +253,7 @@ def heat(
         "filter": filt,
         **built,
         "sessions_without_temp": len(kept) - built["sessions_with_temp"],
+        "no_temperature": missing_temperature(conn, kept, temp_source),
     }
 
 
@@ -220,7 +274,12 @@ def format_text(result: dict[str, Any]) -> str:
         ),
     ]
     if not result["bins"]:
-        lines.append("no steady sessions with a temperature")
+        missing = result["no_temperature"]
+        if missing:
+            lines.append(f"no heat curve: {missing['reason']}")
+            lines.append(missing["way_forward"])
+        else:
+            lines.append("no steady sessions with a temperature")
         return "\n".join(lines)
     at = "pace" if sport == "run" else "power"
     lines.append(

@@ -1136,7 +1136,7 @@ def terrain_cmd(
     ),
     group="fitness",
     sports=("run", "ride"),
-    outputs=("months", "vo2max", "ef_trend", "bests_trend", "own_history"),
+    outputs=("months", "vo2max", "ef_trend", "bests", "own_history"),
     doc="docs/analysis/fitness.md#fitness",
 )
 @app.command("fitness")
@@ -1149,8 +1149,8 @@ def fitness_cmd(
     from the activities), the median efficiency factor of steady aerobic sessions (as coach
     analysis efficiency) and the month's best of Garmin's summary bests (runs: 1 km, 5 km,
     10 km, half; rides: best power over 1, 5, 20, 60 min). Then the VO2max of the first and the
-    newest month with its rank among all values, the EF trend, and each best's first and newest
-    month. A month without a hard effort has a slow best: read the best months.
+    newest month with its rank among all values, and the EF trend. A month without a hard effort
+    has a slow best, so the bests get no trend: read the best months.
     """
     from thresy.analysis import fitness_trend as ft
 

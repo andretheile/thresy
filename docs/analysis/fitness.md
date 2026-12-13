@@ -227,6 +227,13 @@ lowest reading of a session is the one closest to the air, so it is the default;
 the records sits higher. The bins are in watch degrees: compare them with each other, not with a
 weather report. An external sensor (a Garmin Tempe), where it was paired, reads the air.
 
+Many watches record no temperature at all: no `minTemperature` in the summary, no `temp_c` in the
+records. Then there is no curve, and `no_temperature` says which source is empty, whether the
+other one has data (then try the other `--temp-source`), and the way forward: Garmin's activity
+weather, the activity feed `weather` that the sync stores for new activities, has the air
+temperature at the start. thresy does not read that payload yet; a typed view of it will come
+with the other feeds. `efficiency --heat-adjust` gives the same reason when it cannot adjust.
+
 **Bins** of 5 °C (`[10, 15)` …): per bin the number of sessions, the median EF and heart rate,
 and the pace at the athlete's common heart rate (the median heart rate of all sessions with a
 temperature: `pace = 60000 / (EF · HR)` s/km), for rides the power at it (`EF · HR`). The
@@ -295,9 +302,10 @@ aggregated in SQL or from summary columns:
   [`efficiency`](#efficiency) defines them, and its Theil-Sen trend (`ef_trend`).
 - **Bests**: the month's best of Garmin's summary bests (`bests`, as in [`bests`](#bests)) for
   1 km, 5 km, 10 km and half (runs) or 1, 5, 20 and 60 min of power (rides); the text shows 5 and
-  10 km (5 and 20 min). `bests_trend` gives per distance the first and the newest month with a
-  value and the change in % (time: negative is faster). A month without a hard effort has a slow
-  "best", so read the best months, not every month.
+  10 km (5 and 20 min). A month's best depends on whether a hard effort happened that month: a
+  month of base training has a slow "best" and a race month a fast one. So the bests get no
+  first-to-latest trend (it would mostly compare a race month with a base month); compare the
+  best months (`bests_note` says so), or use [`bests`](#bests) for the season against the last.
 
 ## `thresholds-estimate`
 

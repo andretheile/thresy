@@ -106,3 +106,25 @@ def test_heat_command(env, sessions) -> None:
     assert runner.invoke(app, ["heat", "--sport", "swim"]).exit_code == 2
     rec = json.loads(runner.invoke(app, ["heat", "--temp-source", "records", "--json"]).output)
     assert rec["bins"] == [] and rec["sessions_without_temp"] == 14
+    assert rec["no_temperature"]["in_summary"] == 13
+    assert rec["no_temperature"]["reason"].endswith("try --temp-source summary")
+    assert out["no_temperature"] is None
+
+
+@pytest.mark.db
+def test_a_watch_without_temperature(env, conn) -> None:
+    conn.execute(
+        "INSERT INTO athlete_thresholds (sport, metric, value, valid_from, source)"
+        " VALUES ('run', 'lthr', 170, '2029-01-01', 'manual')"
+    )
+    for k in range(4):
+        summary(conn, k + 1, TODAY - timedelta(days=k + 1), averageHR=140.0)
+    out = ht.heat(conn, "run", today=TODAY, months=3)
+    missing = out["no_temperature"]
+    assert missing["sessions"] == 4 and missing["in_records"] == 0
+    assert missing["reason"].startswith("the watch recorded no temperature")
+    assert "feed 'weather'" in missing["way_forward"]
+    text = runner.invoke(app, ["heat"]).output
+    assert "no heat curve: the watch recorded no temperature" in text and "'weather'" in text
+    adjusted = runner.invoke(app, ["efficiency", "--heat-adjust", "--json"]).output
+    assert "the watch recorded no temperature" in json.loads(adjusted)["heat"]["text"]

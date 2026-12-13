@@ -10,9 +10,9 @@ sessions and the best efforts.
   its Theil-Sen trend.
 * **Bests**: per month the best of Garmin's summary bests (:mod:`thresy.analysis.bests`) for the
   keys of :data:`TREND_KEYS` (runs: 1 km, 5 km, 10 km, half; rides: 1, 5, 20, 60 min of power),
-  in SQL. A month without a hard effort has a slow "best", so read the best months, not every
-  month. Per key ``first`` and ``last`` are the first and the newest month with a value, and
-  ``change_pct`` the newest against the first (time: negative is faster).
+  in SQL. A month's best depends on whether a hard effort happened that month: a month without
+  one has a slow "best". So there is no first-to-latest trend of the bests (it would compare a
+  race month with a base month); read the best months (:data:`BESTS_NOTE`).
 """
 
 from __future__ import annotations
@@ -34,6 +34,10 @@ SHOWN = {
     "ride": ("maxAvgPower_300", "maxAvgPower_1200"),
 }
 """The keys the text shows; JSON has all of :data:`TREND_KEYS`."""
+BESTS_NOTE = (
+    "a month's best depends on whether a hard effort happened that month: compare the best"
+    " months, not the first and the last"
+)
 
 
 def vo2max_by_month(conn: Any, sport: str, since: date, until: date) -> dict[str, dict[str, Any]]:
@@ -81,7 +85,6 @@ def fitness(conn: Any, sport: str, *, today: date, months: int) -> dict[str, Any
     """Markers by month for ``sport`` over the last ``months`` calendar months."""
     from thresy.analysis import efficiency as ef
 
-    kind = bs.KINDS[sport]
     since = fc.months_back(today, months)
     vo2 = vo2max_by_month(conn, sport, since, today)
     best = bests_by_month(conn, sport, since, today)
@@ -120,23 +123,6 @@ def fitness(conn: Any, sport: str, *, today: date, months: int) -> dict[str, Any
                 last["vo2max_last"], [r["vo2max"] for r in every], better="higher", digits=1
             ),
         }
-    trends = {}
-    for key in TREND_KEYS[sport]:
-        months_with = [(r["month"], r["bests"][key]) for r in rows if key in r["bests"]]
-        if not months_with:
-            continue
-        (m0, first), (m1, last_b) = months_with[0], months_with[-1]
-        a, b = first[kind.value_key], last_b[kind.value_key]
-        size = bs.key_size(key)
-        trends[key] = {
-            "label": bs.label(kind, size),
-            "first_month": m0,
-            "first": a,
-            "last_month": m1,
-            "last": b,
-            "change_pct": round((b - a) / a * 100, 1),
-            "months": len(months_with),
-        }
     return {
         "sport": sport,
         "from": since,
@@ -145,7 +131,7 @@ def fitness(conn: Any, sport: str, *, today: date, months: int) -> dict[str, Any
         "vo2max": vo2_summary,
         "ef_trend": ef.trend(kept),
         "ef_filter": filt,
-        "bests_trend": trends,
+        "bests_note": BESTS_NOTE,
     }
 
 
@@ -186,14 +172,8 @@ def format_text(result: dict[str, Any]) -> str:
     t = result["ef_trend"]
     if "direction" in t:
         lines.append(f"EF {t['slope_pct_per_month']:+.1f} % per month: {t['direction']}")
-    for item in result["bests_trend"].values():
-        if item["months"] > 1:
-            unit = "s" if kind.value_key == "time_s" else "W"
-            first = fmt.duration(item["first"]) if unit == "s" else f"{item['first']:.0f} W"
-            last = fmt.duration(item["last"]) if unit == "s" else f"{item['last']:.0f} W"
-            lines.append(
-                f"best {item['label']}: {first} ({item['first_month']}) to {last}"
-                f" ({item['last_month']}), {item['change_pct']:+.1f} %"
-            )
-    lines.append("VO2max: Garmin's newest estimate of the month; EF: median of steady sessions")
+    lines.append(
+        "VO2max: Garmin's newest estimate of the month; EF: median of steady sessions; bests:"
+        f" {result['bests_note']}"
+    )
     return "\n".join(lines)

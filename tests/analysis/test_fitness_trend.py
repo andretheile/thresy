@@ -65,9 +65,7 @@ def test_markers_by_month(data) -> None:
     v = out["vo2max"]
     assert (v["first"], v["last"], v["change"]) == (50.5, 53.0, 2.5)
     assert v["own_history"]["rank"] == 1 and v["own_history"]["n"] == 6  # the ride is apart
-    t = out["bests_trend"]["fastestSplit_5000"]
-    assert (t["first"], t["last"], t["months"]) == (1240.0, 1225.0, 2)
-    assert t["change_pct"] == pytest.approx((1225 - 1240) / 1240 * 100, abs=0.05)
+    assert "bests_trend" not in out and out["bests_note"].startswith("a month's best depends")
 
 
 @pytest.mark.db
@@ -86,8 +84,9 @@ def test_fitness_command(env, data) -> None:
     result = runner.invoke(app, ["fitness", "--months", "3", "--json"])
     assert result.exit_code == 0, result.output
     out = json.loads(result.output)
-    assert set(out) >= {"months", "vo2max", "ef_trend", "bests_trend"}
+    assert set(out) >= {"months", "vo2max", "ef_trend", "bests_note"}
     text = runner.invoke(app, ["fitness", "--months", "3"]).output
     assert "2030-06" in text and "VO2max 50.5 (2030-04) to 53 (2030-06)" in text
-    assert "best 5 km: 20:40 (2030-04) to 20:25 (2030-06)" in text
+    assert "20:40" in text and "20:25" in text and "compare the best months" in text
+    assert "best 5 km:" not in text
     assert runner.invoke(app, ["fitness", "--sport", "swim"]).exit_code == 2
