@@ -1,0 +1,419 @@
+"""Suggested thresholds, each with its evidence and the command that would store it. Nothing is
+stored here: the coach (or the athlete) decides.
+
+**Efforts** (runs): the races in ``races`` (status ``done``) with a linked run, the runs Garmin
+marks as a race (summary ``eventType.typeKey`` = ``race``) and any activity given with
+``--activity`` (a time trial), within the window (``--days``, default 365, up to today). Each is
+read on its own (records one activity at a time).
+
+* **LTHR** after Friel: the mean heart rate over the last :data:`LTHR_LAST_S` (20 min) of timer
+  time of an effort lasting :data:`LTHR_MIN_S` to :data:`LTHR_MAX_S` (30 to 60 min) by its
+  records. Friel's field test is the last 20 minutes of a 30-minute solo time trial; a race of
+  30 to 60 minutes is run at or a little above threshold, so its last 20 minutes give about the
+  same. The heart rate is checked first (:func:`thresy.analysis.sensor.check`); an effort whose
+  heart rate is ``unreliable`` (or absent) gives none. The suggestion is the median over the
+  efforts, rounded to whole bpm, valid from the newest one.
+* **Threshold pace** (about one-hour race pace, the definition of
+  ``threshold_pace_s_per_km``): an effort of 30 to 60 minutes (its official time where the race
+  has one, else timer time) is carried to one hour with Riegel's exponent 1.06: the distance it
+  predicts for 3600 s is ``d · (3600 / t)^(1 / 1.06)``, and its pace is the threshold pace. The
+  suggestion is the fastest of the efforts (a slow race is usually slowed by hills or heat),
+  valid from its date. Hilly courses give slow values: compare with ``coach analysis grades``.
+
+**FTP** (rides): :data:`FTP_SHARE` (95 %) of the best 20-minute power in the window (Garmin's
+``maxAvgPower_1200``), Coggan's 20-minute test. A 20 minutes that was not all-out gives a low
+value.
+
+**CSS** (swims), critical swim speed after Wakayoshi et al. (1992) as coaches use it: from the
+fastest 200 m and 400 m of continuous freestyle in pool swims of the window (consecutive active
+lengths whose stroke is freestyle or unknown, a rest or another stroke breaks the run; the pool
+length must divide the distance), ``CSS pace per 100 m = (T400 - T200) / 2``. Bests from two
+different sessions are less sound than a test of both on one day; the output says which.
+"""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+from typing import Any
+
+from thresy.analysis import fitness_common as fc
+
+WINDOW_DAYS = 365
+LTHR_MIN_S = 30 * 60.0
+LTHR_MAX_S = 60 * 60.0
+LTHR_LAST_S = 20 * 60.0
+RIEGEL_EXPONENT = 1.06
+FTP_SHARE = 0.95
+FTP_KEY = "maxAvgPower_1200"
+CSS_DISTANCES_M = (200.0, 400.0)
+FREESTYLE = ("freestyle", None)
+SPORTS = ("run", "ride", "swim")
+
+
+# Runs: LTHR and threshold pace ------------------------------------------------------------------
+
+
+def efforts(conn: Any, since: date, until: date, given: list[int]) -> list[dict[str, Any]]:
+    """Race runs and given activities in the window, newest first, one row per activity."""
+    rows = conn.execute(
+        """SELECT a.id, a.local_date, a.name, a.sport, a.distance_m, a.has_records,
+                  coalesce(a.duration_s, a.elapsed_s, a.moving_s) AS timer_s,
+                  r.id AS race_id, r.name AS race_name, r.distance_km AS race_km,
+                  r.result AS race_result,
+                  CASE WHEN r.id IS NOT NULL THEN 'race'
+                       WHEN a.id = ANY(%(given)s) THEN 'given'
+                       ELSE 'garmin race' END AS origin
+             FROM activities a
+             LEFT JOIN LATERAL (SELECT * FROM races r WHERE r.activity_id = a.id
+                                 AND r.status = 'done' ORDER BY r.id DESC LIMIT 1) r ON true
+            WHERE (a.id = ANY(%(given)s))
+               OR (a.sport = 'run' AND a.local_date BETWEEN %(lo)s AND %(hi)s
+                   AND (r.id IS NOT NULL OR a.raw->'eventType'->>'typeKey' = 'race'))
+            ORDER BY a.local_date DESC, a.id DESC""",
+        {"given": given, "lo": since, "hi": until},
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def pace_at_hour(distance_m: float, time_s: float) -> float:
+    """Threshold pace in s/km: the effort carried to one hour with Riegel's 1.06."""
+    d60 = distance_m * (3600.0 / time_s) ** (1 / RIEGEL_EXPONENT)
+    return 3600.0 / d60 * 1000
+
+
+def read_effort(conn: Any, e: dict[str, Any]) -> dict[str, Any]:
+    """LTHR and threshold pace from one effort (see the module docstring)."""
+    import numpy as np
+
+    from thresy.analysis import sensor
+    from thresy.analysis.data import get_activity, load_records
+
+    result = dict(e.get("race_result") or {})
+    time_s = result.get("time_s") or e["timer_s"]
+    distance = e["race_km"] * 1000 if e.get("race_km") else e["distance_m"]
+    out: dict[str, Any] = {
+        "activity_id": e["id"],
+        "local_date": e["local_date"],
+        "name": e["race_name"] or e["name"],
+        "origin": e["origin"],
+        "sport": e["sport"],
+        "distance_m": fc.rounded(distance),
+        "time_s": fc.rounded(time_s),
+        "time_source": result.get("source", "watch") if result.get("time_s") else "watch",
+        "timer_s": None,
+        "lthr_bpm": None,
+        "hr_check": None,
+        "pace60_s_per_km": None,
+        "notes": [],
+    }
+    if e["sport"] != "run":
+        out["notes"].append(f"a {e['sport']} activity: LTHR and pace are for runs here")
+        return out
+    if time_s and distance and LTHR_MIN_S <= time_s <= LTHR_MAX_S:
+        out["pace60_s_per_km"] = round(pace_at_hour(distance, time_s), 1)
+    elif time_s:
+        out["notes"].append("not 30 to 60 min long: no threshold pace")
+    if not e["has_records"]:
+        out["notes"].append("no per-second data: no LTHR")
+        return out
+    df = load_records(conn, e["id"], ["dist", "speed", "hr", "cad", "power", "alt"])
+    if df.empty:
+        out["notes"].append("no per-second data: no LTHR")
+        return out
+    total = float(df["timer"].iloc[-1])
+    out["timer_s"] = round(total)
+    check = sensor.check(df, get_activity(conn, e["id"]))
+    out["hr_check"] = check["verdict"]
+    if not LTHR_MIN_S <= total <= LTHR_MAX_S:
+        out["notes"].append("timer time not 30 to 60 min: no LTHR")
+        return out
+    if check["verdict"] in ("unreliable", "none"):
+        out["notes"].append(f"heart rate {check['verdict']}: no LTHR")
+        return out
+    hr = df.loc[df["timer"] >= total - LTHR_LAST_S, "hr"].to_numpy(dtype="float64")
+    hr = hr[~np.isnan(hr)]
+    if hr.size:
+        out["lthr_bpm"] = round(float(hr.mean()), 1)
+    return out
+
+
+def _command(metric: str, value: str, sport: str, day: date, note: str) -> str:
+    return (
+        f"coach athlete thresholds set {metric} {value} --sport {sport} --from {day.isoformat()}"
+        f' --source estimate --note "{note}"'
+    )
+
+
+def _current(conn: Any, metric: str, sport: str, today: date) -> dict[str, Any] | None:
+    from thresy.analysis import thresholds as th
+
+    found = th.resolve(conn, metric, today, sport, observe=False)
+    if found is None:
+        return None
+    return {
+        "value": found.value,
+        "text": found.text,
+        "source": found.source,
+        "valid_from": found.valid_from,
+    }
+
+
+def run_suggestions(conn: Any, read: list[dict[str, Any]], today: date) -> list[dict[str, Any]]:
+    from thresy.analysis import fmt
+
+    out = []
+    lthr = [r for r in read if r["lthr_bpm"] is not None]
+    if lthr:
+        value = round(fc.median(r["lthr_bpm"] for r in lthr))
+        newest = max(r["local_date"] for r in lthr)
+        note = f"median HR of the last 20 min of {len(lthr)} effort(s) of 30-60 min, to {newest}"
+        out.append(
+            {
+                "metric": "lthr",
+                "sport": "run",
+                "value": value,
+                "text": f"{value} bpm",
+                "valid_from": newest,
+                "method": "Friel: mean heart rate of the last 20 min of a 30-60 min race",
+                "evidence": [
+                    {k: r[k] for k in ("activity_id", "local_date", "name", "lthr_bpm")}
+                    for r in lthr
+                ],
+                "current": _current(conn, "lthr", "run", today),
+                "command": _command("lthr", str(value), "run", newest, note),
+            }
+        )
+    paced = [r for r in read if r["pace60_s_per_km"] is not None]
+    if paced:
+        best = min(paced, key=lambda r: r["pace60_s_per_km"])
+        value = round(best["pace60_s_per_km"])
+        text = fmt.pace(value)
+        note = (
+            f"{fc.distance_label(best['distance_m'])} in {fmt.duration(best['time_s'])} on"
+            f" {best['local_date']}, carried to 1 h with Riegel 1.06"
+        )
+        out.append(
+            {
+                "metric": "threshold_pace_s_per_km",
+                "sport": "run",
+                "value": value,
+                "text": f"{text}/km",
+                "valid_from": best["local_date"],
+                "method": "the fastest 30-60 min effort carried to one hour (Riegel 1.06)",
+                "evidence": [
+                    {k: r[k] for k in ("activity_id", "local_date", "name", "distance_m", "time_s")}
+                    | {"pace60_s_per_km": r["pace60_s_per_km"]}
+                    for r in paced
+                ],
+                "current": _current(conn, "threshold_pace_s_per_km", "run", today),
+                "command": _command(
+                    "threshold_pace_s_per_km", text, "run", best["local_date"], note
+                ),
+            }
+        )
+    return out
+
+
+# Rides: FTP -------------------------------------------------------------------------------------
+
+
+def ftp_suggestion(conn: Any, since: date, until: date, today: date) -> dict[str, Any] | None:
+    from thresy.analysis import bests as bs
+
+    found = bs.window_bests(conn, bs.KINDS["ride"], since, until).get(FTP_KEY)
+    if not found:
+        return None
+    twenty = float(found["value"])
+    value = round(twenty * FTP_SHARE)
+    note = f"95 % of the best 20 min, {twenty:.0f} W on {found['local_date']}"
+    return {
+        "metric": "ftp_w",
+        "sport": "ride",
+        "value": value,
+        "text": f"{value} W",
+        "valid_from": found["local_date"],
+        "method": "Coggan: 95 % of the best 20-minute power",
+        "evidence": [
+            {
+                "activity_id": found["activity_id"],
+                "local_date": found["local_date"],
+                "name": found["name"],
+                "power_20min_w": round(twenty, 1),
+            }
+        ],
+        "current": _current(conn, "ftp_w", "ride", today),
+        "command": _command("ftp_w", str(value), "ride", found["local_date"], note),
+    }
+
+
+# Swims: CSS -------------------------------------------------------------------------------------
+
+
+def swim_bests(conn: Any, since: date, until: date) -> dict[float, dict[str, Any]]:
+    """The fastest continuous freestyle over each of :data:`CSS_DISTANCES_M` in the window."""
+    rows = conn.execute(
+        """SELECT l.activity_id, a.local_date, a.name, a.pool_length_m, l.length_no,
+                  l.length_type, l.stroke, l.duration_s
+             FROM activity_lengths l JOIN activities a ON a.id = l.activity_id
+            WHERE a.sport = 'swim' AND a.pool_length_m > 0
+              AND a.local_date BETWEEN %s AND %s
+            ORDER BY l.activity_id, l.length_no""",
+        (since, until),
+    ).fetchall()
+    by_activity: dict[int, list[dict[str, Any]]] = {}
+    for r in rows:
+        by_activity.setdefault(r["activity_id"], []).append(r)
+    best: dict[float, dict[str, Any]] = {}
+    for activity_id, lengths in by_activity.items():
+        pool = float(lengths[0]["pool_length_m"])
+        runs, current = [], []
+        for x in lengths:
+            ok = (
+                x["length_type"] == "active"
+                and (x["stroke"] or None) in FREESTYLE
+                and x["duration_s"]
+            )
+            if ok:
+                current.append(float(x["duration_s"]))
+            elif current:
+                runs.append(current)
+                current = []
+        if current:
+            runs.append(current)
+        for metres in CSS_DISTANCES_M:
+            k = round(metres / pool)
+            if k < 1 or abs(k * pool - metres) > 0.5:
+                continue
+            for run in runs:
+                for i in range(len(run) - k + 1):
+                    seconds = sum(run[i : i + k])
+                    if metres not in best or seconds < best[metres]["time_s"]:
+                        best[metres] = {
+                            "time_s": round(seconds, 1),
+                            "activity_id": activity_id,
+                            "local_date": lengths[0]["local_date"],
+                            "name": lengths[0]["name"],
+                            "pool_length_m": pool,
+                        }
+    return best
+
+
+def css_suggestion(conn: Any, since: date, until: date, today: date) -> dict[str, Any] | None:
+    from thresy.analysis import fmt
+
+    best = swim_bests(conn, since, until)
+    if 200.0 not in best or 400.0 not in best:
+        return None
+    t200, t400 = best[200.0]["time_s"], best[400.0]["time_s"]
+    if t400 <= t200:
+        return None
+    value = round((t400 - t200) / 2)
+    text = fmt.pace(value)
+    same = best[200.0]["activity_id"] == best[400.0]["activity_id"]
+    newest = max(best[200.0]["local_date"], best[400.0]["local_date"])
+    note = f"200 m {fmt.duration(t200)}, 400 m {fmt.duration(t400)}" + (
+        " in one session" if same else " from two sessions"
+    )
+    return {
+        "metric": "css_s_per_100m",
+        "sport": "swim",
+        "value": value,
+        "text": f"{text}/100m",
+        "valid_from": newest,
+        "method": "critical swim speed: (T400 - T200) / 2 per 100 m",
+        "same_session": same,
+        "evidence": [{"distance_m": d, **best[d]} for d in CSS_DISTANCES_M],
+        "current": _current(conn, "css_s_per_100m", "swim", today),
+        "command": _command("css_s_per_100m", text, "swim", newest, note),
+    }
+
+
+# All --------------------------------------------------------------------------------------------
+
+
+def estimate(
+    conn: Any,
+    *,
+    today: date,
+    sport: str | None = None,
+    days: int = WINDOW_DAYS,
+    given: list[int] | None = None,
+) -> dict[str, Any]:
+    """Suggestions for ``sport`` (None: every sport with data) from the last ``days`` days."""
+    since = today - timedelta(days=days)
+    suggestions: list[dict[str, Any]] = []
+    read: list[dict[str, Any]] = []
+    if sport in (None, "run"):
+        read = [read_effort(conn, e) for e in efforts(conn, since, today, given or [])]
+        suggestions += run_suggestions(conn, read, today)
+    if sport in (None, "ride"):
+        ftp = ftp_suggestion(conn, since, today, today)
+        if ftp:
+            suggestions.append(ftp)
+    if sport in (None, "swim"):
+        css = css_suggestion(conn, since, today, today)
+        if css:
+            suggestions.append(css)
+    for s in suggestions:
+        cur = s["current"]
+        s["change"] = None if cur is None else round(s["value"] - cur["value"], 1)
+    return {
+        "from": since,
+        "to": today,
+        "sport": sport or "all",
+        "suggestions": suggestions,
+        "efforts": read,
+        "stored": False,
+    }
+
+
+def format_text(result: dict[str, Any]) -> str:
+    from thresy.analysis import fmt
+
+    lines = [
+        f"suggested thresholds from {result['from']} to {result['to']} (nothing was stored;"
+        " run a command below to store one)"
+    ]
+    if not result["suggestions"]:
+        lines.append(
+            "no evidence: no races or time trials of 30-60 min, no 20-min power, no swim bests"
+            " in the window (a time trial counts with --activity ID)"
+        )
+    for s in result["suggestions"]:
+        cur = s["current"]
+        now = (
+            f"now {cur['text']}, {cur['source']} from {cur['valid_from']}" if cur else "none stored"
+        )
+        lines.append(f"{s['metric']} ({s['sport']}): {s['text']} ({now}). {s['method']}")
+        lines.append(f"  {s['command']}")
+    if result["efforts"]:
+        lines.append("efforts read:")
+        lines.append(
+            fmt.table(
+                [
+                    {
+                        "date": e["local_date"].isoformat(),
+                        "what": f"{e['origin']}: {(e['name'] or '')[:24]}",
+                        "dist": fmt.km(e["distance_m"], 1) if e["distance_m"] else "-",
+                        "time": fmt.duration(e["time_s"]),
+                        "hr": fmt.num(e["lthr_bpm"]),
+                        "check": e["hr_check"] or "-",
+                        "pace": fmt.pace(e["pace60_s_per_km"]),
+                    }
+                    for e in result["efforts"]
+                ],
+                [
+                    ("date", "date"),
+                    ("what", "effort"),
+                    ("dist", "km"),
+                    ("time", "time"),
+                    ("hr", "HR last 20"),
+                    ("check", "HR check"),
+                    ("pace", "1 h pace"),
+                ],
+            )
+        )
+        for e in result["efforts"]:
+            for note in e["notes"]:
+                lines.append(f"{e['local_date']} {e['activity_id']}: {note}")
+    return "\n".join(lines)

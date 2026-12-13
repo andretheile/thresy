@@ -299,6 +299,47 @@ aggregated in SQL or from summary columns:
   value and the change in % (time: negative is faster). A month without a hard effort has a slow
   "best", so read the best months, not every month.
 
+## `thresholds-estimate`
+
+```sh
+coach analysis thresholds-estimate                     # every sport with evidence, last 365 days
+coach analysis thresholds-estimate --sport run --activity 123456789   # plus a time trial
+```
+
+Suggested thresholds with their evidence, the value in force (`current`, from
+[Thresholds and zones](../analysis.md#thresholds-and-zones), stored values only) and the command
+that would store each one with `--source estimate`. **Nothing is stored**: the coach shows the
+evidence and the athlete (or the coach, when asked) runs the command.
+
+**Efforts** (runs) in the window (`--days`, default 365, up to today): the races in `races` with
+status `done` and a linked run, the runs Garmin marks as a race (`eventType.typeKey` = `race` in
+the summary) and every `--activity` (a time trial). Each is read on its own; `efforts` lists
+them with notes on what each could not give.
+
+- **LTHR** (Friel): the mean heart rate over the last 20 minutes of timer time of an effort that
+  lasted 30 to 60 minutes by its records. Friel's field test is a 30-minute solo time trial with
+  the average of its last 20 minutes; a race of 30 to 60 minutes is run at or a little above
+  threshold, so its last 20 minutes give about the same. The heart rate is checked first
+  ([`sensor`](session.md#sensor)): an effort whose verdict is `unreliable` or `none` gives no
+  value. The suggestion is the median over the efforts, rounded, valid from the newest one.
+- **Threshold pace** (the pace one could hold for about an hour, as `threshold_pace_s_per_km` is
+  defined): an effort of 30 to 60 minutes, with the official time where the race has one, is
+  carried to one hour with Riegel's exponent 1.06 (as in [`predict`](#predict)): the distance
+  for 3600 s is `d · (3600 / t)^(1/1.06)`. The suggestion is the fastest effort, valid from its
+  date: a slower race was usually slowed by hills, heat or tactics. A hilly course gives a slow
+  value; compare its profile with [`grades`](#grades).
+- **FTP** (rides): 95 % of the best 20-minute power in the window (Garmin's `maxAvgPower_1200`),
+  Coggan's 20-minute test. If no ride had an all-out 20 minutes, it is low.
+- **CSS** (swims), critical swim speed (Wakayoshi et al. 1992, as swim coaches use it): from the
+  fastest 200 m and 400 m of continuous freestyle in the pool swims of the window, read from
+  `activity_lengths` (consecutive active lengths of freestyle or unknown stroke; a rest or
+  another stroke ends a run; the pool length must divide the distance):
+  `CSS per 100 m = (T400 - T200) / 2`. `same_session` says whether both came from one swim;
+  bests from two different days are less sound than a test of both in one session.
+
+`change` is the suggestion minus the value in force. A suggestion is evidence, not a verdict:
+one race on a hot day, a course with a long climb or a heart-rate strap that slipped all move it.
+
 ## `route find` and `route compare`
 
 ```sh

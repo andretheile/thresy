@@ -1158,3 +1158,57 @@ def fitness_cmd(
     with c.session(json_out) as conn:
         result = ft.fitness(conn, family, today=c.today(), months=months)
     c.out(result, json_out, lambda: ft.format_text(result))
+
+
+# thresholds-estimate ---------------------------------------------------------------------------
+
+THRESHOLDS_ESTIMATE_HELP = c.paragraphs(
+    """Suggested thresholds from the data, each with its evidence, the value in force and the
+    command that would store it (coach athlete thresholds set ... --source estimate). Nothing is
+    stored: the coach or the athlete decides.""",
+    """Runs, from races (races done with a linked run, runs Garmin marks as a race, and
+    --activity ID for a time trial) of the last --days: LTHR = mean heart rate of the last
+    20 min of an effort of 30 to 60 min (Friel), the median over the efforts, efforts with an
+    unreliable heart rate left out; threshold pace = the fastest such effort carried to one hour
+    with Riegel's 1.06. Rides: FTP = 95 % of the best 20-min power (Coggan). Swims: CSS =
+    (T400 - T200) / 2 per 100 m from the fastest continuous freestyle 200 m and 400 m in the
+    pool.""",
+)
+
+
+@catalog.evaluation(
+    "coach analysis thresholds-estimate [--sport S] [--days N] [--activity ID ...]",
+    question=(
+        "What do the athlete's recent races and bests say the thresholds (LTHR, threshold pace,"
+        " FTP, CSS) should be, against the values stored?"
+    ),
+    group="fitness",
+    sports=("run", "ride", "swim"),
+    outputs=("suggestions", "value", "current", "command", "evidence", "efforts"),
+    doc="docs/analysis/fitness.md#thresholds-estimate",
+)
+@app.command("thresholds-estimate", help=THRESHOLDS_ESTIMATE_HELP)
+def thresholds_estimate_cmd(
+    sport: Annotated[
+        str | None,
+        typer.Option("--sport", help="run, ride or swim (default: all).", show_default=False),
+    ] = None,
+    days: Annotated[int, typer.Option("--days", help="Window in days, up to today.")] = 365,
+    activity: Annotated[
+        list[int] | None,
+        typer.Option("--activity", help="Also read this run (a time trial); repeatable."),
+    ] = None,
+    json_out: JsonOption = False,
+) -> None:
+    from thresy.analysis import thresholds_estimate as te
+
+    family = None
+    if sport is not None:
+        family = _family(sport, te.SPORTS, "thresholds-estimate", json_out)
+    if days < 1:
+        raise fail("--days must be at least 1", as_json=json_out, code=2)
+    with c.session(json_out) as conn:
+        result = te.estimate(
+            conn, today=c.today(), sport=family, days=days, given=list(activity or [])
+        )
+    c.out(result, json_out, lambda: te.format_text(result))
