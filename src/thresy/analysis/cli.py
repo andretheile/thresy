@@ -660,10 +660,15 @@ def sensor(
     plot: PlotOption = False,
     json_out: JsonOption = False,
 ) -> None:
-    """Can the heart rate be trusted? Cadence lock, level shifts, jumps, spikes, dropouts.
+    """Can the heart rate be trusted? Cadence lock, level shifts, surges, jumps, spikes,
+    dropouts.
 
-    Cadence lock = the wrist sensor reports the step rate as heart rate. Also gives the average
-    and maximum heart rate without the flagged samples, and a verdict (ok, suspect, unreliable).
+    Cadence lock = the wrist sensor reports the step rate as heart rate. Level shift = heart
+    rate settles far from where it was at the same effort and gradient: one side is wrong. Surge
+    = heart rate shoots up and then falls back over minutes while effort (power, else speed) and
+    gradient stay the same: a real heart does not overshoot like that, so those samples are
+    left out. Also gives the average and maximum heart rate without the flagged samples, and a
+    verdict (ok, suspect, unreliable).
     """
     from thresy.analysis import fmt
     from thresy.analysis import sensor as sn
@@ -671,7 +676,7 @@ def sensor(
 
     with _session(json_out) as conn:
         sel = _select(conn, ref, last, on_date, runs_only=not all_types)
-        df = load_records(conn, sel.activity.id, ["dist", "speed", "hr", "cad", "power"])
+        df = load_records(conn, sel.activity.id, ["dist", "speed", "hr", "cad", "power", "alt"])
         result = sn.check(df, sel.activity)
     result["selected"] = sel.how
     path = None
@@ -720,6 +725,14 @@ def sensor(
                 f" at the same {x['effort']} (change {x['effort_change']:.0%}); one side is wrong."
                 f" Share within 5 bpm of cadence: before {x['near_cadence_before']}, after"
                 f" {x['near_cadence_after']} (near 1 = sensor reading the step rate)"
+            )
+        for x in result["surges"]:
+            lines.append(
+                f"surge at km {fmt.num(x['from_km'], 2)}-{fmt.num(x['to_km'], 2)}: HR "
+                f"{x['hr_before']} -> {x['hr_peak']} within {fmt.duration(x['rise_s'])}, back "
+                f"to {x['hr_end']} {fmt.duration(x['decay_s'])} later, at the same {x['effort']} "
+                f"(change {x['effort_change']:.0%}) and gradient; a heart does not overshoot and"
+                " fall back at a constant effort, so these samples are left out"
             )
 
         return "\n".join(lines) + _plot_line(path)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from tests.analysis.synth import (
     M_PER_DEG,
     ORIGIN,
     T0,
+    Phase,
     hill_out_and_back,
     interval_phases,
     laps_for,
@@ -139,6 +141,27 @@ def test_intervals_compare(env, data) -> None:
 def test_sensor(env, data) -> None:
     out = as_json("sensor", "601", "--plot")
     assert out["verdict"] == "ok" and Path(out["plot"]).is_file()
+    assert out["surges"] == []
+
+
+@pytest.mark.db
+def test_sensor_reports_a_surge(env, conn) -> None:
+    # a steady half hour on a gentle climb; from minute 10 the heart rate shoots up by 30 bpm
+    # and falls back over 5 minutes at the same power, speed and gradient
+    recs = records([Phase(1800, speed=3.2, hr=150, power=260, grade=0.01)], noise=1.0)
+    bump = [0.0] * 600 + [1.5 * s for s in range(10)] + [15 + 0.3 * s for s in range(50)]
+    bump += [30 * (1 - s / 300) ** 1.5 for s in range(300)]
+    bump += [0.0] * (len(recs) - len(bump))
+    recs = [replace(r, hr=r.hr + round(b)) for r, b in zip(recs, bump, strict=True)]
+    put_activity(conn, 604, recs, t0=T0)
+    out = as_json("sensor", "604", "--plot")
+    assert out["verdict"] == "suspect" and Path(out["plot"]).is_file()
+    (surge,) = out["surges"]
+    assert surge["grade_change_pct"] is not None and surge["grade_change_pct"] < 0.5
+    assert "i" not in surge and "_surges" not in out
+    text = run("sensor", "604").output
+    assert "surge at km 1.9" in text and "HR 150 -> 180 within 1:0" in text
+    assert "at the same power (change 0%) and gradient" in text
 
 
 @pytest.mark.db

@@ -155,12 +155,38 @@ Can the heart rate be trusted?
   two at the same effort, so one side is wrong: typically a wrist sensor that read the step rate
   and then recovered, or the other way round. For both sides the share of samples within 5 bpm
   of the cadence over 10 minutes is given; a side near 1 is the one reading the step rate. The
-  first 5 minutes are not checked.
+  first 5 minutes are not checked. The same comparison runs a second time with windows of 60
+  samples that end and start 30 samples away from the moment, so a jump that takes up to a
+  minute is seen whole: a wrist sensor that reads 30 to 60 bpm too low for the first many
+  minutes of a hard, steady run and then catches up within a minute moved only part of the way
+  between the short windows and was missed. Both comparisons also need the gradient of the two
+  windows to differ by at most 2 percentage points (at the same speed a climb is a harder
+  effort; without altitude the gradient is unknown and does not stop the check). Flagged
+  moments less than 60 samples apart are one shift, reported where the difference is largest
+  (with `grade_change_pct`).
+- **Surges**: heart rate climbs at least 12 bpm within 10 s above its median over the minute
+  before (the baseline), peaks at least 20 bpm above the baseline within 3 minutes, and falls
+  back to within a third of that rise within 10 minutes after the peak, while the effort (the
+  centred 30 s median of power, else speed) stays within 10 % of its median over the baseline
+  minute, the gradient within 2 percentage points of its baseline median, and the watch is
+  neither paused nor standing. The gradient is the change of the smoothed altitude over the
+  distance covered from 15 samples before to 15 after each sample. A real heart at a constant
+  effort rises with a time constant of tens of seconds and then drifts slowly up; it does not
+  overshoot by 20 or 30 bpm and fall back over minutes, so the sensor is wrong from the start
+  of the rise to the end of the fall. Heart rate is smoothed with a 9-sample median first.
+  Reported with `t_start`, `t_peak`, `t_end` (s), `from_km`/`to_km`, `hr_before`, `hr_peak`,
+  `hr_end`, `rise_bpm`/`rise_s`, `decay_bpm`/`decay_s`, the effort measure and its largest
+  relative change, and `grade_change_pct`. A surge inside a cadence-lock stretch is left to the
+  lock, one that is over within 30 s is a spike, and a level shift at the rise of a surge (from a
+  minute before its start to its end) is left to the surge. A real change of effort (the start
+  of a rep, a climb at the same speed) is not a surge because effort or gradient changed; without
+  altitude a climb at the same speed cannot be told from a surge.
 
 Verdict: `unreliable` with a high-confidence lock of 5 minutes or more, a level shift, or more
-than 15 % of the moving time flagged; `suspect` when anything else is reported; `none` without
-heart rate; otherwise `ok`. The average and maximum without flagged samples (high-confidence
-locks and spikes) are given as well; after a level shift, use pace and power instead.
+than 15 % of the moving time flagged; `suspect` when anything else is reported (a surge
+included); `none` without heart rate; otherwise `ok`. The average and maximum without flagged
+samples (high-confidence locks, spikes and surges) are given as well; after a level shift, use
+pace and power instead.
 
 ### `route find` and `route compare`
 
@@ -419,6 +445,9 @@ docstring of `thresy.analysis.data` defines them.
   the halves before reading much into them.
 - Cadence lock can only be told apart from a coincidence when cadence varies or the heart rate
   jumps at the edges; long locks at a constant cadence are reported as `possible`.
+- Surges and level shifts are only found where effort and gradient hold steady. On a hilly or
+  stop-and-go run a sensor fault can pass unreported; the check errs towards saying nothing
+  rather than doubting a real heart rate.
 - Route comparison needs both runs to follow the same course closely (within 40 m); a run that
   joins the course late is compared on the common part only. Altitude for the course comes from
   the reference run.
