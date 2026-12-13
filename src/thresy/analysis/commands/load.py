@@ -11,6 +11,8 @@ None of them reads per-second samples or imports pandas: everything is aggregate
 
 from __future__ import annotations
 
+import inspect
+from collections.abc import Callable
 from typing import Annotated, Any
 
 import typer
@@ -21,6 +23,14 @@ from thresy.analysis.commands.common import AllTypesOption, PlotOption
 from thresy.cli import JsonOption, fail
 
 app = typer.Typer()
+
+
+def _help[F: Callable[..., Any]](function: F) -> F:
+    """The docstring as one line per paragraph, so ``--help`` wraps it cleanly."""
+    doc = inspect.cleandoc(function.__doc__ or "")
+    function.__doc__ = c.paragraphs(*doc.split("\n\n"))
+    return function
+
 
 SportOption = Annotated[
     str | None,
@@ -85,6 +95,7 @@ def _short(day: Any) -> str:
     doc="docs/analysis/load.md#load",
 )
 @app.command()
+@_help
 def load(
     on_date: Annotated[
         str | None,
@@ -231,6 +242,7 @@ def load(
     doc="docs/analysis/load.md#weeks",
 )
 @app.command()
+@_help
 def weeks(
     n_weeks: Annotated[int, typer.Option("--weeks", help="Number of weeks.")] = 12,
     all_types: AllTypesOption = False,
@@ -342,6 +354,7 @@ def _hours_table(result: dict[str, Any]) -> str:
     doc="docs/analysis/load.md#months",
 )
 @app.command()
+@_help
 def months(
     years: Annotated[
         int, typer.Option("--years", help="Calendar years to show, this one included.")
@@ -453,6 +466,7 @@ def months(
     doc="docs/analysis/load.md#distribution",
 )
 @app.command()
+@_help
 def distribution(
     n_weeks: Annotated[
         int | None, typer.Option("--weeks", help="Weeks to show (default 8).")
@@ -546,6 +560,7 @@ def distribution(
     doc="docs/analysis/load.md#consistency",
 )
 @app.command()
+@_help
 def consistency(
     days: Annotated[int, typer.Option("--days", help="Number of days up to today.")] = 84,
     sport: SportOption = None,
@@ -622,6 +637,7 @@ def consistency(
     doc="docs/analysis/load.md#adherence",
 )
 @app.command()
+@_help
 def adherence(
     n_weeks: Annotated[
         int, typer.Option("--weeks", help="Weeks to show, the current one included.")
@@ -730,10 +746,20 @@ def adherence(
     ),
     group="load",
     sports="all",
-    outputs=("hard_7d", "long_7d", "hard", "long", "min_days_apart", "key_sessions", "sessions"),
+    outputs=(
+        "hard_7d",
+        "long_7d",
+        "hard",
+        "long",
+        "min_days_apart",
+        "own_history",
+        "key_sessions",
+        "sessions",
+    ),
     doc="docs/analysis/load.md#quality",
 )
 @app.command()
+@_help
 def quality(
     days: Annotated[int, typer.Option("--days", help="Number of days up to today.")] = 14,
     sport: SportOption = None,
@@ -744,7 +770,8 @@ def quality(
     Hard comes from the plan where an activity is matched to a planned workout (kinds
     threshold, intervals, hills, tempo, fartlek, race; long runs apart); otherwise from Garmin:
     aerobic training effect at least 3.5, anaerobic at least 2.0, or a training load in the top
-    decile of the sport's activities of the past year. Each session says which.
+    decile of the sport's activities of the past year. Each session says which. The hard
+    sessions of the last 7 days are also put against every 7-day window of the year before.
     """
     from thresy.analysis import fmt
     from thresy.analysis import quality as qu
@@ -762,6 +789,12 @@ def quality(
             f" 7 days, {r['long']} in {r['days']} · closest {fmt.num(r['min_days_apart'])} days"
             " apart"
         ]
+        h = r["own_history"]["hard_7d"]
+        if h["n"]:
+            lines.append(
+                f"hard sessions in 7 days over the past year: median {fmt.num(h['median'])}, "
+                f"p90 {fmt.num(h['p90'])}; now rank {h['rank']} of {h['n'] + 1} (1 = most)"
+            )
         if r["plan_first_date"] is None:
             lines.append("no plan stored: every session is judged by Garmin's numbers")
         elif not r["plan_covers_period"]:
@@ -801,6 +834,7 @@ def quality(
     doc="docs/analysis/load.md#taper",
 )
 @app.command()
+@_help
 def taper(
     race: Annotated[
         str | None,

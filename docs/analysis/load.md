@@ -252,9 +252,12 @@ coach analysis quality --days 28 --sport run
 
 The hard sessions and long runs of the last `--days` days (default 14), counted over the last
 7 days (`hard_7d`, `long_7d`) and the whole period (`hard`, `long`), and how many days apart
-they were (`days_since_previous` per session, `min_days_apart`). Every activity of the period
-is listed in `sessions` with its type (`hard`, `long`, `easy`), `source` and `reasons`;
-`key_sessions` are the hard ones and long runs.
+they were (`days_since_previous` per session, the first one measured to the session before the
+period; `min_days_apart` within the period). Every activity of the period is listed in
+`sessions` with its type (`hard`, `long`, `easy`), `source` and `reasons`; `key_sessions` are
+the hard ones and long runs. `own_history.hard_7d` puts `hard_7d` against the number of hard
+sessions in every 7-day window that ended in the 365 days before (windows reaching before the
+first activity left out), judged by the same rules; `rank` 1 is the most.
 
 - **From the plan** (`source: plan`, reason `plan:<kind>`): an activity matched to a planned
   workout (as [`adherence`](#adherence) matches) takes the workout's kind: hard for the hard

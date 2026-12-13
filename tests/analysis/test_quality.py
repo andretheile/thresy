@@ -56,7 +56,7 @@ def test_hard_from_the_plan_and_from_garmin(conn) -> None:
     assert (r["hard"], r["long"], r["hard_7d"], r["long_7d"]) == (4, 1, 1, 1)
     key = [(s["date"], s["type"], s["days_since_previous"]) for s in r["key_sessions"]]
     assert key == [
-        (day(12), "hard", None),
+        (day(12), "hard", 8),  # the hard run on D-20, before the period
         (day(10), "hard", 2),
         (day(9), "hard", 1),
         (day(5), "long", 4),
@@ -87,3 +87,25 @@ def test_load_rule_needs_enough_history_and_sport_filter(conn) -> None:
     assert runs["hard"] == 0 and runs["min_days_apart"] is None
     with pytest.raises(ValueError, match="--days"):
         qu.quality(conn, D, today=D, days=0)
+
+
+def test_hard_sessions_of_7_days_against_the_year_before(conn) -> None:
+    # 19 weeks with a hard run every Tuesday and Thursday, the last on D-11; then three in the
+    # last 7 days
+    first = day(7 * 20)
+    n = 0
+    for week in range(19):
+        for offset in (1, 3):
+            act(conn, 100 + n, first + timedelta(days=7 * week + offset), aerobic_te=4.0)
+            n += 1
+    for k, n_days in enumerate((1, 3, 5)):
+        act(conn, 300 + k, day(n_days), aerobic_te=4.0)
+    r = qu.quality(conn, D, today=D)
+    h = r["own_history"]["hard_7d"]
+    assert r["hard_7d"] == 3 and h["value"] == 3 and h["better"] == "higher"
+    # the windows end from the first activity + 6 days to D-1; two hard runs in most of them
+    first_activity = first + timedelta(days=1)
+    assert h["n"] == (day(1) - (first_activity + timedelta(days=6))).days + 1
+    assert h["rank"] == 1 and h["median"] == 2
+    empty = qu.quality(conn, day(400), today=D)
+    assert empty["own_history"]["hard_7d"]["n"] == 0

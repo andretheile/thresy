@@ -8,7 +8,10 @@ plan started, or an extra) is hard when Garmin's aerobic training effect is at l
 :data:`AEROBIC_TE_HARD`, its anaerobic training effect at least :data:`ANAEROBIC_TE_HARD`, or
 its training load in the top decile of the same sport's activities of the year up to the end
 date (above their 90th percentile). A workout marked done without an activity counts by its
-kind. Every session says where its "hard" came from. Summary columns only. Definitions:
+kind. Every session says where its "hard" came from. The number of hard sessions in the last
+7 days is put against the same count of every 7-day window of the year before, judged by the
+same rules (``own_history``), and the first session's distance to the one before is measured
+across the start of the period. Summary columns only. Definitions:
 docs/analysis/load.md#quality. Standard library and psycopg only.
 """
 
@@ -21,7 +24,8 @@ from typing import Any
 from psycopg.rows import dict_row
 
 from thresy.analysis import adherence
-from thresy.analysis.load_common import HARD_KINDS, LONG_KIND, Conn, sports_label
+from thresy.analysis.load_common import HARD_KINDS, LONG_KIND, Conn, sport_clause, sports_label
+from thresy.analysis.own_history import own_history
 
 DEFAULT_DAYS = 14
 SHORT_DAYS = 7
@@ -39,6 +43,9 @@ so that many equal loads, such as a sport Garmin gives 0, do not all count)."""
 LOAD_HISTORY_DAYS = 365
 MIN_LOAD_HISTORY = 20
 """Fewer activities with a load than this in the year: the load rule is not used."""
+HISTORY_DAYS = 365
+"""The hard sessions of the last 7 days are compared with every 7-day window that ended in
+this many days before (``own_history.hard_7d``)."""
 
 
 def load_thresholds(conn: Conn, end: date) -> dict[str, dict[str, Any]]:
@@ -81,26 +88,18 @@ def garmin_reasons(a: dict[str, Any], thresholds: dict[str, dict[str, Any]]) -> 
     return reasons
 
 
-def quality(
+def _sessions(
     conn: Conn,
+    start: date,
     end: date,
-    *,
     today: date,
-    days: int = DEFAULT_DAYS,
-    sports: Sequence[str] | None = None,
-) -> dict[str, Any]:
-    """Hard sessions and long runs of the ``days`` local days ending ``end`` (see the module
-    docstring)."""
-    if days < 1:
-        raise ValueError("--days must be at least 1")
-    start = end - timedelta(days=days - 1)
+    thresholds: dict[str, dict[str, Any]],
+    keep: set[str] | None,
+) -> list[dict[str, Any]]:
+    """Every activity from ``start`` to ``end`` with its type (hard, long, easy), source and
+    reasons, plus the hard and long workouts marked done without an activity; by date."""
     matched = adherence.match(conn, start, end, today)
-    thresholds = load_thresholds(conn, end)
     workouts = {w["id"]: w for w in matched["workouts"]}
-    plan_first = conn.execute("SELECT min(date) AS d FROM planned_workouts").fetchone()
-    plan_first_date = plan_first["d"] if plan_first else None
-    keep = set(sports) if sports is not None else None
-
     sessions = []
     for a in matched["activities"]:
         if keep is not None and a["sport"] not in keep:
@@ -157,17 +156,69 @@ def quality(
                 }
             )
     sessions.sort(key=lambda s: (s["date"], s["activity_id"] or 0))
-    key = [s for s in sessions if s["type"] in ("hard", "long")]
+    return sessions
+
+
+def _history(
+    conn: Conn,
+    key: list[dict[str, Any]],
+    end: date,
+    value: int,
+    sports: Sequence[str] | None,
+) -> dict[str, Any]:
+    """The hard sessions of the last :data:`SHORT_DAYS` days against the same count of every
+    such window that ended in the :data:`HISTORY_DAYS` days before ``end`` and does not reach
+    before the first activity of the selection."""
+    where, params = sport_clause(sports)
+    row = conn.execute(
+        f"SELECT min(local_date) AS d FROM activities WHERE local_date <= %s AND {where}",
+        [end, *params],
+    ).fetchone()
+    first = row["d"] if row else None
+    series: list[float] = []
+    if first is not None:
+        hard_days = [s["date"] for s in key if s["type"] == "hard"]
+        day = max(end - timedelta(days=HISTORY_DAYS), first + timedelta(days=SHORT_DAYS - 1))
+        while day < end:
+            lo = day - timedelta(days=SHORT_DAYS - 1)
+            series.append(sum(lo <= d <= day for d in hard_days))
+            day += timedelta(days=1)
+    return own_history(value, series, better="higher")
+
+
+def quality(
+    conn: Conn,
+    end: date,
+    *,
+    today: date,
+    days: int = DEFAULT_DAYS,
+    sports: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """Hard sessions and long runs of the ``days`` local days ending ``end`` (see the module
+    docstring), and the hard sessions of the last 7 days against the athlete's year before."""
+    if days < 1:
+        raise ValueError("--days must be at least 1")
+    start = end - timedelta(days=days - 1)
+    history_start = end - timedelta(days=HISTORY_DAYS + SHORT_DAYS - 1)
+    thresholds = load_thresholds(conn, end)
+    plan_first = conn.execute("SELECT min(date) AS d FROM planned_workouts").fetchone()
+    plan_first_date = plan_first["d"] if plan_first else None
+    keep = set(sports) if sports is not None else None
+    every = _sessions(conn, min(start, history_start), end, today, thresholds, keep)
+    key_all = [s for s in every if s["type"] in ("hard", "long")]
     previous: date | None = None
-    for s in key:
+    for s in key_all:
         s["days_since_previous"] = (s["date"] - previous).days if previous else None
         previous = s["date"]
+    sessions = [s for s in every if s["date"] >= start]
+    key = [s for s in key_all if s["date"] >= start]
     short_start = end - timedelta(days=SHORT_DAYS - 1)
     gaps = [s["days_since_previous"] for s in key if s["days_since_previous"] is not None]
 
     def count(kind: str, since: date) -> int:
         return sum(s["type"] == kind and s["date"] >= since for s in key)
 
+    hard_7d = count("hard", short_start)
     return {
         "from": start,
         "to": end,
@@ -175,11 +226,12 @@ def quality(
         "days": days,
         "plan_first_date": plan_first_date,
         "plan_covers_period": plan_first_date is not None and plan_first_date <= start,
-        "hard_7d": count("hard", short_start),
+        "hard_7d": hard_7d,
         "long_7d": count("long", short_start),
         "hard": count("hard", start),
         "long": count("long", start),
         "min_days_apart": min(gaps) if gaps else None,
+        "own_history": {"hard_7d": _history(conn, key_all, end, hard_7d, sports)},
         "key_sessions": key,
         "sessions": sessions,
         "load_thresholds": thresholds,
