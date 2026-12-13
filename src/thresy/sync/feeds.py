@@ -137,27 +137,17 @@ def activity_columns(conn: Conn, ids: Iterable[int]) -> dict[int, dict[str, Any]
     if not ids:
         return {}
     rows = conn.execute(
-        "SELECT id, type, avg_hr, avg_power_w, start_utc, local_date FROM activities"
+        "SELECT id, type, sport, avg_hr, avg_power_w, start_utc, local_date FROM activities"
         " WHERE id = ANY(%s)",
         (ids,),
     ).fetchall()
     return {int(r["id"]): dict(r) for r in rows}
 
 
-def activity_feeds_for(
-    feeds: Iterable[Feed], row: Mapping[str, Any], family_of: Callable[[str], str | None] | None
-) -> list[Feed]:
-    return [f for f in feeds if f.applies_to(row.get("type"), row, family_of=family_of)]
-
-
-FAMILY_OF: Callable[[str], str | None] | None = None
-"""Maps a Garmin type key to its sport family. While it is ``None``, activity feeds are
-filtered by :attr:`Feed.activity_types`; set it to ``thresy.sports.sport_of`` to filter by
-:attr:`Feed.activity_families` instead."""
-
-
-def family_function() -> Callable[[str], str | None] | None:
-    return FAMILY_OF
+def activity_feeds_for(feeds: Iterable[Feed], row: Mapping[str, Any]) -> list[Feed]:
+    """The activity feeds of ``feeds`` that apply to an ``activities`` row (its stored sport
+    family, Garmin type, and the columns a feed requires)."""
+    return [f for f in feeds if f.applies_to(row)]
 
 
 @dataclass
@@ -293,10 +283,9 @@ class FeedStep:
         """Queue the activity feeds of activities first stored by this pass."""
         rows = activity_columns(self.conn, ids)
         activity_feeds = [f for f in self.enabled if f.scope == "activity"]
-        family_of = family_function()
         queued = 0
         for aid, row in rows.items():
-            names = [f.name for f in activity_feeds_for(activity_feeds, row, family_of)]
+            names = [f.name for f in activity_feeds_for(activity_feeds, row)]
             if not names or str(aid) in self.state["activities"]:
                 continue
             self.state["activities"][str(aid)] = {
@@ -520,7 +509,7 @@ def activity_feed_work(
     if not feeds:
         return []
     rows = conn.execute(
-        "SELECT id, type, avg_hr, avg_power_w, start_utc, local_date FROM activities"
+        "SELECT id, type, sport, avg_hr, avg_power_w, start_utc, local_date FROM activities"
         " WHERE local_date BETWEEN %s AND %s ORDER BY local_date, start_utc NULLS FIRST, id",
         (since, until),
     ).fetchall()
@@ -532,14 +521,9 @@ def activity_feed_work(
             ([f.name for f in feeds],),
         ).fetchall()
     }
-    family_of = family_function()
     out = []
     for row in rows:
-        todo = [
-            f
-            for f in activity_feeds_for(feeds, row, family_of)
-            if (f.name, int(row["id"])) not in stored
-        ]
+        todo = [f for f in activity_feeds_for(feeds, row) if (f.name, int(row["id"])) not in stored]
         if todo:
             out.append((dict(row), todo))
     return out

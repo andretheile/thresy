@@ -15,8 +15,9 @@ Scopes:
     day has ended (when the watch has uploaded everything).
 ``activity``
     One payload per activity (key: the activity id), fetched once for activities a sync pass
-    stores for the first time. :attr:`Feed.activity_types` (or, once ``thresy.sports`` exists,
-    :attr:`Feed.activity_families`) limits a feed to the activities it applies to.
+    stores for the first time. :attr:`Feed.sports` (the stored sport family,
+    ``activities.sport``), :attr:`Feed.extra_types` and :attr:`Feed.requires` limit a feed to
+    the activities it applies to.
 ``profile``
     One current payload (key: ``current``), fetched every :attr:`Feed.refresh_h`.
 
@@ -32,7 +33,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any, Literal
@@ -172,11 +173,12 @@ class Feed:
     kwargs: tuple[tuple[str, Any], ...] = ()
     final_after_day: bool = False
     """Day feeds: fetch yesterday once more after the day has ended."""
-    activity_types: frozenset[str] | None = None
-    """Activity feeds: Garmin ``activityType.typeKey`` values it applies to (``None`` = all)."""
-    activity_families: frozenset[str] | None = None
-    """Activity feeds: sport families (``thresy.sports.sport_of``) it applies to. Used instead
-    of :attr:`activity_types` when :meth:`applies_to` gets a ``family_of`` function."""
+    sports: frozenset[str] | None = None
+    """Activity feeds: the sport families (``activities.sport``, :data:`thresy.sports.SPORTS`)
+    it applies to; ``None`` for all."""
+    extra_types: frozenset[str] = frozenset()
+    """Activity feeds: Garmin ``activityType.typeKey`` values it also applies to, for types
+    whose family is too broad to list (boxing is ``other``)."""
     requires: frozenset[str] = frozenset()
     """Activity feeds: ``activities`` columns that must not be null (e.g. ``avg_power_w``)."""
     history: History | None = None
@@ -200,25 +202,16 @@ class Feed:
             raise ValueError(f"feed {self.name!r} has no history")
         return build_call(self.history.args, self.history.kwargs, CallContext(start=start, end=end))
 
-    def applies_to(
-        self,
-        type_key: str | None,
-        columns: Mapping[str, Any] | None = None,
-        *,
-        family_of: Callable[[str], str | None] | None = None,
-    ) -> bool:
-        """Whether this activity feed applies to an activity of ``type_key`` whose
-        ``activities`` row is ``columns`` (only the :attr:`requires` columns are read)."""
+    def applies_to(self, activity: Mapping[str, Any]) -> bool:
+        """Whether this activity feed applies to an ``activities`` row (``sport``, ``type`` and
+        the :attr:`requires` columns are read)."""
         if self.scope != "activity":
             return False
-        columns = columns or {}
-        if any(columns.get(c) is None for c in self.requires):
+        if any(activity.get(c) is None for c in self.requires):
             return False
-        if family_of is not None and self.activity_families is not None:
-            return type_key is not None and family_of(type_key) in self.activity_families
-        if self.activity_types is None:
+        if self.sports is None:
             return True
-        return type_key is not None and type_key in self.activity_types
+        return activity.get("sport") in self.sports or activity.get("type") in self.extra_types
 
 
 def _day(name: str, method: str, refresh_h: float, **kw: Any) -> Feed:
@@ -239,9 +232,12 @@ def _range(method: str, *extra: Any, chunk_days: int = 28) -> History:
     return History(method=method, chunk_days=chunk_days, args=(START, END, *extra))
 
 
-# Garmin typeKeys with exercise sets (strength and cardio workouts) and rounds (HIIT, boxing).
-SET_TYPES = frozenset({"strength_training", "hiit", "indoor_cardio", "fitness_equipment"})
-ROUND_TYPES = frozenset({"hiit", "boxing", "mixed_martial_arts"})
+# Exercise sets come with strength and cardio workouts (and generic gym sessions, whose
+# fitness_equipment type is family "other"); rounds with HIIT, boxing and martial arts.
+SET_SPORTS = frozenset({"strength", "cardio"})
+SET_EXTRA_TYPES = frozenset({"fitness_equipment"})
+ROUND_SPORTS = frozenset({"cardio"})
+ROUND_EXTRA_TYPES = frozenset({"boxing", "mixed_martial_arts"})
 
 FEEDS: tuple[Feed, ...] = (
     # Day feeds, in priority order --------------------------------------------------------
@@ -300,10 +296,10 @@ FEEDS: tuple[Feed, ...] = (
     _activity("power_time_in_zones", "get_activity_power_in_timezones",
               requires=frozenset({"avg_power_w"})),
     _activity("weather", "get_activity_weather"),
-    _activity("exercise_sets", "get_activity_exercise_sets", activity_types=SET_TYPES,
-              activity_families=frozenset({"strength", "cardio"})),
-    _activity("rounds", "get_activity_rounds", activity_types=ROUND_TYPES,
-              activity_families=frozenset({"cardio"}),
+    _activity("exercise_sets", "get_activity_exercise_sets", sports=SET_SPORTS,
+              extra_types=SET_EXTRA_TYPES),
+    _activity("rounds", "get_activity_rounds", sports=ROUND_SPORTS,
+              extra_types=ROUND_EXTRA_TYPES,
               note="rounds with their exercise sets (HIIT, boxing)"),
     _activity("activity_personal_records", "get_personal_records_for_activity"),
     _activity("activity_segments", "get_activity_segments",

@@ -14,6 +14,7 @@ from tests.garmin.offline import OfflineGarmin, api_error
 from thresy.garmin import ConnectClient, GarminError, GarminNotFound, feeds
 from thresy.garmin.fake import FakeGarminClient
 from thresy.garmin.feeds import FEEDS, HISTORY_FEEDS, CallContext
+from thresy.sports import SPORTS, sport_of
 
 D = date(2030, 1, 2)
 CTX = CallContext(day=D, today=D, activity_id=123456)
@@ -92,17 +93,30 @@ def test_parse_names_and_select() -> None:
         feeds.method_for("get_user_profile")
 
 
-def test_activity_feeds_apply_by_type_and_required_columns() -> None:
+def test_activity_feeds_apply_by_sport_family_type_and_required_columns() -> None:
+    def act(sport: str, type_key: str = "x", **columns) -> dict:
+        return {"sport": sport, "type": type_key, "avg_hr": 140, "avg_power_w": None, **columns}
+
     sets = feeds.get("exercise_sets")
-    assert sets.applies_to("strength_training") and not sets.applies_to("running")
+    assert sets.applies_to(act("strength")) and sets.applies_to(act("cardio", "hiit"))
+    assert sets.applies_to(act("other", "fitness_equipment")) and not sets.applies_to(act("run"))
+    rounds = feeds.get("rounds")
+    assert rounds.applies_to(act("other", "boxing")) and not rounds.applies_to(act("strength"))
     power = feeds.get("power_time_in_zones")
-    assert not power.applies_to("cycling", {"avg_power_w": None})
-    assert power.applies_to("cycling", {"avg_power_w": 180})
-    assert feeds.get("typed_splits").applies_to(None)
-    assert not feeds.get("stress").applies_to("running")
-    # With a sport-family function, families decide.
-    assert sets.applies_to("weird_gym_thing", family_of=lambda _t: "strength")
-    assert not sets.applies_to("strength_training", family_of=lambda _t: "run")
+    assert not power.applies_to(act("ride")) and power.applies_to(act("ride", avg_power_w=180))
+    assert not feeds.get("hr_time_in_zones").applies_to(act("swim", avg_hr=None))
+    assert feeds.get("typed_splits").applies_to(act("other"))
+    assert not feeds.get("stress").applies_to(act("run"))
+
+
+def test_activity_feed_sports_are_sport_families() -> None:
+    for feed in FEEDS:
+        if feed.scope != "activity":
+            assert feed.sports is None and not feed.extra_types and not feed.requires
+            continue
+        assert feed.sports is None or feed.sports <= set(SPORTS), feed.name
+        # An extra type is only needed when its family is not listed already.
+        assert all(sport_of(t) not in (feed.sports or ()) for t in feed.extra_types), feed.name
 
 
 def test_cost_estimates() -> None:

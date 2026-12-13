@@ -177,3 +177,15 @@ def test_activity_feeds_are_opt_in_and_their_cost_is_counted(conn, tmp_path) -> 
     again = run(conn, fake, config, activity_feeds=True)
     assert again.activity_feed_requests == 6  # only the empty power zones, after a restart
     assert {name for name, _ in fake.feed_calls()} == {"power_time_in_zones"}
+
+
+def test_activity_feeds_follow_the_stored_sport_family(conn, tmp_path) -> None:
+    config = make_config(tmp_path, feeds_include=("exercise_sets", "typed_splits"))
+    run(conn, history(), config, feeds=False, wellness=False, fit=False)
+    conn.execute("UPDATE activities SET sport = 'strength' WHERE id = 8000")
+    work = {
+        row["id"]: [f.name for f in todo]
+        for row, todo in sync_feeds.activity_feed_work(conn, config, SINCE, TODAY)
+    }
+    assert work[8000] == ["typed_splits", "exercise_sets"]
+    assert work[8010] == ["typed_splits"]  # a run

@@ -118,7 +118,7 @@ Every payload is stored as Garmin sent it in `garmin_payloads` (`jsonb`), except
 | Scope | Key | Fetched |
 |---|---|---|
 | day | ISO date (`day` set) | Today's payload when it was never fetched or `refresh_h` has passed since; yesterday's once more when the day is final (`COACH_SYNC_STEPS_FINAL_AFTER_H` after it ended), because the watch may upload late. |
-| activity | activity id (`activity_id` set) | Once, for every activity a pass inserts for the first time (queued in `sync_state`, so a pass that runs out of requests or time leaves them for the next). A failed request is tried again on later passes, at most 3 times; not found and 400 are final for that activity. Feeds with a type list or a required column (power zones need a power value) apply only to matching activities. |
+| activity | activity id (`activity_id` set) | Once, for every activity a pass inserts for the first time (queued in `sync_state`, so a pass that runs out of requests or time leaves them for the next). A failed request is tried again on later passes, at most 3 times; not found and 400 are final for that activity. Feeds limited to sport families (`activities.sport`) or needing a column (power zones need a power value) apply only to matching activities. |
 | profile | `current` | When never fetched or `refresh_h` has passed. |
 | history | `<start>/<end>` (`day` = start), under `<feed>_history` | Only by `coach sync backfill`, in chunks of 28 days. A range payload is shaped differently from a day payload, hence its own name. `coach sync feed NAME --day D` falls back to the chunk that holds `D`. |
 
@@ -191,12 +191,12 @@ Activity feeds (key: activity id):
 | `hr_time_in_zones` | `get_activity_hr_in_timezones` | activities with an average heart rate |
 | `power_time_in_zones` | `get_activity_power_in_timezones` | activities with an average power |
 | `weather` | `get_activity_weather` | all |
-| `exercise_sets` | `get_activity_exercise_sets` | `strength_training`, `hiit`, `indoor_cardio`, `fitness_equipment` |
-| `rounds` | `get_activity_rounds` | `hiit`, `boxing`, `mixed_martial_arts` |
+| `exercise_sets` | `get_activity_exercise_sets` | sports `strength` and `cardio`, and type `fitness_equipment` (family `other`) |
+| `rounds` | `get_activity_rounds` | sport `cardio` (HIIT), and types `boxing`, `mixed_martial_arts` (family `other`) |
 | `activity_personal_records` | `get_personal_records_for_activity` | all |
 | `activity_segments` | `get_activity_segments` | all (Garmin Connect segments, not thresy's own) |
 
-Each activity feed also names the sport families it applies to (`activity_families`); once `thresy.sports.sport_of` exists, setting `thresy.sync.feeds.FAMILY_OF` to it filters by family instead of by Garmin type key.
+The filter reads the activity's stored sport family (`activities.sport`, see `thresy.sports`); `extra_types` adds Garmin types whose family is too broad to list.
 
 Profile feeds (key: `current`): `scheduled_workouts` (`get_scheduled_workouts_by_period`, today − 7 to today + 60 days, every 4 h), and every 24 h `user_profile` (`get_user_profile`: weight, VO2max, lactate threshold, sleep times), `heart_rate_zones` (`get_heart_rate_zones_v2`), `power_zones`, `cycling_ftp`, `lactate_threshold` (two requests; the library combines them, and its first call per session also looks up the time zone), `active_training_plans`, `training_plans`, `upcoming_events`, `primary_event`, `goals` (active), `workouts` (the first 100), `courses`, `pace_bands`, `one_rep_max`, `strength_benchmarks`, `devices`, `primary_training_device`, `sensors`, `lifetime_totals`, `pregnancy_summary`. Their methods are named like the feeds (`get_<feed>`).
 
