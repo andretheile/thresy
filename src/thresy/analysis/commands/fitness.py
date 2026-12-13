@@ -1212,3 +1212,54 @@ def thresholds_estimate_cmd(
             conn, today=c.today(), sport=family, days=days, given=list(activity or [])
         )
     c.out(result, json_out, lambda: te.format_text(result))
+
+
+# race-review ------------------------------------------------------------------------------------
+
+RACE_REVIEW_HELP = c.paragraphs(
+    """A race looked at afterwards. RACE is the race date (the race in coach races on that day
+    and its run; without a linked run the run Garmin marks as a race, else the longest run) or
+    an activity id. The time is the official one where coach races result has it, else the
+    watch's.""",
+    """Pacing: 1 km splits against even pace and against even effort (the time spread by
+    distance times the Minetti cost factor of each split's terrain), the pace each split implies
+    on the flat and the halves on the flat (more than 2 % slower in the second half: a positive
+    split). Heart rate: checked first, then average and maximum against the LTHR and maximum in
+    force, the last 20 minutes and the drift. Prediction: coach analysis predict as it would
+    have answered the day before (inputs up to then), with this course and the watch's lowest
+    temperature, against the result. Earlier races within 10 % of the distance with their
+    course cost and flat pace. Recovery: the nights after the race until overnight HRV was back
+    in Garmin's balanced range.""",
+)
+
+
+@catalog.evaluation(
+    "coach analysis race-review RACE_DATE|ACTIVITY",
+    question=(
+        "How did the race go: pacing against even effort on this course, heart rate, the result"
+        " against a prediction from before, earlier races, and how long recovery took?"
+    ),
+    group="fitness",
+    sports=("run",),
+    outputs=(
+        "pacing",
+        "vs_even_effort_s",
+        "heart_rate",
+        "prediction",
+        "result_vs_prediction_s",
+        "comparable",
+        "own_history",
+        "recovery",
+    ),
+    doc="docs/analysis/fitness.md#race-review",
+)
+@app.command("race-review", help=RACE_REVIEW_HELP)
+def race_review_cmd(
+    race: Annotated[str, typer.Argument(help="Race date YYYY-MM-DD or activity id.")],
+    json_out: JsonOption = False,
+) -> None:
+    from thresy.analysis import race_review as rr
+
+    with c.session(json_out) as conn:
+        result = rr.review(conn, race, today=c.today(), workspace=c.settings().workspace_dir)
+    c.out(result, json_out, lambda: rr.format_text(result))

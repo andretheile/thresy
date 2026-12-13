@@ -340,6 +340,61 @@ them with notes on what each could not give.
 `change` is the suggestion minus the value in force. A suggestion is evidence, not a verdict:
 one race on a hot day, a course with a long climb or a heart-rate strap that slipped all move it.
 
+## `race-review`
+
+```sh
+coach analysis race-review 2030-05-01          # the race on that date
+coach analysis race-review 123456789 --json    # or the run's activity id
+```
+
+A race looked at afterwards, runs only. The race's records are read once; earlier races' one at a
+time.
+
+**Which race.** A date picks the race in `races` on that day (one with a linked run first) and
+its run; without a linked run the run Garmin marks as a race (`eventType.typeKey` = `race`), else
+the longest run that day. An activity id picks that run and the race linked to it, if any. The
+time is the official (or reported) time where `coach races result` stored one, else the watch's
+timer time (`time_source`); the distance is the race's `distance_km`, else the watch's.
+
+**Pacing** (`pacing`). 1 km splits from the records, each with the cost factor of its terrain
+(Minetti 2002, as in [`terrain`](#terrain) and [`predict`](#predict)). Where the official time
+differs from the watch, the splits are scaled to it. Per split:
+
+- `vs_even_s`: against even pace (the race time spread evenly over the distance);
+- `vs_even_effort_s`: against even *effort*, the race time spread in proportion to distance times
+  cost factor, so a split up a hill is allowed its extra seconds and a split down one is
+  expected to be faster;
+- `flat_pace_s_per_km`: the pace divided by the cost factor, what the effort would have been
+  worth on the flat.
+
+`flat_pace_cv_pct` is the coefficient of variation of the flat pace over the full splits (the
+evenness of the effort), `fastest` and `slowest` the splits with the fastest and slowest flat
+pace. The halves by distance get the same flat pace; the second half more than 2 % slower is a
+`positive split`, more than 2 % faster a `negative split`, else `even` (`verdict`).
+
+**Heart rate** (`heart_rate`), checked first ([`sensor`](session.md#sensor)): with `unreliable`
+or no heart rate only the verdict is given. Else average and maximum, against the LTHR and the
+maximum heart rate in force on race day, the mean of the last 20 minutes for races of 30 to
+60 minutes (Friel's LTHR window, see [`thresholds-estimate`](#thresholds-estimate)), drift and
+decoupling as in `coach analysis activity`.
+
+**Prediction** (`prediction`): [`predict`](#predict) as it would have answered the day before:
+inputs up to the day before the race, this race's own course, and the watch's lowest temperature
+(it reads above the air, see [`heat`](#heat), so the heat allowance is if anything too large).
+`result_vs_prediction_s` and `_pct` (positive: slower than predicted) and `within_range`.
+
+**Earlier races** (`comparable`): races with status `done` before this one within 10 % of its
+distance, the newest 10, with time, pace, the course cost factor of their run (from its records)
+and the flat pace it implies. `own_history` places this race's pace among them,
+`own_history_flat` its flat pace among theirs: a slower time on a hillier course can be the
+better run.
+
+**Recovery** (`recovery`): the nights after the race (wake dates from the next day, up to ten
+nights or today) with overnight HRV and the lower edge of Garmin's balanced range of the same
+night. `nights_below` counts the nights with data below the range before the first night back in
+it (`back_on`). One to three nights below is common after a hard race; longer after a best
+effort, a marathon, or with illness.
+
 ## `route find` and `route compare`
 
 ```sh
