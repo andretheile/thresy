@@ -92,3 +92,38 @@ def test_run_query_directly(ro_conn) -> None:
     assert "(showing the first 4 rows" in sql.as_text(result)
     with pytest.raises(ValueError):
         sql.run_query(ro_conn, " ; ", limit=1)
+
+
+def test_round_on_floating_point_gets_a_hint(conn, ro_env) -> None:
+    _activities(conn, 1)
+    result = coach(["sql", "SELECT round(distance_km, 1) FROM runs"], ro_env)
+    assert result.exit_code == 1
+    assert "function round(double precision, integer) does not exist" in result.output
+    assert sql.ROUND_HINT in result.output and "round(x::numeric, 1)" in result.output
+    data = json.loads(
+        coach(["sql", "SELECT round(avg_hr, 0) FROM activities", "--json"], ro_env).output
+    )
+    assert "round(real, integer)" in data["error"] and data["error"].endswith(sql.ROUND_HINT)
+    fixed = coach(["sql", "SELECT round(distance_km::numeric, 1) AS km FROM runs"], ro_env)
+    assert fixed.exit_code == 0 and "10.0" in fixed.output
+
+
+def test_no_hint_for_other_errors(conn, ro_env) -> None:
+    for query in ("SELECT round('x', 1)", "SELECT nosuchfunction(1)", "SELECT 1 FROM nosuch"):
+        result = coach(["sql", query], ro_env)
+        assert result.exit_code == 1 and "hint:" not in result.output, query
+
+
+def test_repeated_column_names_keep_every_value(conn, ro_env) -> None:
+    data = json.loads(coach(["sql", "SELECT 1 AS id, 2 AS id, 3 AS id_2", "--json"], ro_env).output)
+    assert data["columns"] == ["id", "id_2", "id_2_2"]
+    assert data["rows"] == [{"id": 1, "id_2": 2, "id_2_2": 3}]
+    text = coach(["sql", "SELECT 1 AS id, 2 AS id"], ro_env).output.splitlines()
+    assert text[0].split() == ["id", "|", "id_2"] and text[2].split() == ["1", "|", "2"]
+
+
+def test_help_states_the_json_shape() -> None:
+    result = coach(["sql", "--help"], {})
+    flat = " ".join(result.output.split())
+    assert 'keyed by column name, not lists: read row["pace"], never row[2]' in flat
+    assert "round(x::numeric, 1)" in flat

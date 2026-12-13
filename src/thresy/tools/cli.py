@@ -192,7 +192,15 @@ SQL_HELP = _help(
     """Timestamps are UTC (timestamptz); columns ending in _local are local time. Last night is
     the wellness_daily row whose wake_date is today's local date.""",
     """Only the first --limit rows are printed, with a note when there were more; aggregate in
-    SQL instead of fetching raw samples. --json prints columns, rows and a truncated flag.""",
+    SQL instead of fetching raw samples.""",
+    """--json prints one object: columns (the column names in order), rows (a list of objects
+    keyed by column name, not lists: read row["pace"], never row[2]), row_count, and truncated
+    (true when the query returned more than --limit rows). A name that occurs twice gets a
+    suffix the second time (id, id_2); better give such columns an alias. Values: timestamps
+    and dates as ISO strings, numeric as numbers, intervals in seconds. A statement that
+    returns no rows (SET) prints {"status": ...} instead.""",
+    """round(x, 1) exists only for numeric, and many columns (distance_km, pace_s_per_km,
+    avg_hr, ...) are double precision or real: write round(x::numeric, 1).""",
 )
 
 
@@ -229,6 +237,9 @@ def sql_command(
         ) from exc
     except psycopg.Error as exc:
         detail = str(exc).strip() or type(exc).__name__
+        advice = sql.hint(exc)
+        if advice:
+            detail = f"{detail}\n{advice}"
         raise fail(detail, as_json=json_out) from exc
     emit(sql.as_json(result), as_json=json_out, text=sql.as_text(result))
 
