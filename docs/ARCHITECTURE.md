@@ -308,6 +308,16 @@ CREATE TABLE events (
 CREATE TABLE sync_state (
   key text PRIMARY KEY, value jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE garmin_payloads (                 -- see "Garmin feeds" below
+  feed        text NOT NULL,                   -- registry name, e.g. 'training_status', or '<feed>_history'
+  key         text NOT NULL,                   -- ISO date | activity id | 'current' | '<start>/<end>'
+  day         date,                            -- day feeds (history chunks: first day)
+  activity_id bigint REFERENCES activities(id) ON DELETE CASCADE,  -- activity feeds
+  raw         jsonb NOT NULL,                  -- as Garmin sent it, identity fields removed
+  fetched_at  timestamptz NOT NULL DEFAULT now(),   -- last successful fetch
+  changed_at  timestamptz NOT NULL DEFAULT now(),   -- last time raw differed
+  PRIMARY KEY (feed, key)
+);
 CREATE TABLE agent_requests (                  -- see "Agent requests" below
   id bigserial PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now(),
   kind text NOT NULL, payload jsonb NOT NULL DEFAULT '{}',
@@ -366,6 +376,10 @@ The agent's own tools only read public data services (weather, routing). The age
 | `sync_now` | sync | `{}` | `{new_activities: [ids], sleep_synced: bool, wake_date}` |
 
 More kinds (Garmin courses, calendar events) follow with their packages. Requests that change or delete external data will need the athlete's confirmation in chat before a service executes them.
+
+### Garmin feeds
+
+Beyond activities, sleep, HRV, daily stats, personal records and gear, the sync fetches the Garmin feeds registered in `thresy.garmin.feeds` (training readiness and status, max metrics, body battery, stress, scheduled workouts, zones, thresholds, splits, weather, ...) and stores each payload in `garmin_payloads`: raw first, typed later. Nothing in the sync depends on a payload's inner structure; readers that need typed values add views or columns once real payloads have been inspected, and must handle shapes changing. Before storing, the sync removes identity fields (names, email addresses, profile images, locations, phone numbers, birth dates, serial numbers, anything credential-like). Empty answers are never stored and never overwrite a payload. Day feeds are keyed by date, activity feeds by activity id, profile feeds by `current`; the backfill's range payloads live under `<feed>_history` keyed `<start>/<end>`. Writes go through `thresy.store`; the agent reads them with `coach sync feed NAME` or SQL. Feeds, due logic and settings: `docs/sync.md`.
 
 ### Files
 
