@@ -98,3 +98,65 @@ def test_weeks_and_year_to_date(conn) -> None:
     assert r["ytd"]["runs"] == 3 and r["ytd_last_year"]["runs"] == 0
     with_all = wk.weeks(conn, monday + timedelta(days=3), n_weeks=1, runs_only=False)
     assert with_all["weeks"][-1]["runs"] == 3
+
+
+def _stats_fetched(conn, **days: str) -> None:
+    """sync_state as the sync writes it: per wake date the time of the last stats fetch."""
+    value = {day: {"checked_at": at, "stats_at": at} for day, at in days.items()}
+    store.set_sync_state(conn, "wellness_fetched", value)
+
+
+def test_todays_resting_hr_is_provisional(conn) -> None:
+    for n in range(3):
+        day = D - timedelta(days=2 - n)
+        store.upsert_wellness(conn, day, stats=synthetic.stats(day, resting_hr=50 + n))
+    morning = datetime(2030, 3, 4, 8, 0, tzinfo=UTC)
+    # no record of the sync: only today (the wake date of last night) is provisional
+    r = wl.trend(conn, D, days=4, zone=UTC_ZONE, now=morning)
+    flags = {d["wake_date"]: d["resting_hr_provisional"] for d in r["daily"]}
+    assert flags == {D - timedelta(days=3): False, D - timedelta(days=2): False,
+                     D - timedelta(days=1): False, D: True}  # fmt: skip
+    assert r["summary"]["provisional_resting_hr"] == [D]
+    # the sync read yesterday's stats only before the day was 12 h over: still provisional
+    _stats_fetched(conn, **{"2030-03-03": "2030-03-04T07:30:00+00:00",
+                            "2030-03-02": "2030-03-03T12:00:00+00:00",
+                            "2030-03-04": "2030-03-04T07:30:00+00:00"})  # fmt: skip
+    r = wl.trend(conn, D, days=3, zone=UTC_ZONE, now=morning)
+    assert r["summary"]["provisional_resting_hr"] == [D - timedelta(days=1), D]
+    # a day without a resting heart rate is never marked
+    assert (
+        wl.trend(conn, D + timedelta(days=1), days=1, zone=UTC_ZONE, now=morning)["daily"][0][
+            "resting_hr_provisional"
+        ]
+        is False
+    )
+    # without a time zone the result keeps its older shape (the web dashboard's)
+    plain = wl.trend(conn, D, days=3)
+    assert "provisional_resting_hr" not in plain["summary"]
+    assert all("resting_hr_provisional" not in d for d in plain["daily"])
+    # a day later everything up to yesterday is final
+    _stats_fetched(conn, **{"2030-03-04": "2030-03-05T13:00:00+00:00"})
+    later = datetime(2030, 3, 5, 14, 0, tzinfo=UTC)
+    assert (
+        wl.trend(conn, D, days=3, zone=UTC_ZONE, now=later)["summary"]["provisional_resting_hr"]
+        == []
+    )
+
+
+def test_night_marks_a_provisional_resting_hr(conn) -> None:
+    _night(conn)
+    morning = datetime(2030, 3, 4, 7, 0, tzinfo=UTC)
+    r = nt.night(conn, D, UTC_ZONE, now=morning)
+    assert r["resting_hr"] == 50 and r["resting_hr_provisional"] is True
+    # 23:30 UTC is still the 4th in UTC but already the 5th in Berlin, where the 4th is over
+    # (and without a record of the sync a past day counts as final)
+    late = datetime(2030, 3, 4, 23, 30, tzinfo=UTC)
+    assert nt.night(conn, D, UTC_ZONE, now=late)["resting_hr_provisional"] is True
+    berlin = ZoneInfo("Europe/Berlin")
+    assert nt.night(conn, D, berlin, now=late)["resting_hr_provisional"] is False
+    # with a record, the sync's last fetch decides
+    _stats_fetched(conn, **{"2030-03-04": "2030-03-04T22:00:00+00:00"})
+    assert nt.night(conn, D, berlin, now=late)["resting_hr_provisional"] is True
+    _stats_fetched(conn, **{"2030-03-04": "2030-03-05T12:30:00+00:00"})
+    later = datetime(2030, 3, 5, 13, 0, tzinfo=UTC)
+    assert nt.night(conn, D, UTC_ZONE, now=later)["resting_hr_provisional"] is False

@@ -422,6 +422,14 @@ class Repo:
     async def wellness(self, wake_date: date) -> Row | None:
         return await self._one("SELECT * FROM wellness_daily WHERE wake_date = %s", (wake_date,))
 
+    async def wellness_fetched(self) -> Any:
+        """The sync's record of when it last fetched each day's wellness data (``sync_state``
+        key ``wellness_fetched``, see thresy.sync.state), or None."""
+        from thresy.analysis import provisional
+
+        row = await self._one(provisional.STATE_SQL, (provisional.WELLNESS_FETCHED,))
+        return None if row is None else row["value"]
+
     async def sleep_synced(self, wake_date: date) -> bool:
         row = await self._one(
             "SELECT 1 AS x FROM wellness_daily WHERE wake_date = %s"

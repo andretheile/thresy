@@ -392,7 +392,9 @@ rate; and from the readings: the average over all readings, the average **while 
 (readings in awake periods left out), the average over the **first 3 hours** after sleep start
 (awake readings left out), minimum and maximum with their times, the average per stage, and
 the awake periods (consecutive awake levels merged) with start, end and duration. Local times
-use the offset Garmin reports for the night, falling back to `COACH_TZ`.
+use the offset Garmin reports for the night, falling back to `COACH_TZ`. The resting heart rate
+is followed by "(provisional …)" and `resting_hr_provisional: true` in JSON while Garmin can
+still change it (below).
 
 ### `wellness`
 
@@ -403,7 +405,21 @@ coach analysis wellness --days 28 --plot
 Per wake date: HRV night average against the balanced range (flagged below or above),
 7-day average and status, resting heart rate, sleep duration and score, steps. The summary
 compares the last 7 days with the 7 before and counts nights below the range and days without
-sleep data.
+sleep data. A provisional resting heart rate is marked `*` in the table and explained below it
+(`resting_hr_provisional` per day and `summary.provisional_resting_hr` in JSON); the means of
+the summary include it.
+
+### Provisional resting heart rate
+
+Garmin recomputes a day's resting heart rate during that day; a value read in the morning can
+be several bpm off by the afternoon. The sync fetches today's daily stats on every pass and a
+past day's again until it has fetched them `COACH_SYNC_STEPS_FINAL_AFTER_H` hours (default 12)
+after the day ended (docs/sync.md), and records the time of the last fetch per wake date in
+`sync_state` (`wellness_fetched`, `stats_at`). A day's resting heart rate is **provisional**
+when that record exists and the last fetch came earlier, or, without a record (older days are
+pruned from it, imported days never had one), when the day is today or later in `COACH_TZ`. So
+today's value is always provisional, and yesterday's usually until midday. `night`, `wellness`
+and the bridge's numbers-only briefing mark it (`thresy.analysis.provisional`).
 
 ### `weeks`
 

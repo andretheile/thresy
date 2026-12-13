@@ -91,3 +91,12 @@ def test_numbers_lines_without_optional_values() -> None:
         "HRV: 40 ms (balanced range 45–60: below)",
         "Yesterday: 5.0 km in 25:00",
     ]
+
+
+def test_numbers_lines_mark_a_provisional_resting_hr() -> None:
+    wellness = {"sleep_synced_at": NOW, "sleep_s": 25200, "resting_hr": 47.6}
+    en = numbers_lines("en", date(2030, 1, 2), wellness, [], rhr_provisional=True)
+    assert en[2] == "Resting HR: 48 bpm (provisional, Garmin can still change it today)"
+    de = numbers_lines("de", date(2030, 1, 2), wellness, [], rhr_provisional=True)
+    assert de[2] == "Ruhepuls: 48 bpm (vorläufig, Garmin kann ihn heute noch ändern)"
+    assert numbers_lines("en", date(2030, 1, 2), wellness, [])[2] == "Resting HR: 48 bpm"

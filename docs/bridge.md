@@ -77,7 +77,10 @@ for runs a crash left behind.
 Proactive runs prefix the message with their name ("Morning briefing: …"). A failed morning
 briefing (any kind) is followed by the **numbers-only briefing**, built straight from the
 database: sleep duration and score, HRV against its balanced range, resting heart rate and
-yesterday's run(s), or a line saying the night is not synced yet.
+yesterday's run(s), or a line saying the night is not synced yet. The resting heart rate is
+marked provisional while Garmin can still change it, which for the morning's wake date is
+always the case (Garmin recomputes it during the day; see "Provisional resting heart rate" in
+docs/analysis.md).
 
 ### Shutdown and restart
 

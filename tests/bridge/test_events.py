@@ -4,16 +4,17 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
 
 from tests import synthetic
 from thresy import store
+from thresy.bridge.briefing import numbers_briefing
 from thresy.runner import FakeRunner, Progress
 
-from .conftest import CHAT, local
+from .conftest import CHAT, ZONE, local
 
 pytestmark = pytest.mark.db
 
@@ -443,9 +444,34 @@ def test_numbers_only_briefing_when_the_usage_limit_is_reached(make_harness) -> 
                 "**Morning numbers (no coach commentary today)** · 2030-01-02",
                 "Sleep: 7:32 h · score 81",
                 "HRV: 52 ms (balanced range 45–60: within)",
-                "Resting HR: 48 bpm",
+                "Resting HR: 48 bpm (provisional, Garmin can still change it today)",
                 "Yesterday: 10.2 km in 52:10 · 5:06/km · avg HR 140",
             ]
+
+    asyncio.run(scenario())
+
+
+def test_numbers_only_briefing_reads_the_finality_of_the_resting_hr(make_harness) -> None:
+    # the numbers of a past wake date: the sync's last fetch of its stats decides
+    async def scenario() -> None:
+        async with make_harness() as h:
+            add_sleep(h, "2030-01-02")
+            h.clock.set(local(2030, 1, 3, 14, 0))
+
+            async def rhr_line(stats_at: str | None, language: str = "en") -> str:
+                fetched = {"2030-01-02": {"stats_at": stats_at}} if stats_at else {}
+                store.set_sync_state(h.conn, "wellness_fetched", fetched)
+                text = await numbers_briefing(h.repo, language, date(2030, 1, 2), zone=ZONE)
+                return text.splitlines()[3]
+
+            # no record: a past day is final
+            assert await rhr_line(None) == "Resting HR: 48 bpm"
+            # fetched at 13:00 Chicago time the next day, 13 h after that day ended: final
+            assert await rhr_line("2030-01-03T19:00:00+00:00") == "Resting HR: 48 bpm"
+            # fetched at 01:00 the next day: Garmin may still change it
+            assert await rhr_line("2030-01-03T07:00:00+00:00", "de") == (
+                "Ruhepuls: 48 bpm (vorläufig, Garmin kann ihn heute noch ändern)"
+            )
 
     asyncio.run(scenario())
 

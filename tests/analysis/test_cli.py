@@ -213,6 +213,28 @@ def test_night_wellness_weeks(env, data) -> None:
     assert len(weeks["weeks"]) == 2 and "ytd" in weeks
 
 
+@pytest.mark.db
+def test_provisional_resting_hr_in_night_and_wellness(env, data) -> None:
+    # D lies ahead of the real clock, so it counts as today or later: provisional
+    night = as_json("night", "--date", D.isoformat())
+    assert night["resting_hr"] == 50 and night["resting_hr_provisional"] is True
+    text = run("night", "--date", D.isoformat()).output
+    assert "resting HR 50 (provisional: Garmin recomputes it during the day" in text
+    well = as_json("wellness", "--end", D.isoformat(), "--days", "2")
+    assert [d["resting_hr_provisional"] for d in well["daily"]] == [False, True]
+    assert well["summary"]["provisional_resting_hr"] == [D.isoformat()]
+    text = run("wellness", "--end", D.isoformat(), "--days", "2").output
+    assert " 50* " in text and f"* resting HR provisional ({D.isoformat()})" in text
+    # once the sync has read the day's stats late enough after it ended, it is final
+    final = f"{D + timedelta(days=1)}T13:00:00+00:00"
+    store.set_sync_state(
+        data, "wellness_fetched", {D.isoformat(): {"checked_at": final, "stats_at": final}}
+    )
+    assert as_json("night", "--date", D.isoformat())["resting_hr_provisional"] is False
+    text = run("wellness", "--end", D.isoformat(), "--days", "2").output
+    assert "*" not in text and "provisional" not in text
+
+
 def test_labels_and_json_cleaning() -> None:
     import numpy as np
 

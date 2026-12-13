@@ -16,6 +16,8 @@ Modules (each usable from Python without the CLI):
   jumps, spikes, dropouts).
 * :mod:`~thresy.analysis.night`: sleep stages and the HRV readings of one night.
 * :mod:`~thresy.analysis.wellness`: HRV, resting heart rate and sleep over N days.
+* :mod:`~thresy.analysis.provisional`: whether a day's resting heart rate can still change
+  (standard library only; the bridge uses it too).
 * :mod:`~thresy.analysis.weeks`: weekly volume and year-to-date totals.
 * :mod:`~thresy.analysis.plots`: matplotlib figures in one style, labels in ``COACH_LANGUAGE``.
 

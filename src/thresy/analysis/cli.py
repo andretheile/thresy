@@ -1344,6 +1344,8 @@ def segments_match(
 
 # night, wellness, weeks -----------------------------------------------------------------------
 
+RHR_PROVISIONAL = " (provisional: Garmin recomputes it during the day, it can still change)"
+
 
 @app.command()
 def night(
@@ -1358,7 +1360,9 @@ def night(
 
     The night is keyed by wake date: --date 2030-01-02 is the night that ended that morning.
     HRV: average overall, while asleep (awake periods excluded), over the first 3 h of sleep,
-    minimum and maximum with times, and per stage.
+    minimum and maximum with times, and per stage. The resting heart rate is the wake date's;
+    today's is provisional (Garmin recomputes it during the day) until the sync has read the
+    day's stats again after the day ended.
     """
     from thresy.analysis import fmt
     from thresy.analysis import night as nt
@@ -1390,7 +1394,8 @@ def night(
             f"{fmt.duration(s['rem_s'])}, awake {fmt.duration(s['awake_s'])}",
             f"Garmin HRV {fmt.num(g['night_avg'])} ms ({g['status'] or '-'}, 7-day "
             f"{fmt.num(g['weekly_avg'])}, balanced {fmt.num(g['balanced_low'])}-"
-            f"{fmt.num(g['balanced_high'])}) · resting HR {fmt.num(r['resting_hr'])}",
+            f"{fmt.num(g['balanced_high'])}) · resting HR {fmt.num(r['resting_hr'])}"
+            + (RHR_PROVISIONAL if r.get("resting_hr_provisional") else ""),
             f"HRV readings: {h['n']} · avg all {fmt.num(h['avg_all'], 1)} · asleep (without "
             f"{h['n_awake']} awake) {fmt.num(h['avg_asleep'], 1)} · first 3 h "
             f"{fmt.num(h['avg_first_3h'], 1)} ({h['n_first_3h']} readings)",
@@ -1426,14 +1431,16 @@ def wellness(
 ) -> None:
     """HRV against its balanced range, resting HR, sleep duration and score over N days.
 
-    Also compares the last 7 days with the 7 before and counts nights below the range.
+    Also compares the last 7 days with the 7 before and counts nights below the range. A
+    resting HR marked * is provisional: Garmin recomputes it during the day, so today's (and a
+    recent day's until the sync has read its stats again after the day ended) can still change.
     """
     from thresy.analysis import fmt
     from thresy.analysis import wellness as wl
 
     last = _parse_date(end) or _today()
     with _session(json_out) as conn:
-        result = wl.trend(conn, last, days)
+        result = wl.trend(conn, last, days, zone=_settings().zone)
     path = None
     if plot:
         from thresy.analysis import plots
@@ -1473,7 +1480,8 @@ def wellness(
                         if d["below_range"]
                         else ("above" if d["above_range"] else ""),
                         "status": d["hrv_status"] or "-",
-                        "rhr": fmt.num(d["resting_hr"]),
+                        "rhr": fmt.num(d["resting_hr"])
+                        + ("*" if d["resting_hr_provisional"] else ""),
                         "sleep": fmt.duration(d["sleep_s"]),
                         "score": fmt.num(d["sleep_score"]),
                         "steps": fmt.num(d["steps"]),
@@ -1494,6 +1502,12 @@ def wellness(
                 ],
             ),
         ]
+        if s["provisional_resting_hr"]:
+            dates = ", ".join(d.isoformat() for d in s["provisional_resting_hr"])
+            lines.append(
+                f"* resting HR provisional ({dates}): Garmin recomputes it during the day, so it"
+                " can still change"
+            )
         return "\n".join(lines) + _plot_line(path)
 
     _out(result, json_out, text)
