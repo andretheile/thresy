@@ -138,12 +138,13 @@ installed code (`/app` is not writable for the agent user) and has no repository
 2. The owner takes the script from the workspace (`docker compose exec bridge cat
    /workspace/scripts/<name>.py`) or from a backup's `scripts.tar.gz`, and proposes it.
 3. A developer rewrites it as a function in `thresy.analysis` with a `coach analysis`
-   subcommand: inputs as arguments, nothing from the athlete (places, coordinates, ids, paces,
-   heart rates; also in comments), tests on synthetic fixtures, a section in docs/analysis.md and
-   a row in the brief's command table, then the usual review, including a check for personal
-   data.
-4. After the upgrade the brief lists the command, and the playbook tells the coach to use it and
-   delete its own script.
+   subcommand in its group module (`thresy.analysis.commands`) and a catalog entry with the
+   question it answers (docs/analysis.md, "Adding an evaluation"): inputs as arguments, nothing
+   from the athlete (places, coordinates, ids, paces, heart rates; also in comments), tests on
+   synthetic fixtures, a section in the group's file under docs/analysis/ and a row in the
+   brief's command table, then the usual review, including a check for personal data.
+4. After the upgrade the brief and `coach analysis catalog` list the command, and the playbook
+   tells the coach to use it and delete its own script.
 
 Why the agent has no push access, not even for pull requests: it is the least trusted part of
 the system (it has a shell, reads the web and runs on untrusted input); its scripts are written

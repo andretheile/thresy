@@ -13,6 +13,7 @@ from typing import Annotated, Any
 
 import typer
 
+from thresy import catalog
 from thresy.cli import JsonOption, emit, fail
 from thresy.tools.dates import DAY_HELP
 
@@ -90,6 +91,17 @@ WEATHER_HELP = _help(
 )
 
 
+@catalog.evaluation(
+    "coach weather [PLACE] [--date D] [--days N] [--daily-only]",
+    question=(
+        "What weather is forecast (or was it, up to 92 days back) at home or a named place,"
+        " daily and hourly?"
+    ),
+    group="helpers",
+    sports="all",
+    outputs=("place", "daily", "hourly", "summary"),
+    doc="docs/workspace.md#the-planning-tools",
+)
 @app.command("weather", help=WEATHER_HELP)
 def weather_command(
     place: Annotated[
@@ -262,6 +274,17 @@ def plan_root(ctx: typer.Context) -> None:
         plan_show(week=None, weeks=1, json_out=False)
 
 
+@catalog.evaluation(
+    "coach plan show [WEEK] [--weeks N]",
+    question=(
+        "What is planned for this week (or another), and what was actually done each day next"
+        " to it?"
+    ),
+    group="helpers",
+    sports="all",
+    outputs=("days", "workouts", "activities", "totals"),
+    doc="docs/workspace.md#the-planning-tools",
+)
 @plan_app.command(
     "show",
     help=_help(

@@ -25,6 +25,7 @@ from typing import Annotated, Any
 
 import typer
 
+from thresy import catalog
 from thresy.cli import JsonOption, emit, fail, to_json, to_json_line
 
 app = typer.Typer(
@@ -515,6 +516,17 @@ def status(json_out: JsonOption = False) -> None:
     emit(report, as_json=json_out, text=status_text(report))
 
 
+@catalog.evaluation(
+    "coach sync feeds [--json]",
+    question=(
+        "Which further Garmin feeds (readiness, training status, stress, zones, ...) are stored,"
+        " and how fresh are they?"
+    ),
+    group="helpers",
+    sports="all",
+    outputs=("feeds", "name", "scope", "enabled", "rows", "last_fetch_at", "last_error"),
+    doc="docs/sync.md#garmin-feeds",
+)
 @app.command("feeds")
 def feeds_command(json_out: JsonOption = False) -> None:
     """Every Garmin feed: scope, enabled, stored rows, last fetch, last error, unavailable until.
@@ -528,6 +540,14 @@ def feeds_command(json_out: JsonOption = False) -> None:
     emit(report, as_json=json_out, text=feeds_text(report))
 
 
+@catalog.evaluation(
+    "coach sync feed NAME [--day D | --activity ID] [--json]",
+    question="What does one stored Garmin payload say, for a day or an activity?",
+    group="helpers",
+    sports="all",
+    outputs=("feed", "key", "day", "activity_id", "raw", "fetched_at"),
+    doc="docs/sync.md#garmin-feeds",
+)
 @app.command("feed")
 def feed_command(
     name: Annotated[

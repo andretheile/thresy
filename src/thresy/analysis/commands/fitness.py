@@ -1,0 +1,697 @@
+"""``coach analysis`` commands of the fitness group: markers over months and courses.
+
+``grades`` (how hilly courses are), ``segments list|import|history|match`` (fixed segments over
+time) and ``route find|compare`` (runs on the same course). Definitions:
+docs/analysis/fitness.md.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from thresy import catalog
+from thresy.analysis.commands import common as c
+from thresy.analysis.commands.common import (
+    ActivityArg,
+    AllTypesOption,
+    DateOption,
+    LastOption,
+    PlotOption,
+)
+from thresy.cli import JsonOption, fail
+
+app = typer.Typer()
+segments_app = typer.Typer(
+    help="Fixed segments (start and end point): list, import definitions, history, matches.",
+    no_args_is_help=True,
+)
+route_app = typer.Typer(
+    help="Courses: find runs on the same course; compare two runs aligned by position.",
+    no_args_is_help=True,
+)
+app.add_typer(segments_app, name="segments")
+app.add_typer(route_app, name="route")
+
+
+# route ----------------------------------------------------------------------------------------
+
+
+@catalog.evaluation(
+    "coach analysis route find [ACTIVITY] [--min-coverage F] [--all-types]",
+    question="Which other runs were on the same course as this one?",
+    group="fitness",
+    sports=("run", "walk"),
+    outputs=("reference", "matches", "coverage", "on_course"),
+    doc="docs/analysis/fitness.md#route-find-and-route-compare",
+)
+@route_app.command("find")
+def route_find(
+    ref: ActivityArg = None,
+    last: LastOption = False,
+    on_date: DateOption = None,
+    min_coverage: Annotated[
+        float, typer.Option("--min-coverage", help="Share of the course the other run covers.")
+    ] = 0.8,
+    limit: Annotated[int, typer.Option(help="At most this many.")] = 10,
+    all_types: AllTypesOption = False,
+    json_out: JsonOption = False,
+) -> None:
+    """Other runs on the same course as ACTIVITY, for 'route compare'.
+
+    coverage = share of ACTIVITY's track the other run covers; on_course = share of the other
+    run that lies on ACTIVITY's track.
+    """
+    from thresy.analysis import fmt
+    from thresy.analysis import route as rt
+
+    with c.session(json_out) as conn:
+        sel = c.select(conn, ref, last, on_date, runs_only=not all_types)
+        found = rt.find_same_course(
+            conn, sel.activity, min_coverage=min_coverage, limit=limit, all_types=all_types
+        )
+    result = {"reference": sel.activity.as_dict(), "selected": sel.how, "matches": found}
+
+    def text() -> str:
+        return (
+            c.selected_line(sel)
+            + "\n"
+            + fmt.table(
+                [
+                    {
+                        "date": m["date"].isoformat(),
+                        "id": m["activity_id"],
+                        "name": (m["name"] or "")[:40],
+                        "km": fmt.num(m["distance_km"], 2),
+                        "cov": f"{m['coverage']:.0%}",
+                        "on": f"{m['on_course']:.0%}",
+                    }
+                    for m in found
+                ],
+                [
+                    ("date", "date"),
+                    ("id", "id"),
+                    ("name", "name"),
+                    ("km", "km"),
+                    ("cov", "coverage"),
+                    ("on", "on course"),
+                ],
+            )
+        )
+
+    c.out(result, json_out, text)
+
+
+@catalog.evaluation(
+    "coach analysis route compare A B [--step-m M] [--plot]",
+    question=(
+        "Where along a shared course did one run gain or lose time against another, section by"
+        " section and on the climbs?"
+    ),
+    group="fitness",
+    sports=("run", "walk"),
+    outputs=("delta_s", "sections", "climbs", "most_lost", "hr_a", "hr_b"),
+    doc="docs/analysis/fitness.md#route-find-and-route-compare",
+)
+@route_app.command("compare")
+def route_compare(
+    a: Annotated[str, typer.Argument(help="Reference run (the course): id, date or 'last'.")],
+    b: Annotated[str, typer.Argument(help="Run compared with it: id, date or 'last'.")],
+    step_m: Annotated[float, typer.Option("--step-m", help="Section length in metres.")] = 1000,
+    plot: PlotOption = False,
+    json_out: JsonOption = False,
+) -> None:
+    """Two runs on the same course aligned by position: where time was won or lost.
+
+    A is the course (the reference). Total and per-section time difference B minus A
+    (positive = B slower), heart rate of both, the course's climbs, and time stopped.
+    """
+    from thresy.analysis import fmt
+    from thresy.analysis import route as rt
+
+    with c.session(json_out) as conn:
+        sa = c.select(conn, a, False, None, runs_only=False)
+        sb = c.select(conn, b, False, None, runs_only=False)
+        result = rt.compare(conn, sa.activity, sb.activity, step_m=step_m)
+    path = None
+    if plot:
+        from thresy.analysis import plots
+
+        path = plots.plot_route(
+            f"{sa.activity.local_date} vs {sb.activity.local_date}",
+            result,
+            str(sa.activity.local_date),
+            str(sb.activity.local_date),
+            lang=c.settings().language,
+            name=f"route-{sa.activity.id}-{sb.activity.id}",
+        )
+        result["plot"] = str(path)
+
+    def text() -> str:
+        r = result
+        lines = [
+            f"A: {sa.activity.label}",
+            f"B: {sb.activity.label}",
+            f"common course km {r['common']['from_km']:.2f}-{r['common']['to_km']:.2f} "
+            f"(course {fmt.km(r['course_length_m'])} km; {r['on_route_b']:.0%} of B on it)",
+            f"A {fmt.duration(r['time_a_s'])} HR {fmt.num(r['hr_a'])} stopped "
+            f"{fmt.duration(r['stopped_a_s'])} · B {fmt.duration(r['time_b_s'])} HR "
+            f"{fmt.num(r['hr_b'])} stopped {fmt.duration(r['stopped_b_s'])} · B - A "
+            f"{fmt.signed_duration(r['delta_s'])}",
+            "",
+            fmt.table(
+                [
+                    {
+                        "n": s["n"],
+                        "km": f"{s['from_km']:.1f}-{s['to_km']:.1f}",
+                        "up": fmt.num(s["gain_m"]),
+                        "a": fmt.duration(s["time_a_s"]),
+                        "b": fmt.duration(s["time_b_s"]),
+                        "d": fmt.signed_duration(s["delta_s"]),
+                        "cum": fmt.signed_duration(s["cum_delta_s"]),
+                        "hra": fmt.num(s["hr_a"]),
+                        "hrb": fmt.num(s["hr_b"]),
+                    }
+                    for s in r["sections"]
+                ],
+                [
+                    ("n", "#"),
+                    ("km", "km"),
+                    ("up", "up m"),
+                    ("a", "A"),
+                    ("b", "B"),
+                    ("d", "B-A"),
+                    ("cum", "cum"),
+                    ("hra", "HR A"),
+                    ("hrb", "HR B"),
+                ],
+            ),
+        ]
+        if r["climbs"]:
+            lines.append("\nclimbs on the course:")
+            lines.append(
+                fmt.table(
+                    [
+                        {
+                            "km": f"{c['from_km']:.1f}-{c['to_km']:.1f}",
+                            "gain": f"+{c['gain_m']}",
+                            "grade": f"{c['grade_pct']}%",
+                            "a": fmt.duration(c["time_a_s"]),
+                            "b": fmt.duration(c["time_b_s"]),
+                            "d": fmt.signed_duration(c["delta_s"]),
+                            "hra": fmt.num(c["hr_a"]),
+                            "hrb": fmt.num(c["hr_b"]),
+                        }
+                        for c in r["climbs"]
+                    ],
+                    [
+                        ("km", "km"),
+                        ("gain", "gain"),
+                        ("grade", "grade"),
+                        ("a", "A"),
+                        ("b", "B"),
+                        ("d", "B-A"),
+                        ("hra", "HR A"),
+                        ("hrb", "HR B"),
+                    ],
+                )
+            )
+        if r["most_lost"]:
+            lines.append(f"most time lost (B) in sections: {', '.join(map(str, r['most_lost']))}")
+        return "\n".join(lines) + c.plot_line(path)
+
+    c.out(result, json_out, text)
+
+
+# grades ---------------------------------------------------------------------------------------
+
+
+GRADES_HELP = c.paragraphs(
+    """How hilly a course is and how it climbs, from the gradient of every 100 m piece; up to
+    four runs or GPX files side by side.""",
+    """For example a race course from the organiser against the athlete's training courses:
+    the distance per gradient band and class, the climbs, where the steep stretches are, and how
+    alike the courses are.""",
+    """COURSE is an activity (an id, a date YYYY-MM-DD for that day's longest run, or last) or
+    a GPX file (a route from coach route, a file the athlete sent under inbox/, a race course
+    from the organiser's site). Append @FROM-TO in km for a stretch: 123456@3-20.1, race.gpx@0-10,
+    last@5- (km 5 to the end). Give 1 to 4 courses; every later one is compared with the first.
+    A file without elevation is refused.""",
+    """Method: each course is cut into pieces of --bin-m metres from the start of its stretch; a
+    last piece shorter than half of that is dropped. The altitude at a piece's edge is taken
+    where the distance first reaches it, so stops and watch pauses add nothing. Gradient =
+    altitude change / length, rounded to 0.1 %. An activity uses the watch's distance and its
+    altitude smoothed over 15 s; a file the distance along its positions and its elevation
+    resampled every 10 m and smoothed over 70 m (as coach route). The output names the source
+    per course: watch and file elevation differ in detail, so across sources compare the bands
+    and classes, not single pieces.""",
+    """Numbers: ascent and descent summed over the pieces (ups and downs inside a piece cancel,
+    so this is lower than the watch's own total, which an activity shows for the whole run).
+    Five bands, in km and % of each course's length: steep down, gentle down, flat (below
+    --flat-pct either way), gentle up, steep up (from --steep-pct). Classes --class-pct wide,
+    centred on 0, the outer ones collecting everything beyond --class-limit minus half a class
+    (with the defaults: below -9 % and from +9 %). The steepest piece up and down. Climbs: the
+    altitude at the piece edges cut at its turning points, a climb ending once it has fallen 5 m
+    below its top (a short dip does not split it), flat pieces at either end trimmed; listed with
+    at least --min-climb-m gain and an average of at least --flat-pct: km, length, gain, average
+    and steepest piece, the --climbs largest. Steep stretches: consecutive steep pieces, up and
+    down. Likeness of two courses: the overlap of their distributions of distance over the
+    classes, each as a share of its own length (the sum over the classes of the smaller share):
+    100 % = the same mix of gradients, 0 % = no class in common.""",
+    """The words come first, built from the numbers with fixed thresholds. Per course: "flat"
+    below 5 m up per km, "gently rolling" from 5, "hilly" from 12, "very hilly" from 25 (the
+    words of coach route, here from the ascent over the pieces); the uphill km "mostly gentle"
+    when under 25 % of them are steep, "partly steep" from 25 %, "mostly steep" from 50 %;
+    "short steep ramps" are steep stretches under 0.5 km, never counted alone: their number
+    comes with the km they add up to, their average gradient (gain over that length) and the
+    range of the single ramps, then where they are; longer steep stretches get km, length and
+    gradient; the climbs are "mostly long" when climbs of 1 km or more hold
+    at least half of the climbing, "mostly short" when climbs under 0.5 km do, else "of mixed
+    length", and "steep" rather than "gentle" when those climbs average --steep-pct or more.
+    Each later course against the first: more or less climbing per km when the larger is at
+    least 1.25 times the smaller and 2 m/km more, else "about as much"; steep uphill in km
+    (more or less from 0.2 km) and as a share of the distance (from 2 points), both named when
+    they disagree ("less in total but more as a share"); the km and average gradient of both
+    courses' short steep ramps; likeness "very alike" from 85 %, "alike" from 70 %, "partly
+    alike" from 50 %, else "different".""",
+    """--labels names the courses, comma-separated in order (default: an activity's date and
+    name, a file's name). --plot writes one panel per course (a bar per piece, the same scales
+    in every panel, steep shaded) and below them the distance per class, the courses side by
+    side; --share shows that panel in % of each course's length, better when lengths
+    differ.""",
+)
+
+
+@catalog.evaluation(
+    "coach analysis grades COURSE... [--labels L] [--share] [--plot]",
+    question=(
+        "How hilly is a course (a run or a GPX file such as a race course), and how alike are up"
+        " to four courses in gradients, climbs and steep stretches?"
+    ),
+    group="fitness",
+    sports=("run", "walk"),
+    outputs=("courses", "ascent_m_per_km", "bands", "climbs", "likeness", "comparison"),
+    doc="docs/analysis/fitness.md#grades",
+)
+@app.command("grades", help=GRADES_HELP)
+def grades_cmd(
+    courses: Annotated[
+        list[str],
+        typer.Argument(
+            metavar="COURSE",
+            help="1 to 4: an activity (id, date, last) or a GPX file, each optionally @FROM-TO km.",
+            show_default=False,
+        ),
+    ],
+    labels: Annotated[
+        str | None,
+        typer.Option("--labels", help="Names for the courses, comma-separated, in order."),
+    ] = None,
+    bin_m: Annotated[float, typer.Option("--bin-m", help="Piece length in metres.")] = 100,
+    flat_pct: Annotated[
+        float, typer.Option("--flat-pct", help="Below this gradient (either way) a piece is flat.")
+    ] = 1.0,
+    steep_pct: Annotated[
+        float, typer.Option("--steep-pct", help="From this gradient (either way) it is steep.")
+    ] = 5.0,
+    class_pct: Annotated[
+        float, typer.Option("--class-pct", help="Width of the gradient classes in %.")
+    ] = 2.0,
+    class_limit: Annotated[
+        float,
+        typer.Option("--class-limit", help="The outer classes start half a class below this %."),
+    ] = 10.0,
+    min_climb_m: Annotated[
+        float, typer.Option("--min-climb-m", help="Smallest climb listed (gain, m).")
+    ] = 10.0,
+    n_climbs: Annotated[
+        int, typer.Option("--climbs", help="Climbs listed per course (the largest by gain).")
+    ] = 5,
+    plot: PlotOption = False,
+    share: Annotated[
+        bool, typer.Option("--share", help="Plot the classes in % of each course's length.")
+    ] = False,
+    json_out: JsonOption = False,
+) -> None:
+    from contextlib import nullcontext
+
+    from thresy.analysis import grades as gr
+    from thresy.analysis.data import AnalysisError
+
+    if len(courses) > gr.MAX_COURSES:
+        raise fail(
+            f"at most {gr.MAX_COURSES} courses, got {len(courses)}: compare them in groups with "
+            "the reference first in each",
+            as_json=json_out,
+            code=2,
+        )
+    names = [x.strip() for x in labels.split(",")] if labels else []
+    if len(names) > len(courses):
+        raise fail(f"{len(names)} labels for {len(courses)} courses", as_json=json_out, code=2)
+    th = gr.Thresholds(
+        bin_m=bin_m,
+        flat_pct=flat_pct,
+        steep_pct=steep_pct,
+        class_pct=class_pct,
+        class_limit_pct=class_limit,
+        min_climb_m=min_climb_m,
+        climbs=n_climbs,
+    )
+    workspace = c.settings().workspace_dir.expanduser()
+    try:
+        th.check()
+        refs = [gr.parse_spec(spec)[0] for spec in courses]
+    except AnalysisError as exc:
+        raise fail(str(exc), as_json=json_out, code=2) from exc
+    try:
+        need_db = any(gr.is_file_ref(ref, workspace) is None for ref in refs)
+    except AnalysisError as exc:
+        raise fail(str(exc), as_json=json_out) from exc
+    # The database only when an activity is among the courses: files work without one.
+    with c.session(json_out) if need_db else nullcontext() as conn:
+        try:
+            loaded = [gr.load_course(conn, spec, workspace) for spec in courses]
+            for course, name in zip(loaded, names, strict=False):
+                if name:
+                    course[0].label = name
+            result = gr.compare([c for c, _, _ in loaded], th, [(lo, hi) for _, lo, hi in loaded])
+        except (AnalysisError, ValueError) as exc:
+            raise fail(str(exc), as_json=json_out) from exc
+    path = None
+    if plot:
+        from thresy.analysis import plots
+
+        path = plots.plot_grades(
+            result,
+            lang=c.settings().language,
+            name=gr.plot_name(result["courses"]),
+            share=share,
+        )
+        result["plot"] = str(path)
+    c.out(result, json_out, lambda: gr.format_text(result) + c.plot_line(path))
+
+
+# segments -------------------------------------------------------------------------------------
+
+
+@catalog.evaluation(
+    "coach analysis segments list",
+    question="Which fixed segments (climbs, stretches) are defined, and how many efforts each?",
+    group="fitness",
+    sports=("run", "walk"),
+    outputs=("segments", "cached_efforts"),
+    doc="docs/analysis/fitness.md#segments",
+)
+@segments_app.command("list")
+def segments_list(json_out: JsonOption = False) -> None:
+    """Defined segments and their number of cached efforts."""
+    from thresy.analysis import fmt
+    from thresy.analysis import segments as sg
+
+    with c.session(json_out) as conn:
+        segs = sg.list_segments(conn)
+        counts = {
+            r["segment_key"]: r["n"]
+            for r in conn.execute(
+                "SELECT segment_key, count(*) AS n FROM segment_efforts GROUP BY 1"
+            ).fetchall()
+        }
+    data = [{**s.as_dict(), "cached_efforts": counts.get(s.key, 0)} for s in segs]
+
+    def text() -> str:
+        if not segs:
+            return "no segments defined (add some with: coach analysis segments import FILE)"
+        return fmt.table(
+            [
+                {
+                    "key": s.key,
+                    "name": s.name,
+                    "dist": f"{fmt.num(s.dist_min_m)}-{fmt.num(s.dist_max_m)}",
+                    "tol": fmt.num(s.tol_m),
+                    "up": "yes" if s.uphill else "no",
+                    "n": counts.get(s.key, 0),
+                }
+                for s in segs
+            ],
+            [
+                ("key", "key"),
+                ("name", "name"),
+                ("dist", "dist m"),
+                ("tol", "tol m"),
+                ("up", "uphill"),
+                ("n", "cached"),
+            ],
+        )
+
+    c.out({"segments": data}, json_out, text)
+
+
+@catalog.evaluation(
+    "coach analysis segments import FILE",
+    question="How are segment definitions added or changed from a TOML or JSON file?",
+    group="fitness",
+    sports=("run", "walk"),
+    outputs=("segments", "new", "updated", "unchanged"),
+    doc="docs/analysis/fitness.md#segments",
+)
+@segments_app.command("import")
+def segments_import(
+    file: Annotated[Path, typer.Argument(help="TOML or JSON file with segment definitions.")],
+    json_out: JsonOption = False,
+) -> None:
+    """Add or update segment definitions from a TOML or JSON file.
+
+    The format is in docs/analysis/fitness.md. A changed definition clears that segment's cached
+    efforts.
+    """
+    from thresy.analysis import segments as sg
+
+    with c.session(json_out) as conn:
+        segs = sg.load_segment_file(file)
+        counts = sg.upsert_segments(conn, segs)
+    data = {"file": str(file), "segments": [s.key for s in segs], **counts}
+    c.out(
+        data,
+        json_out,
+        lambda: (
+            f"{len(segs)} segment(s): new {counts['new']}, updated {counts['updated']}, "
+            f"unchanged {counts['unchanged']}"
+        ),
+    )
+
+
+@catalog.evaluation(
+    "coach analysis segments history KEY [--since D] [--hr-band LO-HI] [--at-hr HR] [--plot]",
+    question=(
+        "How has the time on a fixed segment or climb developed, what is the best effort, and"
+        " what is the pace at a common heart rate?"
+    ),
+    group="fitness",
+    sports=("run", "walk"),
+    outputs=("efforts", "best", "fit", "per_year", "count"),
+    doc="docs/analysis/fitness.md#segments",
+)
+@segments_app.command("history")
+def segments_history(
+    key: Annotated[str, typer.Argument(help="Segment key (see 'segments list').")],
+    since: Annotated[str | None, typer.Option(help="Only efforts from this date on.")] = None,
+    at_hr: Annotated[
+        float | None,
+        typer.Option("--at-hr", help="Heart rate for the pace-at-HR column (default: median)."),
+    ] = None,
+    hr_band: Annotated[
+        str | None,
+        typer.Option("--hr-band", help="Only efforts with average HR in this range, e.g. 145-155."),
+    ] = None,
+    refresh: Annotated[
+        bool, typer.Option("--refresh", help="Recompute all efforts and rewrite the cache.")
+    ] = False,
+    no_cache: Annotated[
+        bool, typer.Option("--no-cache", help="Compute without reading or writing the cache.")
+    ] = False,
+    plot: PlotOption = False,
+    json_out: JsonOption = False,
+) -> None:
+    """Every effort on a segment over time, best effort, and pace at a common heart rate.
+
+    Per effort: date, time, distance, gain, pace, HR (avg, max, last 60 s), metres per heartbeat
+    and pace adjusted to a common heart rate. Efforts are cached in segment_efforts; on a
+    read-only connection they are computed without the cache.
+    """
+    from thresy.analysis import fmt
+    from thresy.analysis import segments as sg
+
+    band = None
+    if hr_band:
+        try:
+            lo, hi = (float(x) for x in hr_band.split("-"))
+            band = (lo, hi)
+        except ValueError as exc:
+            raise fail("--hr-band must look like 145-155", as_json=json_out, code=2) from exc
+    with c.session(json_out) as conn:
+        seg = sg.get_segment(conn, key)
+        if seg is None:
+            raise fail(
+                f"unknown segment {key!r} (see: coach analysis segments list)", as_json=json_out
+            )
+        found = sg.segment_efforts(conn, seg, refresh=refresh, use_cache=not no_cache)
+        efforts = found["efforts"]
+        result = sg.history(conn, seg, efforts, at_hr=at_hr, hr_band=band)
+    start = c.parse_date(since)
+    if start:
+        result["efforts"] = [
+            e for e in result["efforts"] if e["start_local"] and e["start_local"].date() >= start
+        ]
+        result["count"] = len(result["efforts"])
+        result["best"] = min(result["efforts"], key=lambda e: e["duration_s"], default=None)
+    result["cache"] = {k: v for k, v in found.items() if k != "efforts"}
+    path = None
+    if plot and result["efforts"]:
+        from thresy.analysis import plots
+
+        path = plots.plot_segment(
+            seg.name, result["efforts"], lang=c.settings().language, name=f"segment-{seg.key}"
+        )
+        result["plot"] = str(path)
+
+    def text() -> str:
+        r = result
+        lines = [
+            f"{seg.name} ({seg.key}): {r['count']} efforts in {r['activities']} activities"
+            + (f", HR band {hr_band}" if band else "")
+            + f" · cache {r['cache']['cache']} ({r['cache']['scanned']} scanned)"
+        ]
+        if r["best"]:
+            b = r["best"]
+            lines.append(
+                f"best {fmt.duration(b['duration_s'])} on {fmt.when(b['start_local'])} "
+                f"(pace {fmt.pace(b['pace_s_per_km'])}, HR {fmt.num(b['avg_hr'])})"
+            )
+        if r["fit"]:
+            lines.append(
+                f"pace at HR {fmt.num(r['at_hr'])}: fit over {r['fit']['n']} efforts, "
+                f"{r['fit']['slope_s_per_bpm']} s/km per bpm, r² {r['fit']['r2']}"
+            )
+        lines.append(
+            fmt.table(
+                [
+                    {
+                        "date": fmt.when(e["start_local"]),
+                        "id": e["activity_id"],
+                        "time": fmt.duration(e["duration_s"]),
+                        "dist": fmt.num(e["dist_m"]),
+                        "gain": fmt.num(e["gain_m"]),
+                        "pace": fmt.pace(e["pace_s_per_km"]),
+                        "hr": fmt.num(e["avg_hr"]),
+                        "max": fmt.num(e["max_hr"]),
+                        "last60": fmt.num(e["hr_last60"]),
+                        "mpb": fmt.num(e["m_per_beat"], 3),
+                        "adj": fmt.pace(e["pace_at_hr"]),
+                    }
+                    for e in r["efforts"]
+                ],
+                [
+                    ("date", "date"),
+                    ("id", "id"),
+                    ("time", "time"),
+                    ("dist", "m"),
+                    ("gain", "gain"),
+                    ("pace", "pace"),
+                    ("hr", "HR"),
+                    ("max", "max"),
+                    ("last60", "HR60"),
+                    ("mpb", "m/beat"),
+                    ("adj", "pace@HR"),
+                ],
+            )
+        )
+        if r["per_year"]:
+            lines.append("per year:")
+            lines.append(
+                fmt.table(
+                    [
+                        {
+                            "year": y["year"],
+                            "n": y["efforts"],
+                            "best": fmt.duration(y["best_s"]),
+                            "median": fmt.duration(y["median_s"]),
+                            "hr": fmt.num(y["avg_hr"]),
+                            "adj": fmt.pace(y["median_pace_at_hr"]),
+                        }
+                        for y in r["per_year"]
+                    ],
+                    [
+                        ("year", "year"),
+                        ("n", "efforts"),
+                        ("best", "best"),
+                        ("median", "median"),
+                        ("hr", "avg HR"),
+                        ("adj", "pace@HR"),
+                    ],
+                )
+            )
+        return "\n".join(lines) + c.plot_line(path)
+
+    c.out(result, json_out, text)
+
+
+@catalog.evaluation(
+    "coach analysis segments match [ACTIVITY]",
+    question="Which defined segments did one activity pass, and in what time and heart rate?",
+    group="fitness",
+    sports=("run", "walk"),
+    outputs=("activity", "efforts"),
+    doc="docs/analysis/fitness.md#segments",
+)
+@segments_app.command("match")
+def segments_match(
+    ref: ActivityArg = None,
+    last: LastOption = False,
+    on_date: DateOption = None,
+    json_out: JsonOption = False,
+) -> None:
+    """Efforts of one activity on every defined segment."""
+    from thresy.analysis import fmt
+    from thresy.analysis import segments as sg
+
+    with c.session(json_out) as conn:
+        sel = c.select(conn, ref, last, on_date, runs_only=False)
+        found = sg.match_activity(conn, sel.activity, sg.list_segments(conn))
+    for e in found:
+        e["start_local"] = sel.activity.local(e["start_utc"])
+    result = {"activity": sel.activity.as_dict(), "selected": sel.how, "efforts": found}
+
+    def text() -> str:
+        return (
+            c.selected_line(sel)
+            + "\n"
+            + fmt.table(
+                [
+                    {
+                        "seg": e["segment_key"],
+                        "start": fmt.clock(e["start_local"]),
+                        "time": fmt.duration(e["duration_s"]),
+                        "dist": fmt.num(e["dist_m"]),
+                        "gain": fmt.num(e["gain_m"]),
+                        "pace": fmt.pace(e["pace_s_per_km"]),
+                        "hr": fmt.num(e["avg_hr"]),
+                        "last60": fmt.num(e["hr_last60"]),
+                    }
+                    for e in found
+                ],
+                [
+                    ("seg", "segment"),
+                    ("start", "start"),
+                    ("time", "time"),
+                    ("dist", "m"),
+                    ("gain", "gain"),
+                    ("pace", "pace"),
+                    ("hr", "HR"),
+                    ("last60", "HR60"),
+                ],
+            )
+        )
+
+    c.out(result, json_out, text)

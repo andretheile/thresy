@@ -31,7 +31,7 @@ Code, comments and docs are in English. The language the coach speaks is a deplo
 | Core | `thresy.config`, `thresy.db`, `thresy.migrate`, `thresy.sports`, `thresy.fit`, `thresy.store`, `thresy.reparse` | Settings, connections, migrations, sport families, FIT parsing, upserts, re-reading stored FIT files |
 | Legacy import | `thresy.importer` | One-off import of `legacy/` into Postgres |
 | Garmin sync | `thresy.garmin`, `thresy.sync` | Auth, polling, wellness and activity ingest, events |
-| Analysis | `thresy.analysis` | Segments, intervals, plots |
+| Analysis | `thresy.analysis`, `thresy.catalog` | Evaluations in one command module per catalog group (`thresy.analysis.commands`), the catalog of evaluations, thresholds and zones, segments, intervals, plots |
 | Runner | `thresy.runner` | One interface over Claude Code, Codex and Cursor CLIs |
 | Transport | `thresy.transport` | Telegram now, web later |
 | Bridge | `thresy.bridge` | Chat loop, sessions, event dispatcher, outbox delivery |
@@ -71,7 +71,7 @@ All timestamps are `timestamptz` in UTC unless the column name ends in `_local`.
 | Role | Used by | Rights |
 |---|---|---|
 | `coach_app` | sync and bridge services, migrations | owns the schema, read/write |
-| `coach_agent` | `coach` commands run by the agent | SELECT on everything; INSERT on `outbox` and `agent_requests`; INSERT, UPDATE, DELETE on `planned_workouts`, `races`, `segments`, `segment_efforts`; nothing else |
+| `coach_agent` | `coach` commands run by the agent | SELECT on everything; INSERT on `outbox` and `agent_requests`; INSERT, UPDATE, DELETE on `planned_workouts`, `races`, `segments`, `segment_efforts`, `athlete_thresholds`; nothing else |
 | `coach_ro` | `coach sql` | SELECT only, read-only sessions, statement timeout |
 
 `coach_agent` may set only `kind` and `payload` when inserting into `agent_requests`, so it cannot forge a finished request. Only the owner can create objects, temporary tables included. `coach_agent` also has USAGE on the id sequences of the tables it may insert into.
@@ -273,6 +273,14 @@ CREATE TABLE planned_workouts (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE athlete_thresholds (               -- coach athlete thresholds; docs/analysis.md
+  id bigserial PRIMARY KEY,
+  sport text,                                  -- family; NULL = every sport
+  metric text NOT NULL,                        -- max_hr | resting_hr | lthr | ftp_w | ...
+  value double precision NOT NULL, valid_from date NOT NULL,
+  source text NOT NULL DEFAULT 'manual',       -- manual | garmin | estimate
+  note text, created_at timestamptz NOT NULL DEFAULT now()
+);
 
 CREATE TABLE agent_sessions (
   id uuid PRIMARY KEY, chat_id text NOT NULL, runner text NOT NULL,
@@ -454,7 +462,7 @@ Only allow-listed chat ids are accepted; everything else is dropped.
 
 ## CLI contract
 
-`coach db migrate|status|reparse-fit [--sport ride,swim] [--since YYYY-MM-DD] [--limit N]` · `coach import legacy [--limit N]` · `coach sync once|poll|backfill|login|request|status` (backfill also `--feeds/--no-feeds`, `--activity-feeds`) · `coach sync feeds [--json]` · `coach sync feed NAME [--day DATE | --activity ID] [--json]` (stored Garmin feeds, read-only) · `coach analysis …` (see `docs/analysis.md`) · `coach weather` · `coach route plan|show|export` (see `docs/routes.md`) · `coach web run|password|demo` (see `docs/web.md`) · `coach plan …` · `coach races …` · `coach backup run|restore-check|status|schedule` · `coach workspace init|scripts|check` · `coach chat search "<words>"` (read-only) · `coach runner check [--isolation]` · `coach sql "<select>"` (read-only role) · `coach send text|photo|choice …` (writes `outbox`) · `coach bridge run`. Commands print human-readable text by default and JSON with `--json`.
+`coach db migrate|status|reparse-fit [--sport ride,swim] [--since YYYY-MM-DD] [--limit N]` · `coach import legacy [--limit N]` · `coach sync once|poll|backfill|login|request|status` (backfill also `--feeds/--no-feeds`, `--activity-feeds`) · `coach sync feeds [--json]` · `coach sync feed NAME [--day DATE | --activity ID] [--json]` (stored Garmin feeds, read-only) · `coach analysis …` (see `docs/analysis.md`) · `coach analysis catalog [--group G] [--sport S] [--search WORDS]` (which evaluation answers a question; no database) · `coach athlete thresholds show|set|history|delete` (writes `athlete_thresholds`) · `coach weather` · `coach route plan|show|export` (see `docs/routes.md`) · `coach web run|password|demo` (see `docs/web.md`) · `coach plan …` · `coach races …` · `coach backup run|restore-check|status|schedule` · `coach workspace init|scripts|check` · `coach chat search "<words>"` (read-only) · `coach runner check [--isolation]` · `coach sql "<select>"` (read-only role) · `coach schema [TABLE]` (readable tables and columns, read-only role) · `coach send text|photo|choice …` (writes `outbox`) · `coach bridge run`. Commands print human-readable text by default and JSON with `--json`.
 
 ## Configuration
 

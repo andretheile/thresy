@@ -84,6 +84,7 @@ tables = [
     "hrv_readings",     # 5-minute overnight HRV readings (ts, wake_date, value_ms)
     "sleep_levels",     # sleep stage intervals (start_utc, end_utc, wake_date, stage)
     "personal_records", # Garmin personal records (key, label, value, date, activity_id)
+    "athlete_thresholds", # dated reference values (sport, metric, value, valid_from, source, note): max_hr, resting_hr, lthr, threshold pace, ftp_w, ...; the value for a day is the newest valid_from <= day, the sport's own row before sport NULL (personal)
     "garmin_payloads",  # raw Garmin feed payloads (feed, key, day, activity_id, raw jsonb, fetched_at, changed_at): training status, readiness, stress, ...; identity fields removed, shapes as Garmin sends them (personal)
     "sync_state",       # JSONB bookkeeping (sync_status, garmin_auth, backfill progress, garmin_feeds)
 ]

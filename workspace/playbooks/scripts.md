@@ -4,7 +4,7 @@ Some questions no `coach` command answers: a climb's history with a definition t
 
 ## Before you write one
 
-Run `coach workspace scripts`. It lists every kept script with the question it answers and how to call it, read from the scripts' headers. If one fits, read its header (`head -n 30 scripts/<name>.py`) and run it. If one nearly fits, extend it (a new option) instead of writing a second script for almost the same question. When a `coach analysis` command now answers what a kept script does, use the command and delete the script.
+First `coach analysis catalog --search <words>`: it lists every tested `coach` command with the question it answers, and a listed one beats any script. Then run `coach workspace scripts`. It lists every kept script with the question it answers and how to call it, read from the scripts' headers. If one fits, read its header (`head -n 30 scripts/<name>.py`) and run it. If one nearly fits, extend it (a new option) instead of writing a second script for almost the same question. When a `coach analysis` command now answers what a kept script does, use the command and delete the script.
 
 ## When to keep one
 
@@ -17,7 +17,7 @@ A kept script will be trusted by later sessions that did not write it and cannot
 - **It reads through the read-only database URL**: `from thresy import db` and `with db.connect_ro() as conn:` (`COACH_DATABASE_URL_RO`). A script that can only read cannot damage the plan, the races or the segments, whoever runs it later and with whatever arguments.
 - **Its inputs are arguments** (`argparse`): activity ids, dates, segment keys, numbers of reps. Never hard-code the ids or dates of the day you wrote it; next month they are the wrong ones.
 - **It says what it covered** in its output: which activities and dates, how many were skipped and why (no per-second data, heart rate suspect). Numbers without their basis cannot be judged.
-- **It uses the functions behind `coach analysis`** (`thresy.analysis`; `python -m pydoc thresy.analysis.data` describes them) instead of re-deriving pauses, laps or the heart-rate check, so it counts the way the commands do. Plots go to `out/`.
+- **It uses the functions behind `coach analysis`** (`thresy.analysis`; `python -m pydoc thresy.analysis.data` describes them) instead of re-deriving pauses, laps or the heart-rate check, so it counts the way the commands do: zones and thresholds from `thresy.analysis.zones`, a value against the athlete's own history with `thresy.analysis.own_history`. Plots go to `out/`.
 - **You run it once more after saving**, from the workspace, with the arguments that answered the question. It must reproduce the numbers you just gave; one that does not is not kept.
 
 Run scripts with the Python next to `coach`: `"$(dirname "$(command -v coach)")/python" scripts/<name>.py …`. Code shared by several scripts goes into a module whose name starts with `_` (`scripts/_climbs.py`); it is not listed.

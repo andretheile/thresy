@@ -80,7 +80,7 @@ database: sleep duration and score, HRV against its balanced range, resting hear
 yesterday's run(s), or a line saying the night is not synced yet. The resting heart rate is
 marked provisional while Garmin can still change it, which for the morning's wake date is
 always the case (Garmin recomputes it during the day; see "Provisional resting heart rate" in
-docs/analysis.md).
+docs/analysis/recovery.md).
 
 ### Shutdown and restart
 
@@ -280,7 +280,15 @@ up to 50 MB, choices 1 to 10 options of at most 64 characters. A role that may n
 30 s) through a server-side cursor, prints an aligned table or `--json`, and stops at
 `--limit` rows (default 200) with "(showing the first N rows; the query returned more …)".
 
-Both learn their usage from `--help`, which is written for the agent.
+`coach schema [TABLE]` lists the tables and views `coach_ro` may read, with kind, the planner's
+row estimate and the comment, or one table's columns with type, nullability and comment; it
+reads the Postgres catalog on the same read-only connection, so the agent need not query
+`information_schema`. `coach chat search WORDS…` finds earlier chat messages containing every
+word (read-only, `--days`, `--direction in|out`).
+
+Before writing SQL the agent looks for a tested command: `coach analysis catalog --search
+WORDS` (docs/analysis.md#the-catalog) lists every evaluation with the question it answers. All
+of these learn their usage from `--help`, which is written for the agent.
 
 ## Settings
 

@@ -34,6 +34,8 @@ import pandas as pd
 import psycopg
 from psycopg.rows import dict_row, tuple_row
 
+from thresy.analysis.errors import AnalysisError
+
 Conn = psycopg.Connection[Any]
 
 PAUSE_GAP_S = 10.0
@@ -58,10 +60,6 @@ RECORD_COLUMNS = {
     "temp_c": "temp",
 }
 NUMERIC = ("t", "lat", "lon", "alt", "dist", "speed", "hr", "cad", "power", "resp", "temp")
-
-
-class AnalysisError(RuntimeError):
-    """A problem the user can fix (unknown activity, no data, bad option)."""
 
 
 # Activities -----------------------------------------------------------------------------------
