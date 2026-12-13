@@ -857,3 +857,84 @@ def records_cmd(sport: SportArg = None, json_out: JsonOption = False) -> None:
     with c.session(json_out) as conn:
         result = rt.records(conn, family, c.today())
     c.out(result, json_out, lambda: rt.format_text(result))
+
+
+# predict --------------------------------------------------------------------------------------
+
+PREDICT_HELP = c.paragraphs(
+    """A race time for DISTANCE (5k, 10k, 21.1, half, marathon, 400m, 1mi ...) as a range, from
+    the athlete's own race results and best efforts of the 365 days before --date (default
+    today; never from the race day itself).""",
+    """Inputs: the races in coach races with a time (official when given), and the best 5 km,
+    10 km, half and marathon splits in Garmin's summaries; a best set inside a race that is an
+    input is left out. Weights halve every 90 days of age; a best counts half a race. Inputs
+    with per-second data are put onto flat ground with the cost of their course (Minetti et al.
+    2002; --no-terrain keeps their times).""",
+    """Riegel's t = a * d^b is fitted to them (weighted, in logs); b is fitted when the inputs
+    span distances by a factor of 1.5 or more and it comes out between 1.02 and 1.15, else
+    1.06. A best more than 5 % slower than the fit of the other inputs is left out as not
+    all-out. The range is
+    one standard error of prediction (the scatter of the inputs and how far D lies from them),
+    at least 2 %.""",
+    """--course: an activity or a GPX file (as in grades, @FROM-TO allowed): the prediction is
+    multiplied by the cost factor of its gradients (100 m pieces, Minetti's energy cost against
+    the flat). --temp C: plus 0.4 % per degree above 10 °C, an approximation after Ely et al.
+    2007 (marathons slowed steadily as WBGT rose above 5-10 °C, more for slower runners).""",
+    """The output lists every input with its date, time, terrain correction, the time it
+    predicts on its own and its weight.""",
+)
+
+
+@catalog.evaluation(
+    "coach analysis predict DISTANCE [--course ACTIVITY|GPX] [--temp C] [--date D]",
+    question=(
+        "What finishing time can the athlete expect over a distance, as a range, from their own"
+        " recent races and bests, adjusted for the course's gradients and the temperature?"
+    ),
+    group="fitness",
+    sports=("run",),
+    outputs=("time_s", "low_s", "high_s", "range_pct", "exponent", "inputs", "course", "heat"),
+    doc="docs/analysis/fitness.md#predict",
+)
+@app.command("predict", help=PREDICT_HELP)
+def predict_cmd(
+    distance: Annotated[
+        str, typer.Argument(help="Race distance: 5k, 10k, 21.1, half, marathon, 1mi, 3000m ...")
+    ],
+    course: Annotated[
+        str | None,
+        typer.Option(
+            "--course", help="The race course: an activity (id, date, last) or a GPX file."
+        ),
+    ] = None,
+    temp: Annotated[
+        float | None,
+        typer.Option("--temp", help="Expected air temperature at the race in °C."),
+    ] = None,
+    on_date: Annotated[
+        str | None,
+        typer.Option("--date", help="Race day, YYYY-MM-DD (default today): inputs before it."),
+    ] = None,
+    no_terrain: Annotated[
+        bool,
+        typer.Option("--no-terrain", help="Do not put the inputs onto flat ground."),
+    ] = False,
+    json_out: JsonOption = False,
+) -> None:
+    from thresy.analysis import fitness_common as fc
+    from thresy.analysis import predict as pr
+    from thresy.analysis.errors import AnalysisError
+
+    try:
+        metres = fc.parse_distance(distance)
+        day = c.parse_date(on_date)
+    except AnalysisError as exc:
+        raise fail(str(exc), as_json=json_out, code=2) from exc
+    with c.session(json_out) as conn:
+        day = day or c.today()
+        cost = None
+        if course:
+            workspace = c.settings().workspace_dir.expanduser()
+            cost = pr.course_for(conn, course, workspace)
+        result = pr.predict(conn, metres, day=day, course=cost, temp_c=temp, terrain=not no_terrain)
+    c.out(result, json_out, lambda: pr.format_text(result))

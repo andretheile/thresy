@@ -131,20 +131,24 @@ def _params(kind: Kind, until: date, **extra: Any) -> dict[str, Any]:
     return {"sport": kind.sport, "prefix": kind.prefix, "until": until, **extra}
 
 
-def window_bests(conn: Any, kind: Kind, lo: date | None, hi: date) -> dict[str, dict[str, Any]]:
+def window_bests(
+    conn: Any, kind: Kind, lo: date | None, hi: date, *, exclude: list[int] | None = None
+) -> dict[str, dict[str, Any]]:
     """The best value per key between ``lo`` (None: from the start) and ``hi``, with its
-    activity, and the number of activities with that key in the window."""
+    activity, and the number of activities with that key in the window; activities in
+    ``exclude`` are left out."""
     sql = (
         _EFFORTS
         + f"""
-, w AS (SELECT * FROM e WHERE (%(lo)s::date IS NULL OR local_date >= %(lo)s::date))
+, w AS (SELECT * FROM e WHERE (%(lo)s::date IS NULL OR local_date >= %(lo)s::date)
+                          AND NOT (activity_id = ANY(%(exclude)s)))
 SELECT b.key, b.value, b.activity_id, b.local_date, b.name, n.n
   FROM (SELECT DISTINCT ON (key) key, value, activity_id, local_date, name
           FROM w ORDER BY key, value {kind.order}, local_date, activity_id) b
   JOIN (SELECT key, count(*) AS n FROM w GROUP BY key) n USING (key)
 """
     )
-    rows = conn.execute(sql, _params(kind, hi, lo=lo)).fetchall()
+    rows = conn.execute(sql, _params(kind, hi, lo=lo, exclude=list(exclude or []))).fetchall()
     return {r["key"]: dict(r) for r in rows if parse_key(r["key"])}
 
 

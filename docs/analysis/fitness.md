@@ -78,6 +78,81 @@ their unit; a longest run shows only for runs, a longest ride only for rides.
 Garmin keeps records from before the synced history and computes them its own way, so its
 record can be faster than every best in the data.
 
+## `predict`
+
+```sh
+coach analysis predict half
+coach analysis predict 10k --course inbox/2030-05-02/race.gpx --temp 18 --date 2030-05-10
+coach analysis predict marathon --course 123456@0-42.2 --json
+```
+
+A finishing time over a distance (`5k`, `10km`, `21.1`, `half`, `marathon`, `1mi`, `3000m`; a
+bare number up to 100 is km) as a range, from the athlete's own results. Runs only.
+
+**Inputs** come from the 365 days before the race day (`--date`, default today); nothing from
+the race day itself is used, so a prediction for a past race uses what was known before it:
+
+- race results in `races` (status `done`, with a time and a distance): the official or reported
+  time when there is one, else the watch time; the race's distance, else the watch's;
+- Garmin's best splits over 5 km, 10 km, half and marathon (`fastestSplit_<m>`), the best of
+  each in the window among the activities that are not race inputs (a 5 km split inside a
+  10 km race is no 5 km race).
+
+**Weights.** `weight = base · 0.5 ^ (age in days / 90)`: a result loses half its weight every 90
+days; `base` is 1 for a race and 0.5 for a best (a training run may not have been all-out).
+`weight_share_pct` is each input's share of the total.
+
+**Terrain.** An input with per-second data is put onto flat ground: its time divided by the cost
+factor of its course (below) over the whole race, or over the stretch where the best was run
+(found again in the records with the rolling best of [`bests`](#bests)). An input without
+records keeps its time (`terrain_factor` null; the output says so). This is what keeps a fast
+result on a net-downhill course from making a rolling race look fast. `--no-terrain` skips it.
+
+**Fit.** Riegel's model t = a · d^b (Riegel 1981, *Athletic records and human endurance*,
+American Scientist 69:285-290) by weighted least squares on log t = log a + b · log d (weights
+scaled to sum to the number of inputs). b is fitted when the inputs span distances by a factor of
+at least 1.5 and the slope lies between 1.02 and 1.15; otherwise b = 1.06 (Riegel's value) and
+only a is fitted, and `exponent.reason` says why. A best more than 5 % slower than the fit of the
+other inputs is left out (`used: false` with the reason), the slowest first, and the check
+repeats; races are never left out and at least two inputs stay.
+
+**Prediction.** On the flat `flat_time_s = a · D^b`; times the course's cost factor
+(`--course`); times the heat factor (`--temp`). Each input also shows the time it predicts on its
+own (`predicted_s`: its flat time · (D / d)^b · course · heat) and its `residual_pct` against the
+fit.
+
+**Range** (`low_s`, `high_s`, `range_pct`): one standard error of prediction in log time, about
+two chances in three. With s the weighted scatter of the inputs around the fit (n − 2 degrees of
+freedom when b was fitted, n − 1 otherwise), x̄ the weighted mean of log d and Sxx the weighted
+sum of squares around it:
+
+- b fitted: `s² · (1 + 1/n + (log D − x̄)² / Sxx)`;
+- b fixed: `s² · (1 + 1/n) + (0.02 · (log D − x̄))²`, where 0.02 is this command's assumption for
+  how far an individual's exponent strays from 1.06;
+
+at least ±2 % (`MIN_RANGE_PCT`), the scatter of one race day to the next. The range widens the
+further D lies from the inputs; a note says when D is more than 1.5 times the longest input.
+
+**Course.** `--course` is an activity or a GPX file, cut to a stretch with `@FROM-TO` as in
+[`grades`](#grades); its elevation is smoothed the same way. It is cut into 100 m pieces and its
+`cost_factor = Σ length · C(grade) / (Σ length · C(0))` with Minetti's energy cost of running
+(Minetti et al. 2002, J Appl Physiol 93:1039-1046):
+`C(i) = 155.4 i⁵ − 30.4 i⁴ − 43.3 i³ + 46.3 i² + 19.5 i + 3.6` J/kg/m for a gradient i (a
+fraction, clipped to ±0.45). At the same rate of energy use time scales with the cost, so 1.03
+means 3 % more time than on the flat. Ups and downs do not cancel: a rolling loop costs more than
+the flat. The model was measured on a treadmill; runners seldom gain on long or steep descents as
+much as it credits, so a course with a large net descent is predicted on the fast side. A note
+says when the course's length differs from D by more than 5 %.
+
+**Temperature.** `--temp C` (the expected air temperature) adds 0.4 % per °C above 10 °C
+(`HEAT_PCT_PER_C`, `HEAT_REF_C`). This approximates the slowing of recreational marathoners in
+Ely, Cheuvront, Roberts and Montain (2007), *Impact of weather on marathon-running performance*,
+Med Sci Sports Exerc 39(3):487-493, where finishing times rose steadily as the WBGT rose above
+5-10 °C, more for slower runners than for the winners. WBGT is not the air temperature, and the
+inputs are not corrected for the temperature they were run in (the watch's temperature reads
+high, see [`heat`](#heat)): from summer inputs a cool race comes out on the slow side. The
+athlete's own heat curve from `heat` shows how much warmth costs them in easy running.
+
 ## `route find` and `route compare`
 
 ```sh
