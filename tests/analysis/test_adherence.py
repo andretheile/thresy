@@ -63,8 +63,8 @@ def test_states_and_counts_of_a_week(conn) -> None:
         4, 1, 1, 1, 0,
     )  # fmt: skip
     assert week["done_without_activity"] == 1
-    assert week["planned_km"] == 10 + 12 + 11 + 25 + 8
-    assert week["planned_time_s"] == 3600
+    assert week["planned_km"] == 10 + 12 + 11 + 25 + 8 and week["with_planned_km"] == 5
+    assert week["planned_time_s"] == 3600 and week["with_planned_time"] == 1
     assert week["done_km"] == 22.0  # 10 linked + 12 auto (+ 0 for the gym)
     assert week["done_pct"] == round(4 / 7 * 100)
     # extras: both runs of the unclear day, the run on the rest day, the ride
@@ -75,6 +75,9 @@ def test_states_and_counts_of_a_week(conn) -> None:
     assert set(kinds) == {"easy", "intervals", "tempo", "long", "strength", "fartlek"}
     assert kinds["easy"]["planned"] == 2 and kinds["easy"]["done"] == 1
     assert kinds["easy"]["unclear"] == 1 and kinds["tempo"]["missed"] == 1
+    # targets missing: null, not 0
+    assert kinds["strength"]["planned_km"] is None and kinds["strength"]["planned_time_s"] is None
+    assert kinds["easy"]["planned_time_s"] == 3600 and kinds["tempo"]["planned_time_s"] is None
 
 
 def test_open_workouts_and_the_current_week(conn) -> None:
@@ -89,6 +92,7 @@ def test_open_workouts_and_the_current_week(conn) -> None:
     assert current["done_pct"] == 100  # of the workouts that were due
     assert r["totals"]["planned"] == 3 and r["weeks"][0]["planned"] == 0
     assert r["weeks"][0]["done_pct"] is None
+    assert r["weeks"][0]["planned_km"] is None and current["planned_time_s"] is None
     assert r["plan_first_date"] == TODAY - timedelta(days=1)
     # a run today completes today's workout
     act(conn, 2, TODAY, hour=6)

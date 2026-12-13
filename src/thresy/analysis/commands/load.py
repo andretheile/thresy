@@ -58,12 +58,17 @@ def _totals_line(t: dict[str, Any]) -> str:
     from thresy.analysis import fmt
 
     line = (
-        f"{t['activities']} activities · {fmt.num(t['distance_km'], 1)} km · "
+        f"{_n(t['activities'], 'activity', 'activities')} · {fmt.num(t['distance_km'], 1)} km · "
         f"{fmt.duration(t['time_s'])} · +{t['ascent_m']} m · load {t['training_load']}"
     )
     if t.get("without_load"):
         line += f" ({t['without_load']} without load, counted as 0)"
     return line
+
+
+def _n(count: Any, word: str, plural: str | None = None) -> str:
+    """``1 day``, ``2 days``: the count with the noun in singular for exactly 1."""
+    return f"{count} {word if count == 1 else plural or word + 's'}"
 
 
 def _short(day: Any) -> str:
@@ -167,7 +172,9 @@ def load(
         if r["first_activity"] is None:
             return lines[0] + "\nno activities"
         for w in r["windows"]:
-            lines.append(f"{w['days']} days ({w['from']} to {w['to']}): {_totals_line(w['total'])}")
+            lines.append(
+                f"{_n(w['days'], 'day')} ({w['from']} to {w['to']}): {_totals_line(w['total'])}"
+            )
             if len(w["per_sport"]) > 1:
                 lines.append(
                     "  "
@@ -204,7 +211,9 @@ def load(
             f"{fmt.num(ew['acute'], 1)}, chronic {fmt.num(ew['chronic'], 1)})"
         )
         if not a["chronic_complete"]:
-            acwr += f" · only {a['history_days']} days of history: the chronic value is too low"
+            acwr += (
+                f" · only {_n(a['history_days'], 'day')} of history: the chronic value is too low"
+            )
         lines.append(acwr)
         lines.append(
             f"monotony {fmt.num(m['monotony'], 2)} · strain {fmt.num(m['strain'])} "
@@ -581,13 +590,14 @@ def consistency(
     def block(name: str, s: dict[str, Any]) -> list[str]:
         gap, streak = s["longest_gap"], s["longest_streak"]
         lines = [
-            f"{name}: {s['training_days']} training days, {s['rest_days']} rest days of "
-            f"{s['days']} ({s['training_days_per_week']} per week), {s['activities']} activities",
-            f"  longest gap {gap['days']} days ({_short(gap['from'])} to {_short(gap['to'])}) · "
-            f"longest streak {streak['days']} days ({_short(streak['from'])} to "
-            f"{_short(streak['to'])}) · current streak {s['current_streak_days']} · last "
-            f"{s['last_activity'] or '-'}"
-            + (f" ({s['days_since_last']} days ago)" if s["days_since_last"] else ""),
+            f"{name}: {_n(s['training_days'], 'training day')}, {_n(s['rest_days'], 'rest day')}"
+            f" of {s['days']} ({s['training_days_per_week']} per week), "
+            f"{_n(s['activities'], 'activity', 'activities')}",
+            f"  longest gap {_n(gap['days'], 'day')} ({_short(gap['from'])} to "
+            f"{_short(gap['to'])}) · longest streak {_n(streak['days'], 'day')} "
+            f"({_short(streak['from'])} to {_short(streak['to'])}) · current streak "
+            f"{_n(s['current_streak_days'], 'day')} · last {s['last_activity'] or '-'}"
+            + (f" ({_n(s['days_since_last'], 'day')} ago)" if s["days_since_last"] else ""),
             "  weekdays: "
             + " ".join(
                 f"{w['weekday']} {w['training_days']}/{w['of_days']}" for w in s["weekdays"]
@@ -785,9 +795,13 @@ def quality(
         r = result
         lines = [
             f"{r['from']} to {r['to']} ({_sport_text(r['sport'])}): hard sessions "
-            f"{r['hard_7d']} in 7 days, {r['hard']} in {r['days']} · long runs {r['long_7d']} in"
-            f" 7 days, {r['long']} in {r['days']} · closest {fmt.num(r['min_days_apart'])} days"
-            " apart"
+            f"{r['hard_7d']} in 7 days, {r['hard']} in {_n(r['days'], 'day')} · long runs "
+            f"{r['long_7d']} in 7 days, {r['long']} in {_n(r['days'], 'day')} · closest "
+            + (
+                f"{_n(r['min_days_apart'], 'day')} apart"
+                if r["min_days_apart"] is not None
+                else "- (fewer than two)"
+            )
         ]
         h = r["own_history"]["hard_7d"]
         if h["n"]:
@@ -900,7 +914,7 @@ def taper(
         ]
         partial = [x for x in r["races"] if not x["taper"]["complete"]]
         for x in partial:
-            lines.append(f"{x['date']} {x['name']}: taper so far ({x['taper']['days']} days)")
+            lines.append(f"{x['date']} {x['name']}: taper so far ({_n(x['taper']['days'], 'day')})")
         return "\n".join(lines)
 
     c.out(result, json_out, text)

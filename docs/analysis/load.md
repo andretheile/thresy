@@ -235,13 +235,20 @@ rest day is an extra.
 (several candidate runs), `open` (today or later and not done yet). Activities of the period
 that are neither linked nor found are `extra` (count, km, time, per sport, ids).
 
-Per week and in total: `planned` (counted workouts), the number per state,
-`done_without_activity`, `planned_km` and `planned_time_s` (the targets `distance_km` and
-`duration_min` where given), `done_km` and `done_time_s` (the activities of all done
-workouts, also those without a target), `done_pct` (done of the workouts that were due, that
-is not open). Each week also lists its workouts with their state, how they were matched
-(`how`: `linked`, `auto` or null) and the candidate runs of an unclear one, and `plan_show`:
-the totals `coach plan show` prints for the same week.
+Per week, per kind and in total: `planned` (counted workouts), the number per state,
+`done_without_activity`, `planned_km` and `planned_time_s`, `done_km` and `done_time_s`,
+`done_pct` (done of the workouts that were due, that is not open).
+
+- `planned_km` and `planned_time_s` sum only the workouts that have such a target
+  (`distance_km`, `duration_min`); `with_planned_km` and `with_planned_time` say how many
+  those are. When no workout of the group has one, the value is null (`-` in the text), not
+  0. A plan written in distances only therefore has no planned time.
+- `done_km` and `done_time_s` sum the activities of all done workouts, also those without a
+  target, so they can exceed a planned value that covers only some workouts.
+
+Each week also lists its workouts with their state, how they were matched (`how`: `linked`,
+`auto` or null) and the candidate runs of an unclear one, and `plan_show`: the totals
+`coach plan show` prints for the same week (its `planned_km` is 0 without targets, as there).
 
 ## `quality`
 

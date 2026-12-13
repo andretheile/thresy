@@ -168,10 +168,11 @@ def _activity_numbers(a: Mapping[str, Any] | None) -> tuple[float, float]:
 
 
 def _counts(workouts: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """Counts and distances of counted workouts (moved and rest left out)."""
+    """Counts and distances of counted workouts (moved and rest left out). The planned
+    distance and time sum only the workouts that have such a target (None when none has)."""
     counted = [w for w in workouts if w["state"] in STATES]
-    planned_km = sum(_target_number(w["target"], "distance_km") or 0 for w in counted)
-    planned_min = sum(_target_number(w["target"], "duration_min") or 0 for w in counted)
+    kms = [k for w in counted if (k := _target_number(w["target"], "distance_km")) is not None]
+    mins = [m for w in counted if (m := _target_number(w["target"], "duration_min")) is not None]
     done = [w for w in counted if w["state"] == "done"]
     done_km = sum(_activity_numbers(w["activity"])[0] for w in done)
     done_time = sum(_activity_numbers(w["activity"])[1] for w in done)
@@ -181,8 +182,10 @@ def _counts(workouts: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     out.update(
         {
             "done_without_activity": sum(w["activity"] is None for w in done),
-            "planned_km": round(planned_km, 1),
-            "planned_time_s": round(planned_min * 60),
+            "planned_km": round(sum(kms), 1) if kms else None,
+            "planned_time_s": round(sum(mins) * 60) if mins else None,
+            "with_planned_km": len(kms),
+            "with_planned_time": len(mins),
             "done_km": round(done_km, 1),
             "done_time_s": round(done_time),
             "done_pct": round(len(done) / due * 100) if due else None,

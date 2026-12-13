@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import timedelta
 
 import pytest
@@ -122,7 +123,10 @@ def test_adherence_quality_taper(env, data) -> None:
     tomorrow_this_week = data.weekday() != 6  # the long run is planned for tomorrow
     assert ad["totals"]["planned"] == 2 + tomorrow_this_week and ad["totals"]["done"] == 2
     assert ad["totals"]["open"] == int(tomorrow_this_week)
-    assert "done %" in text("adherence")
+    shown = text("adherence", "--weeks", "1")
+    assert "done %" in shown
+    # distances planned, no durations: the planned hours are "-", not 0
+    assert "/-" in shown and "/0.0" not in shown
     qu = as_json("quality")
     assert qu["hard"] >= 1 and any(s["source"] == "plan" for s in qu["key_sessions"])
     assert "hard sessions" in text("quality", "--days", "7")
@@ -132,6 +136,22 @@ def test_adherence_quality_taper(env, data) -> None:
     assert "41:00" in text("taper")
     result = runner.invoke(app, ["taper", "--race", "2001-01-01"])
     assert result.exit_code == 1 and "no race" in result.output
+
+
+def test_singular_for_one(env, conn) -> None:
+    today = local_today()
+    act(conn, 1, today - timedelta(days=2))
+    act(conn, 2, today - timedelta(days=6), aerobic_te=4.0)
+    act(conn, 3, today - timedelta(days=5), aerobic_te=4.0)
+    shown = text("consistency", "--days", "3")
+    assert "1 training day, 2 rest days" in shown and "1 activity" in shown
+    assert "longest streak 1 day " in shown and "(1 day ago)" not in shown
+    assert "2 days ago" in shown
+    assert "1 activity ·" in text("load", "--windows", "1,3")
+    assert "1 day (" in text("load", "--windows", "1")
+    assert "closest 1 day apart" in text("quality", "--days", "7")
+    for out in (text("consistency"), text("load"), text("quality")):
+        assert not re.search(r"\b1 (days|activities|weeks|runs)\b", out), out
 
 
 def test_empty_database(env, conn) -> None:
