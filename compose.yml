@@ -126,6 +126,9 @@ services:
       COACH_SYNC_RATE_LIMIT_BACKOFF_MAX_S:
       COACH_SYNC_FAIL_EVENT_AFTER:
       COACH_SYNC_BACKFILL_PAUSE_S:
+      COACH_SYNC_FEEDS:
+      COACH_SYNC_FEEDS_EXCLUDE:
+      COACH_SYNC_FEEDS_PER_PASS:
     volumes:
       - app-data:/data
       - garmin-auth:/garmin

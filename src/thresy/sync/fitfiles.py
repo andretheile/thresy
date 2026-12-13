@@ -60,7 +60,8 @@ def store_original(
     local_start: datetime | date,
     original: bytes,
 ) -> int:
-    """Save the FIT file of ``original`` and replace the activity's records and laps.
+    """Save the FIT file of ``original`` and replace the activity's records, laps and pool
+    lengths.
 
     Returns the number of records. Raises :class:`FitError` when there is no FIT file in
     ``original``, or when the saved file cannot be parsed (``fit_path`` is then still set, so
@@ -72,8 +73,8 @@ def store_original(
     try:
         parsed = parse_fit(fit_bytes)
     except FitError:
-        store.replace_activity_records(conn, activity_id, [], [], fit_path=relpath)
+        store.replace_activity_records(conn, activity_id, [], [], lengths=[], fit_path=relpath)
         raise
     return store.replace_activity_records(
-        conn, activity_id, parsed.records, parsed.laps, fit_path=relpath
+        conn, activity_id, parsed.records, parsed.laps, lengths=parsed.lengths, fit_path=relpath
     )

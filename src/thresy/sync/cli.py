@@ -1,8 +1,8 @@
-"""``coach sync once|poll|backfill|login|request|status``.
+"""``coach sync once|poll|backfill|login|request|status|feeds|feed``.
 
 Exit codes:
 * 0: success
-* 1: general failure
+* 1: general failure (``feed``: no stored payload)
 * 2: invalid CLI arguments
 * 3: not finished yet (login waiting for its verification code, including a rejected code while
   the pending login is still valid; ``request --wait`` timing out; or a backfill stopped by
@@ -25,10 +25,13 @@ from typing import Annotated, Any
 
 import typer
 
-from thresy.cli import JsonOption, emit, fail, to_json_line
+from thresy.cli import JsonOption, emit, fail, to_json, to_json_line
 
 app = typer.Typer(
-    help="Garmin sync: one pass, the poller, history import, login and sync requests.",
+    help=(
+        "Garmin sync: one pass, the poller, history import, login, sync requests, and the "
+        "stored Garmin feeds."
+    ),
     no_args_is_help=True,
 )
 
@@ -239,6 +242,23 @@ def backfill(
     ] = None,
     wellness: Annotated[bool, typer.Option("--wellness/--no-wellness")] = True,
     fit: Annotated[bool, typer.Option("--fit/--no-fit", help="Download FIT files.")] = True,
+    feeds: Annotated[
+        bool,
+        typer.Option(
+            "--feeds/--no-feeds",
+            help="Fetch the history of the Garmin feeds that have one (COACH_SYNC_FEEDS).",
+        ),
+    ] = True,
+    activity_feeds: Annotated[
+        bool,
+        typer.Option(
+            "--activity-feeds",
+            help=(
+                "Also fetch the activity feeds (splits, zones, weather, ...) of the range's "
+                "activities: several requests per activity."
+            ),
+        ),
+    ] = False,
     restart: Annotated[
         bool, typer.Option("--restart", help="Start over instead of resuming.")
     ] = False,
@@ -291,6 +311,8 @@ def backfill(
                     until=last,
                     wellness=wellness,
                     fit=fit,
+                    feeds=feeds,
+                    activity_feeds=activity_feeds,
                     restart=restart,
                     now=now,
                     should_stop=stop.is_set,
@@ -328,9 +350,23 @@ def backfill(
             f"{result.activities} activities ({result.new_activities} new), "
             f"{result.fit_stored} FIT files stored, {result.fit_failed} failed, "
             f"{result.wellness_days} days of wellness fetched, {result.wellness_skipped} complete "
-            f"days skipped, {result.requests} requests"
+            f"days skipped, {result.feed_chunks} feed history requests "
+            f"({result.feed_payloads} payloads new or changed, {result.feed_chunks_skipped} "
+            f"complete chunks skipped), {result.requests} requests"
         )
+        if result.activity_feed_requests:
+            text += (
+                f"; activity feeds: {result.activity_feed_requests} requests, "
+                f"{result.activity_feed_payloads} payloads new or changed"
+            )
+        if result.activity_feed_requests_skipped:
+            text += (
+                f"; activity feeds not fetched ({result.activity_feed_requests_skipped} requests"
+                " with --activity-feeds)"
+            )
         typer.echo(text)
+        for warning in result.warnings:
+            typer.echo(f"warning: {warning}", err=True)
     if not result.finished:  # stopped by SIGTERM; progress is saved
         raise typer.Exit(NOT_FINISHED)
 
@@ -477,3 +513,62 @@ def status(json_out: JsonOption = False) -> None:
     with _database(json_out) as conn:
         report = status_report(conn, config)
     emit(report, as_json=json_out, text=status_text(report))
+
+
+@app.command("feeds")
+def feeds_command(json_out: JsonOption = False) -> None:
+    """Every Garmin feed: scope, enabled, stored rows, last fetch, last error, unavailable until.
+
+    Reads the database only (works with the agent's read-only role)."""
+    from thresy.sync.feeds import feeds_report, feeds_text
+
+    config = make_config()
+    with _database(json_out) as conn:
+        report = feeds_report(conn, config)
+    emit(report, as_json=json_out, text=feeds_text(report))
+
+
+@app.command("feed")
+def feed_command(
+    name: Annotated[
+        str, typer.Argument(help="Feed name (see `coach sync feeds`), or <feed>_history.")
+    ],
+    day: Annotated[
+        str | None,
+        typer.Option("--day", help="The payload of this day (YYYY-MM-DD; day feeds)."),
+    ] = None,
+    activity: Annotated[
+        int | None,
+        typer.Option("--activity", help="The payload of this activity id (activity feeds)."),
+    ] = None,
+    json_out: JsonOption = False,
+) -> None:
+    """Print a stored Garmin feed payload (the latest by default).
+
+    Reads the database only, never Garmin (works with the agent's read-only role). Exit code 1
+    when nothing is stored."""
+    from thresy.garmin import feeds as registry
+    from thresy.sync.feeds import get_payload
+
+    if not registry.is_known(name):
+        raise fail(
+            f"unknown feed {name!r}; `coach sync feeds` lists them", as_json=json_out, code=2
+        )
+    if day is not None and activity is not None:
+        raise fail("use either --day or --activity", as_json=json_out, code=2)
+    wanted = _parse_date(day, "--day", json_out)
+    with _database(json_out) as conn:
+        row = get_payload(conn, name, day=wanted, activity_id=activity)
+    if row is None:
+        what = f" for {day}" if day else f" for activity {activity}" if activity else ""
+        raise fail(f"no stored payload of {name}{what}", as_json=json_out)
+    data = dict(row)
+    if json_out:
+        emit(data, as_json=True)
+        return
+    header = (
+        f"{data['feed']} {data['key']} (fetched {data['fetched_at']:%Y-%m-%d %H:%M} UTC, "
+        f"changed {data['changed_at']:%Y-%m-%d %H:%M} UTC)"
+    )
+    typer.echo(header)
+    typer.echo(to_json(data["raw"]))

@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
-from tests import synthetic
+from tests import fitbuilder, synthetic
 from tests.test_fit import _synthetic_fit
 from thresy import store
 from thresy.config import get_settings
@@ -157,6 +157,21 @@ def test_full_import(conn, export, tmp_path) -> None:
         prs["computed_half_marathon_pr"]["value"] == 5405
         and prs["computed_half_marathon_pr"]["source"] == "computed"
     )
+
+
+@pytest.mark.db
+def test_pool_swim_lengths_are_imported(conn, export, tmp_path) -> None:
+    swim = synthetic.activity(9004, type_key="lap_swimming", start_local="2030-01-04 07:00:00",
+                              start_gmt="2030-01-04 06:00:00", name="Swim")  # fmt: skip
+    year = json.loads((export / "overviews" / "year-2030.json").read_text())
+    _write(export / "overviews" / "year-2030.json", [*year, swim])
+    (export / "tracks" / "9004.fit").write_bytes(fitbuilder.pool_swim())
+    summary = legacy.run_import(conn, export, tmp_path / "data")
+    assert summary.errors == []
+    rows = conn.execute(
+        "SELECT length_type FROM activity_lengths WHERE activity_id = 9004 ORDER BY length_no"
+    ).fetchall()
+    assert [r["length_type"] for r in rows] == ["active", "active", "idle", "active"]
 
 
 @pytest.mark.db

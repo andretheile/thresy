@@ -356,7 +356,9 @@ def _import_one_fit(
         return
     if not same_file:
         _copy_atomic(src, dest)
-    n = store.replace_activity_records(conn, activity_id, data.records, data.laps, fit_path=rel)
+    n = store.replace_activity_records(
+        conn, activity_id, data.records, data.laps, lengths=data.lengths, fit_path=rel
+    )
     counts["imported"] += 1
     counts["records"] += n
     counts["laps"] += len(data.laps)

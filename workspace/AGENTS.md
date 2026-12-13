@@ -26,13 +26,16 @@ The data (`coach sql --help`; timestamps are UTC, `*_local` columns local time, 
 
 | Table | What is in it |
 |---|---|
-| `activities`, view `runs` | one row per activity: `id`, `local_date`, `start_local`, `type`, `is_run`, `name`, `distance_m`, `moving_s`, `duration_s`, `avg_hr`, `max_hr`, `elev_gain_m`, `avg_cadence_spm`, `avg_power_w`, `training_load`, `has_records`; `runs` adds `distance_km`, `pace` |
-| `activity_laps`, `activity_records` | laps; per-second samples (`hr`, `speed_mps`, `cadence_spm`, `power_w`, `alt_m`, …): many rows, aggregate |
+| `activities`, views `runs`, `training_log` | one row per activity: `id`, `local_date`, `start_local`, `type` (Garmin's), `sport` (run, ride, swim, walk, ski, row, paddle, climb, strength, cardio, mobility, multisport, other), `is_run` (= sport run), `name`, `distance_m`, `moving_s`, `duration_s`, `avg_hr`, `max_hr`, `elev_gain_m`, `avg_cadence_spm`, `avg_power_w`, `training_load`, `has_records`; rides also `avg_speed_mps`, `avg_cadence_rpm`, `norm_power_w`, `tss`; swims `pool_length_m`, `active_lengths`, `avg_stroke_rate`, `avg_swolf`; `runs` = runs only plus `distance_km`, `pace`; `training_log` = every sport with `distance_km` |
+| `activity_laps`, `activity_records`, `activity_lengths` | laps; per-second samples (`hr`, `speed_mps`, `cadence_spm` steps for foot sports, `cadence_rpm` revolutions or strokes per minute for rides, swims, rowing, paddling, `power_w`, `alt_m`, …): many rows, aggregate; pool lengths (`length_type` active/idle, `stroke`, `strokes`, `duration_s`) |
 | `wellness_daily`, view `wellness` | one row per `wake_date`: `sleep_s`, `sleep_score`, `deep_s`, `rem_s`, `awake_s`, `sleep_start_utc`, `sleep_end_utc`, `hrv_night_avg`, `hrv_weekly_avg`, `hrv_status`, `hrv_balanced_low`/`_high`, `resting_hr`, `steps`, `sleep_synced_at`; `wellness` adds `sleep_h` |
 | `personal_records` | Garmin's bests and race bests found in the data (`value` in seconds or metres) |
-| `gear`, view `shoes`, `activity_gear` | running shoes and other gear (`name`, `brand`, `model`, `status`, `total_distance_km`, `max_distance_km`) and which gear was used on each activity |
+| `gear`, views `shoes`, `bikes`, `activity_gear` | running shoes, bikes and other gear (`name`, `brand`, `model`, `status`, `total_distance_km`, `max_distance_km`) and which gear was used on each activity |
+| `garmin_payloads` | Garmin's own numbers beyond the above (readiness, training status, stress, body battery, race predictions, zones, FTP, lactate threshold, weather, splits, …), raw JSON as Garmin sends it (`feed`, `key`, `day`, `activity_id`, `raw`, `fetched_at`): start with `coach sync feeds` (what is stored and how fresh) and `coach sync feed NAME --day D` or `--activity ID`, before writing SQL over `raw` |
 | `planned_workouts`, `races` | the plan and the race list: change them only through `coach plan` and `coach races` |
 | `messages` | the chat log (`ts`, `direction` in/out, `text`): search it with `coach chat search` |
+
+Ask about the sport the athlete did: filter by `sport`, not by `type`; `is_run` and `runs` mean runs only. Show runs and walks as pace per km, rides, skiing and paddling as km/h, swims as pace per 100 m, rowing as pace per 500 m.
 
 The commands (`coach <command> --help` explains every option and number; read it the first time you use a command in a session):
 
@@ -55,6 +58,7 @@ The commands (`coach <command> --help` explains every option and number; read it
 | `coach chat search knee pain` | what was said before: messages with all these words, newest first |
 | `coach sql "SELECT …"` | anything else, read-only (notes below) |
 | `coach sync status`, `coach sync request --wait 120` | when data last arrived; ask the sync service for a fresh pass |
+| `coach sync feeds`, `coach sync feed NAME` | Garmin's further feeds: what is stored and fresh; one payload (`--day D`, `--activity ID`) |
 | `coach send` | `photo`, `document`, `choice`: plots, files and questions with buttons (see below) |
 
 `coach sql`: many columns are floating point, and `round(x, 1)` exists only for numeric, so write `round(x::numeric, 1)`; with `--json`, `rows` are objects keyed by column name (`row["pace"]`), never lists. `--plot` on the analysis commands writes a PNG to `out/`. For a question no command answers, the functions behind `coach analysis` can be imported from the Python next to `coach` (`"$(dirname "$(command -v coach)")/python"`). Earlier sessions keep their reusable scripts in `scripts/`, and `coach workspace scripts` lists what each answers: look there before you write one, and keep a script whose question is likely to come up again, because otherwise the next session starts from nothing and may count the same thing slightly differently.

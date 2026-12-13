@@ -21,7 +21,14 @@ from collections.abc import Callable, Mapping
 from datetime import date
 from typing import Any, Protocol, runtime_checkable
 
-from thresy.garmin.errors import GarminAuthError, GarminError, GarminNotFound, GarminRateLimited
+from thresy.garmin import feeds
+from thresy.garmin.errors import (
+    GarminAuthError,
+    GarminError,
+    GarminNetworkError,
+    GarminNotFound,
+    GarminRateLimited,
+)
 from thresy.logs import redact
 
 
@@ -73,6 +80,12 @@ class GarminClient(Protocol):
         """Activities that used ``gear_uuid`` (each summary carries ``activityId``)."""
         ...
 
+    def fetch_feed(self, feed: str, *args: Any, **kwargs: Any) -> Any:
+        """One call of a registered Garmin feed (:mod:`thresy.garmin.feeds`): ``feed`` is a
+        feed name or a feed's history name, ``args`` and ``kwargs`` are the library method's
+        arguments. Empty answers become ``None``; other names are refused (``ValueError``)."""
+        ...
+
 
 def none_if_empty(payload: Any) -> Any:
     """``None`` for Garmin's empty answers (``None``, ``{}``, ``[]``), else ``payload``."""
@@ -122,7 +135,7 @@ def translate_error(exc: BaseException) -> BaseException:
     ``GarminConnectAuthenticationError`` ("Failed to retrieve social profile"), network errors
     included. A password login must never follow a network blip, so the exception chain is
     inspected: a rate limit (429/427) becomes :class:`GarminRateLimited`, a network error or
-    5xx a plain :class:`GarminError`, and only the rest :class:`GarminAuthError`.
+    5xx a :class:`GarminNetworkError`, and only the rest :class:`GarminAuthError`.
 
     Exceptions that are not about talking to Garmin (``ValueError`` for a bad argument, bugs)
     are returned unchanged.
@@ -142,7 +155,7 @@ def translate_error(exc: BaseException) -> BaseException:
             if isinstance(link, gc.GarminConnectTooManyRequestsError) or status in (427, 429):
                 return GarminRateLimited(redact(f"{message} ({link})"))
             if _is_network_error(link) or (status is not None and status >= 500):
-                return GarminError(redact(f"{message} ({link})"))
+                return GarminNetworkError(redact(f"{message} ({link})"))
         return GarminAuthError(message)
     if isinstance(exc, gc.GarminConnectNotFoundError):
         return GarminNotFound(message)
@@ -154,9 +167,13 @@ def translate_error(exc: BaseException) -> BaseException:
             return GarminNotFound(message)
         if status == 401:
             return GarminAuthError(message)
+        if (status is not None and status >= 500) or any(
+            _is_network_error(link) for link in _chain(exc)[1:]
+        ):
+            return GarminNetworkError(message)
         return GarminError(message)
     if _is_network_error(exc):
-        return GarminError(message)
+        return GarminNetworkError(message)
     return exc
 
 
@@ -182,7 +199,8 @@ class ConnectClient:
     Every method is one library call; the method names and signatures used are those of
     ``garminconnect`` 0.3.20 (``get_activities_by_date``, ``download_activity``,
     ``get_sleep_data``, ``get_hrv_data``, ``get_stats``, ``get_steps_data``,
-    ``get_personal_record``). The library retries 5xx and network errors itself
+    ``get_personal_record``, the gear methods, and for :meth:`fetch_feed` the methods named in
+    :mod:`thresy.garmin.feeds`). The library retries 5xx and network errors itself
     (``retry_attempts``); 401, 404 and 429 fail fast and are translated here.
     """
 
@@ -258,3 +276,8 @@ class ConnectClient:
     def get_gear_activities(self, gear_uuid: str, *, limit: int = 1000) -> list[dict[str, Any]]:
         items = self.garmin.get_gear_activities(gear_uuid, limit=limit)
         return [dict(item) for item in items or [] if isinstance(item, Mapping)]
+
+    @_translated
+    def fetch_feed(self, feed: str, *args: Any, **kwargs: Any) -> Any:
+        method = feeds.method_for(feed)  # refuses anything that is not a registered feed
+        return none_if_empty(getattr(self.garmin, method)(*args, **kwargs))

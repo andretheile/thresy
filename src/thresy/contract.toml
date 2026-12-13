@@ -10,6 +10,8 @@ name = "thresy"
 
 [network]
 # Exact HTTPS hosts reached by `coach sync` (via garminconnect==0.3.20). No plain HTTP.
+# The Garmin feeds (training status, readiness, stress, ...; see docs/sync.md) use only
+# connectapi.garmin.com, like the rest of the sync.
 protocol = "https"
 hosts = [
     "sso.garmin.com",
@@ -44,6 +46,9 @@ no_dotenv_env = "COACH_NO_DOTENV"
 optional = [
     { env = "COACH_TZ", default = "UTC", type = "iana_timezone", description = "Athlete IANA time zone (e.g. Europe/Berlin); determines local 'today' for sleep/wellness and activity lookback." },
     { env = "COACH_NO_DOTENV", default = "0", type = "bool", description = "Set to 1/true to ignore any .env file in the working directory." },
+    { env = "COACH_SYNC_FEEDS", default = "all", type = "string", description = "Garmin feeds to fetch besides activities, wellness, records and gear: 'all' or a comma list of names from `coach sync feeds`; an unknown name is an error." },
+    { env = "COACH_SYNC_FEEDS_EXCLUDE", default = "", type = "string", description = "Comma list of Garmin feeds never to fetch (applied after COACH_SYNC_FEEDS)." },
+    { env = "COACH_SYNC_FEEDS_PER_PASS", default = "10", type = "int", description = "Garmin feed requests per sync pass (`coach sync once` or the poller) at most; 0 switches the feeds off in passes (the backfill is unaffected; use --no-feeds there)." },
 ]
 
 [database]
@@ -79,7 +84,8 @@ tables = [
     "hrv_readings",     # 5-minute overnight HRV readings (ts, wake_date, value_ms)
     "sleep_levels",     # sleep stage intervals (start_utc, end_utc, wake_date, stage)
     "personal_records", # Garmin personal records (key, label, value, date, activity_id)
-    "sync_state",       # JSONB bookkeeping (sync_status, garmin_auth, backfill progress)
+    "garmin_payloads",  # raw Garmin feed payloads (feed, key, day, activity_id, raw jsonb, fetched_at, changed_at): training status, readiness, stress, ...; identity fields removed, shapes as Garmin sends them (personal)
+    "sync_state",       # JSONB bookkeeping (sync_status, garmin_auth, backfill progress, garmin_feeds)
 ]
 
 [database.view_columns]
@@ -210,7 +216,11 @@ login_code = ["coach", "sync", "login", "--code", "-", "--json"]
 login_code_stdin = "one line containing the 6-digit Garmin verification code (digits only; surrounding whitespace ignored)"
 login_code_pattern = "^[0-9]{6}$"
 
-# Incremental refresh pass. Typical steady-state pass is 5-8 HTTPS requests (~5-15 s).
+# Incremental refresh pass. Typical steady-state pass is 5-8 HTTPS requests (~5-15 s), plus up
+# to COACH_SYNC_FEEDS_PER_PASS (default 10) requests for the Garmin feeds that are due (about
+# 140 a day with all feeds on and one activity a day). The feeds come last and stop at the
+# budget like every other item; feeds left over wait for the next pass (the pass still counts
+# as complete: `stopped_early` stays false).
 # `--budget-s 25` is checked between items (an activity file, a day of wellness, a gear call):
 # no item starts once less than a reserve is left (15 s, one request's timeout, but at most
 # half the budget: 12.5 s here, so no item starts after 12.5 s), and garminconnect's own
@@ -226,6 +236,12 @@ sync_once_budget_s = 25
 # Resumable history import (pauses 2 s between Garmin requests by default; progress is saved
 # in sync_state so re-running after SIGTERM (exit 3) or rate-limit (exit 75) resumes cleanly).
 # Two years of history takes ~2.5-3 hours; allow ~6 h (21600 s) for the job timeout.
+# After activities and wellness it imports the history of the Garmin feeds that have a range
+# method, in chunks of 28 days: ~238 more requests per year of history (~10 min per year at the
+# 2 s pause), notes like "feeds training_status_history 2025-03"; `--no-feeds` skips them.
+# `--activity-feeds` also fetches the activity feeds (splits, zones, weather, ...) of the
+# range's activities: up to 7 requests per activity, off by default; without it the summary's
+# `activity_feed_requests_skipped` says what it would cost.
 # With `--json`, writes NDJSON on stdout: one `{"progress": 0.42, "note": "wellness 2025-03"}`
 # line per chunk followed by a single-line JSON summary object at completion.
 backfill = ["coach", "sync", "backfill", "--since", "{since}", "--json"]
@@ -283,3 +299,5 @@ data_dir_layout = "fit/<YYYY>/<activity_id>.fit"
 # 1,000 km of per-second running) and ~400 MB in Postgres (~40 MB per 1,000 km).
 fit_bytes_per_1000km = 31457280
 db_bytes_per_1000km = 41943040
+# garmin_payloads (not measured yet): an estimated 20-60 MB per year with all feeds on, about
+# half of it the per-day stress, heart-rate and body-battery series.

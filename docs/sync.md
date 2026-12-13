@@ -16,10 +16,12 @@ What it fixes compared with the old once-a-day bot:
 | `coach sync once [--json]` | One pass now. Refused while the poller runs; use `request` then. |
 | `coach sync request [--wait SECONDS] [--json]` | Ask the poller for a pass now and print what came in. Works with the agent's database role. |
 | `coach sync login [--code CODE] [--restart] [--json]` | Log in to Garmin and save the session (see [Logging in](#logging-in)). |
-| `coach sync backfill --since DATE [--until DATE] [--wellness/--no-wellness] [--fit/--no-fit] [--restart] [--json]` | Import history, slowly and resumably, without events. |
+| `coach sync backfill --since DATE [--until DATE] [--wellness/--no-wellness] [--fit/--no-fit] [--feeds/--no-feeds] [--activity-feeds] [--restart] [--json]` | Import history, slowly and resumably, without events. |
 | `coach sync status [--json]` | Last success, last error, login and token state, pending requests, whether last night has arrived. |
+| `coach sync feeds [--json]` | Every [Garmin feed](#garmin-feeds): scope, enabled, stored rows, last fetch and change, last error, unavailable until. Database only; works with the agent's role. |
+| `coach sync feed NAME [--day DATE \| --activity ID] [--json]` | A stored feed payload, the latest by default. Database only, never Garmin; works with the agent's role. |
 
-Exit codes: 0 success, 1 failure, 3 not finished yet (a login waiting for its verification code, or `request --wait` timing out while the request is still pending).
+Exit codes: 0 success, 1 failure (`feed`: nothing stored), 2 invalid arguments (`feed`: an unknown feed, or both `--day` and `--activity`), 3 not finished yet (a login waiting for its verification code, or `request --wait` timing out while the request is still pending).
 
 On a database that has not been migrated (a missing table or column), the commands that use it stop with one line instead of a traceback: ``error: database is not migrated (relation "agent_requests" does not exist); run `coach db migrate` ``.
 
@@ -27,9 +29,12 @@ On a database that has not been migrated (a missing table or column), the comman
 
 1. **Activities.** List the activities of the last `COACH_SYNC_LOOKBACK_DAYS` local days and upsert each (`source = 'garmin'`). For every listed activity that has neither records nor a stored file, download the original, extract the FIT file, save it as `fit/<YYYY>/<activity_id>.fit` under `COACH_DATA_DIR` (`YYYY` = year of the local start) and store records and laps. A download that fails is retried on later passes, at most `COACH_SYNC_FIT_MAX_ATTEMPTS` times; an activity without a file (HTTP 404, e.g. manual entries) or with an unusable file is not retried. A FIT file that cannot be parsed is kept (`fit_path` set, `has_records` false) so it can be parsed again later.
 2. **Wellness.** Today's local date: sleep, HRV and daily stats on every pass. Yesterday and up to `COACH_SYNC_RECHECK_DAYS` older days: only what is still incomplete, namely sleep not synced, no HRV, or a step count fetched before the day was over (a day's count is final once fetched `COACH_SYNC_STEPS_FINAL_AFTER_H` hours after it ended). Days older than yesterday are rechecked at most every `COACH_SYNC_RECHECK_INTERVAL_S`. The 15-minute step intervals are fetched only when the daily stats have no step count. Empty answers (Garmin's HTTP 204) are treated as "no data" and never overwrite stored values; the store keeps step counts from decreasing.
+   An activity whose records were stored is matched against the stored segments right away and its efforts are written to `segment_efforts`, as `coach analysis segments history` would cache them (needs the `analysis` extra; without it this is skipped quietly; an error is a warning, never a failed pass).
 3. **Personal records** every `COACH_SYNC_PR_REFRESH_H` hours and after every new run.
+4. **Gear** every `COACH_SYNC_GEAR_REFRESH_H` hours and after every new activity.
+5. **Garmin feeds** that are due, at most `COACH_SYNC_FEEDS_PER_PASS` requests (see [Garmin feeds](#garmin-feeds)).
 
-A pass needs about 6 to 10 requests. Garmin errors other than "not found" end the pass; everything stored until then stays stored, and the next pass carries on.
+A pass needs about 6 to 10 requests, plus up to 10 for the feeds. Garmin errors other than "not found" end the pass (the feeds have their own rules); everything stored until then stays stored, and the next pass carries on.
 
 ## Events
 
@@ -100,6 +105,116 @@ coach sync backfill --since 2024-01-01 --no-fit   # summaries and wellness only
 - Progress is saved after every chunk and day. Running the same command again continues where it stopped; `--restart` starts over. Everything is idempotent.
 - It raises no events, and it never touches today: `--until` is at most yesterday, so the poller still raises `sleep_arrived` and `new_activity` for today.
 - It can run while the poller runs (it has its own lock), but both share Garmin's rate limit.
+- After activities and wellness it imports the history of the [Garmin feeds](#garmin-feeds) that have a range method (`--no-feeds` skips this). `--activity-feeds` also fetches the activity feeds of the range's activities; it is off by default because it costs up to 7 requests per activity, and the summary says how many requests it would have taken.
+
+## Garmin feeds
+
+Garmin offers far more than activities, sleep, HRV and daily stats: training readiness and status, load balance, VO2max, body battery, stress, scheduled workouts, zones, thresholds, splits, weather and more. `thresy.garmin.feeds` registers each such feed of the pinned `garminconnect` 0.3.20: its library method, its scope, how its arguments are built, how often it is fetched again, which activities it applies to, and the range method a backfill uses for its history.
+
+### Raw first, typed later
+
+Every payload is stored as Garmin sent it in `garmin_payloads` (`jsonb`), except for the identity fields removed before storing. Nothing in the sync reads a payload's inner structure, so a changed shape cannot break a pass. Typed views or columns come later, once real payloads have been looked at; whoever reads `raw` must expect shapes to differ between feeds, accounts and devices, and keys to be missing.
+
+| Scope | Key | Fetched |
+|---|---|---|
+| day | ISO date (`day` set) | Today's payload when it was never fetched or `refresh_h` has passed since; yesterday's once more when the day is final (`COACH_SYNC_STEPS_FINAL_AFTER_H` after it ended), because the watch may upload late. |
+| activity | activity id (`activity_id` set) | Once, for every activity a pass inserts for the first time (queued in `sync_state`, so a pass that runs out of requests or time leaves them for the next). A failed request is tried again on later passes, at most 3 times; not found and 400 are final for that activity. Feeds limited to sport families (`activities.sport`) or needing a column (power zones need a power value) apply only to matching activities. |
+| profile | `current` | When never fetched or `refresh_h` has passed. |
+| history | `<start>/<end>` (`day` = start), under `<feed>_history` | Only by `coach sync backfill`, in chunks of 28 days. A range payload is shaped differently from a day payload, hence its own name. `coach sync feed NAME --day D` falls back to the chunk that holds `D`. |
+
+`fetched_at` is the last successful fetch, `changed_at` the last time `raw` differed.
+
+### Priority and cost
+
+The feeds step is the last of a pass and has the lowest priority. Activity feeds go first (newest activity first), then everything else, the longest overdue first, ties in registry order (training readiness, training status, max metrics, body battery, ... before profile feeds). At most `COACH_SYNC_FEEDS_PER_PASS` (10) requests per pass, and the stop check (`--budget-s`, SIGTERM) runs before each. Running out of budget among the feeds does not make the pass one that stopped early: the due feeds simply wait for the next pass.
+
+With all feeds on: about 106 requests a day for the 32 day feeds, 27 for the 21 profile feeds, and up to 7 per new activity (a run with heart rate and power): about 140 a day with one activity, next to a few hundred for the passes themselves at the default intervals. A backfill adds about 238 requests per year of history (17 feeds with a range method, 14 chunks each), about 10 minutes per year at the default 2 s pause. A first pass after installing fetches 10 feeds; everything due is fetched within about 9 passes.
+
+### Errors
+
+| Error | Effect |
+|---|---|
+| Rate limit (429/427), rejected session (401) | Ends the pass, as everywhere (the pass then counts as failed). |
+| Network error or Garmin server error (5xx, after the library's retries) | Ends the feeds for this pass; the next pass tries again. |
+| HTTP 403 (a premium feature, or no device that records it) | The feed is unavailable for 7 days. |
+| Not found (404), another 4xx, or an error of the library method (a refused argument, an answer it cannot parse) | The feed is unavailable for a day, doubling while it repeats, up to 7 days; a success resets it. For an activity feed this affects only that activity: not found and 400 are final, other errors are tried 3 times. |
+| Empty answer (`None`, `{}`, `[]`, HTTP 204) | Counts as fetched; nothing is stored and nothing stored is overwritten. |
+| Payload larger than 2 MB (as JSON) | Not stored; one warning per feed. |
+
+`coach sync feeds` shows each feed's last error and how long it is unavailable. In the backfill, a feed that is unavailable, refused (403) or whose method fails is skipped for the rest of the run, a missing chunk or a network error is a warning, and three network errors in a row stop the run (resumable).
+
+### The feeds
+
+Day feeds (key: date):
+
+| Feed | Method | Refresh | Yesterday once more | History method |
+|---|---|---|---|---|
+| `training_readiness` | `get_training_readiness` | 3 h | yes | `get_training_readiness_range` |
+| `training_status` | `get_training_status` | 6 h | yes | `get_weekly_training_status` |
+| `max_metrics` | `get_max_metrics` | 12 h | yes | `get_max_metrics_range` |
+| `body_battery` | `get_body_battery` | 6 h | yes | `get_body_battery` |
+| `body_battery_events` | `get_body_battery_events` | 6 h | yes | |
+| `stress` | `get_stress_data` | 6 h | yes | |
+| `respiration` | `get_respiration_data` | 12 h | yes | |
+| `spo2` | `get_spo2_data` | 12 h | yes | |
+| `heart_rates` | `get_heart_rates` | 12 h | yes | |
+| `intensity_minutes` | `get_intensity_minutes_data` | 12 h | yes | |
+| `floors` | `get_floors` | 24 h | yes | |
+| `hydration` | `get_hydration_data` | 6 h | yes | |
+| `weigh_ins` | `get_daily_weigh_ins` | 6 h | yes | `get_weigh_ins` |
+| `blood_pressure` | `get_blood_pressure` | 12 h | yes | `get_blood_pressure` |
+| `race_predictions` | `get_race_predictions` | 24 h | yes | `get_race_predictions` |
+| `fitness_age` | `get_fitnessage_data` | 24 h | yes | `get_fitness_age_daily` |
+| `heat_altitude_acclimation` | `get_heat_altitude_acclimation` | 24 h | yes | `get_heat_altitude_acclimation_range` |
+| `training_load_balance` | `get_training_four_week_load_balance` | 12 h | yes | |
+| `endurance_score` | `get_endurance_score` | 24 h | yes | `get_endurance_score` |
+| `hill_score` | `get_hill_score` | 24 h | yes | `get_hill_score` |
+| `cycling_ability` | `get_cycling_ability` | 24 h | yes | `get_cycling_ability_range` |
+| `running_economy` | `get_running_economy` | 24 h | yes | `get_running_economy_range` |
+| `critical_swim_speed` | `get_critical_swim_speed` | 24 h | yes | `get_critical_swim_speed_range` |
+| `naps` | `get_naps` | 12 h | yes | |
+| `all_day_events` | `get_all_day_events` | 12 h | yes | |
+| `lifestyle_logging` | `get_lifestyle_logging_data` | 6 h | yes | |
+| `menstrual` | `get_menstrual_data_for_date` | 24 h | yes | `get_menstrual_calendar_data` |
+| `nutrition_food_log` | `get_nutrition_daily_food_log` | 6 h | yes | |
+| `health_snapshots` | `get_health_snapshots` | 12 h | yes | `get_health_snapshots_range` |
+| `jetlag_status` | `get_jetlag_status` | 24 h | no | |
+| `glucose` | `get_glucose_data` | 12 h | yes | `get_glucose_data_range` |
+| `resting_hr` | `get_rhr_day` | 12 h | yes | |
+
+Activity feeds (key: activity id):
+
+| Feed | Method | Applies to |
+|---|---|---|
+| `activity` | `get_activity` | all (the detail record, with the athlete's own rating of effort and feel) |
+| `typed_splits` | `get_activity_typed_splits` | all |
+| `hr_time_in_zones` | `get_activity_hr_in_timezones` | activities with an average heart rate |
+| `power_time_in_zones` | `get_activity_power_in_timezones` | activities with an average power |
+| `weather` | `get_activity_weather` | all |
+| `exercise_sets` | `get_activity_exercise_sets` | sports `strength` and `cardio`, and type `fitness_equipment` (family `other`) |
+| `rounds` | `get_activity_rounds` | sport `cardio` (HIIT), and types `boxing`, `mixed_martial_arts` (family `other`) |
+| `activity_personal_records` | `get_personal_records_for_activity` | all |
+| `activity_segments` | `get_activity_segments` | all (Garmin Connect segments, not thresy's own) |
+
+The filter reads the activity's stored sport family (`activities.sport`, see `thresy.sports`); `extra_types` adds Garmin types whose family is too broad to list.
+
+Profile feeds (key: `current`): `scheduled_workouts` (`get_scheduled_workouts_by_period`, today − 7 to today + 60 days, every 4 h), and every 24 h `user_profile` (`get_user_profile`: weight, VO2max, lactate threshold, sleep times), `heart_rate_zones` (`get_heart_rate_zones_v2`), `power_zones`, `cycling_ftp`, `lactate_threshold` (two requests; the library combines them, and its first call per session also looks up the time zone), `active_training_plans`, `training_plans`, `upcoming_events`, `primary_event`, `goals` (active), `workouts` (the first 100), `courses`, `pace_bands`, `one_rep_max`, `strength_benchmarks`, `devices`, `primary_training_device`, `sensors`, `lifetime_totals`, `pregnancy_summary`. Their methods are named like the feeds (`get_<feed>`).
+
+### Left out
+
+Deliberately not fetched: golf, badges, challenges, device alarms, device and profile settings (`get_userprofile_settings`, device settings), messages, solar and app information, privacy settings, usage indicators, reports and downloads, gear reference data, activity and workout type lists, and ECG (it lives on another host, `ghs.garmin.com`, which the contract does not list).
+
+Not fetched because another feed already has the data: `get_morning_training_readiness` (filters `get_training_readiness`), `get_user_summary` (what `get_stats` returns for wellness), `get_all_day_stress` (the same endpoint as `get_stress_data`), `get_heart_rate_zones` (`_v2` replaces it), `get_daily_training_status` (part of the aggregated training status), `get_current_biometrics` and `get_personal_information` (in `user_profile`, `lactate_threshold`, `cycling_ftp`), and the daily step, stress and intensity range statistics (the wellness rows already hold the day's totals). `get_rhr_daily` reshapes Garmin's answer, so `get_rhr_day` is used.
+
+### Privacy
+
+The feeds hold health data: menstrual cycle, pregnancy, blood pressure, glucose, weight, food log, lifestyle entries. `COACH_SYNC_FEEDS` and `COACH_SYNC_FEEDS_EXCLUDE` decide what is fetched (for instance `COACH_SYNC_FEEDS_EXCLUDE=menstrual,pregnancy_summary,glucose`); an unknown name stops the sync with an error rather than fetching everything. Feeds already stored stay stored when they are switched off.
+
+Before storing, every payload loses, recursively and case-insensitively: display, full, first, last, nick and user names (also of owners, creators and updaters), email addresses (also as values), phone numbers, addresses, locations (`location`, `locationName`, `...Location`), birth dates, profile image URLs, serial numbers, and anything that looks like a credential (`password`, `token`, `secret`, `cookie`, `apiKey`, `authorization`). Coordinates are not removed: weather and splits may hold positions along an activity, which `activities` and `activity_records` hold anyway. Tokens and credentials are never stored.
+
+### Storage
+
+Not measured yet. A guess: 20-60 MB per year with all feeds on, most of it the per-day stress, heart-rate and body-battery series; history chunks are larger per row but few.
 
 ## Settings
 
@@ -123,10 +238,13 @@ From the core settings: `COACH_TZ` (the athlete's local date decides "today"), `
 | `COACH_SYNC_RATE_LIMIT_BACKOFF_S` / `_MAX_S` | 300 / 21600 | Back-off after HTTP 429. |
 | `COACH_SYNC_FAIL_EVENT_AFTER` | 3 | Failed passes in a row before `sync_failed`. |
 | `COACH_SYNC_BACKFILL_PAUSE_S` | 2 | Pause before each backfill request. |
+| `COACH_SYNC_FEEDS` | `all` | Garmin feeds to fetch: `all` or a comma list of names (`coach sync feeds`). An unknown name is an error. |
+| `COACH_SYNC_FEEDS_EXCLUDE` | (none) | Comma list of feeds never to fetch, applied after `COACH_SYNC_FEEDS`. |
+| `COACH_SYNC_FEEDS_PER_PASS` | 10 | Feed requests per pass at most; 0 switches the feeds off in passes. |
 
 ## State
 
-`sync_state` keys: `sync_status` (last attempt, last success, last error and its kind, failures in a row, last result), `garmin_auth` (login status and reason, when automatic password logins may resume), `garmin_rate_limit`, `wellness_fetched` (when each recent day was last fetched), `activities_pending` (new activities whose event waits for the file), `fit_failures`, `personal_records_at`, `backfill` (progress). `coach sync status` reads them; it works with the agent's role, so the agent can answer "when did we last sync?".
+`sync_state` keys: `sync_status` (last attempt, last success, last error and its kind, failures in a row, last result), `garmin_auth` (login status and reason, when automatic password logins may resume), `garmin_rate_limit`, `wellness_fetched` (when each recent day was last fetched), `activities_pending` (new activities whose event waits for the file), `fit_failures`, `personal_records_at`, `backfill` (progress, for feeds the last chunk per feed), `garmin_feeds` (per feed: when each recent key was fetched, last error, unavailable until; activities waiting for their feeds; the feeds the poller has enabled, which `coach sync feeds` shows). `coach sync status` reads them; it works with the agent's role, so the agent can answer "when did we last sync?".
 
 ## Code
 
@@ -134,6 +252,7 @@ From the core settings: `COACH_TZ` (the athlete's local date decides "today"), `
 |---|---|
 | `thresy.garmin.client` | `GarminClient` (the protocol), `ConnectClient` (over `garminconnect.Garmin`), error translation |
 | `thresy.garmin.fake` | `FakeGarminClient`: canned payloads for tests and imports |
+| `thresy.garmin.feeds` | The feed registry, identity removal, cost estimates (standard library only) |
 | `thresy.garmin.auth` | Token store, token login, password login, verification-code flow |
 | `thresy.sync.auth` | When logging in is allowed (`ClientProvider`), `coach sync login` |
 | `thresy.sync.passes` | `run_pass`, `sync_once` |
@@ -141,6 +260,8 @@ From the core settings: `COACH_TZ` (the athlete's local date decides "today"), `
 | `thresy.sync.agent_requests` | `sync_now` requests |
 | `thresy.sync.backfill` | History import |
 | `thresy.sync.fitfiles` | FIT extraction and the file layout |
+| `thresy.sync.feeds` | Due feeds, the pass's feeds step, backfill helpers, `coach sync feeds`/`feed` |
+| `thresy.sync.segments` | Segment efforts of newly stored activities |
 
 ## What is verified, and what is not
 
@@ -153,3 +274,4 @@ Never run against the real Garmin service (watch these on the first deployment):
 - The shape of `download_activity(..., ORIGINAL)` for every activity type (zip with one FIT file is assumed; bare FIT files are accepted too), and which activities answer 404.
 - Real rate limits: how many requests per hour Garmin tolerates, and whether the 20-minute and 5-minute intervals are acceptable.
 - HTTP 204 answers for days without HRV, and the step-interval endpoint's shape for days without a summary.
+- Every Garmin feed: payload shapes and sizes, which feeds answer 403 on which accounts and devices, the longest range each history method accepts (28 days is assumed to be safe for all), and whether the refresh intervals are worth their requests. Verified offline only: every registered method exists in `garminconnect` 0.3.20, accepts the arguments built for it, and makes exactly the registered number of requests, all to Connect API paths.

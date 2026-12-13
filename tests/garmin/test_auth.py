@@ -11,7 +11,13 @@ import pytest
 import requests
 
 from tests.garmin.offline import GOOD_CODE, OfflineGarmin, api_error
-from thresy.garmin import ConnectClient, GarminAuthError, GarminError, GarminRateLimited
+from thresy.garmin import (
+    ConnectClient,
+    GarminAuthError,
+    GarminError,
+    GarminNetworkError,
+    GarminRateLimited,
+)
 from thresy.garmin.auth import (
     MFA_PENDING_TTL,
     GarminLogin,
@@ -78,8 +84,8 @@ def test_rejected_token_is_an_auth_error_and_never_sends_the_password(offline, l
 @pytest.mark.parametrize(
     ("error", "expected"),
     [
-        (requests.ConnectionError("network down"), GarminError),
-        (api_error(503), GarminError),
+        (requests.ConnectionError("network down"), GarminNetworkError),
+        (api_error(503), GarminNetworkError),
         (api_error(429), GarminRateLimited),
     ],
 )

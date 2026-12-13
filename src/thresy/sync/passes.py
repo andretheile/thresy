@@ -1,4 +1,4 @@
-"""One sync pass: activities, wellness and personal records from Garmin into Postgres.
+"""One sync pass: activities, wellness, personal records, gear and further Garmin feeds.
 
 :func:`run_pass` does the work with a logged-in client; :func:`sync_once` wraps it with the
 login, error handling, rate-limit back-off and the bookkeeping in ``sync_state``. Both the
@@ -10,11 +10,17 @@ A pass:
    each. For every listed activity without records or file, downloads the original, saves the
    FIT file (``fit/<YYYY>/<id>.fit``) and stores records and laps. A failed download is retried
    on later passes, at most ``fit_max_attempts`` times; a missing file (404) is not retried.
+   An activity whose records were stored is matched against the stored segments and its
+   efforts are cached (:mod:`thresy.sync.segments`); new activities are queued for the activity
+   feeds.
 2. **Wellness.** For today's local date (``COACH_TZ``) always sleep, HRV and daily stats; for
    yesterday and up to ``recheck_days`` older days only what is still incomplete: sleep not
    synced, no HRV, or a step count fetched before the day was over. Older days are rechecked
    at most every ``recheck_interval_s``.
 3. **Personal records** every ``pr_refresh_h`` and after each new run.
+4. **Gear** every ``gear_refresh_h`` and after each new activity.
+5. **Garmin feeds** (:mod:`thresy.sync.feeds`), last and lowest priority: at most
+   ``feeds_per_pass`` requests for the feeds that are due.
 
 Events (only with ``raise_events``; never from the importer or a backfill):
 
@@ -46,8 +52,9 @@ from thresy.garmin.errors import (
 )
 from thresy.logs import redact
 from thresy.store import Conn
-from thresy.sync import state
+from thresy.sync import segments, state
 from thresy.sync.config import SyncConfig
+from thresy.sync.feeds import FeedStep
 from thresy.sync.fitfiles import store_original
 
 log = logging.getLogger(__name__)
@@ -85,6 +92,11 @@ class PassResult:
     personal_records: int | None = None
     gear_synced: int | None = None
     gear_links: int = 0
+    segment_efforts: int = 0
+    feed_requests: int = 0
+    feeds_due: int = 0  # due feed requests when the feeds step started
+    feeds_stored: int = 0  # payloads new or changed
+    feeds_failed: dict[str, str] = field(default_factory=dict)  # "<feed> <key>" -> error
     warnings: list[str] = field(default_factory=list)
     stopped_early: bool = False
 
@@ -109,6 +121,15 @@ class PassResult:
         parts.append(f"sleep of {self.wake_date.isoformat()} {night}")
         if self.gear_synced:
             parts.append(f"{self.gear_synced} gear items synced")
+        if self.segment_efforts:
+            parts.append(f"{self.segment_efforts} segment efforts cached")
+        if self.feed_requests:
+            notes = [f"{self.feeds_stored} payloads new or changed"]
+            if self.feeds_failed:
+                notes.append(f"{len(self.feeds_failed)} failed")
+            if self.feeds_due > self.feed_requests:
+                notes.append(f"{self.feeds_due - self.feed_requests} left for the next pass")
+            parts.append(f"{self.feed_requests} Garmin feed requests ({', '.join(notes)})")
         if self.events:
             parts.append(f"events: {', '.join(self.events)}")
         if self.stopped_early:
@@ -313,6 +334,7 @@ class _Pass:
             if new:
                 self.result.new_activities.append(row["id"])
                 self.new_runs += bool(row["is_run"])
+        self.queue_activity_feeds()
 
         failures = state.get(conn, state.FIT_FAILURES)
         for row in activities_missing_fit(conn, ids):
@@ -326,11 +348,28 @@ class _Pass:
                 state.put(conn, state.FIT_FAILURES, prune_fit_failures(failures, self.now))
             if error is None:
                 self.result.fit_stored.append(int(row["id"]))
+                self.result.segment_efforts += segments.cache_efforts(conn, int(row["id"])) or 0
             else:
                 self.result.fit_failed[int(row["id"])] = error
 
         if pending and self.raise_events:
             self.flush_activity_events(pending, failures)
+
+    def queue_activity_feeds(self) -> None:
+        """Queue the activity feeds of the new activities right after they are stored, before
+        any request that could end the pass: a pass that fails or runs out of time leaves them
+        for the next one (which no longer sees these activities as new)."""
+        if not self.result.new_activities or self.config.feeds_per_pass <= 0:
+            return
+        try:
+            self.feed_step().queue_activities(self.result.new_activities)
+        except psycopg.OperationalError:
+            raise
+        except Exception as exc:
+            log.warning("activity feeds not queued", exc_info=True)
+            self.result.warnings.append(
+                redact(f"activity feeds not queued: {type(exc).__name__}: {exc}")
+            )
 
     def _recent(self, row: Mapping[str, Any]) -> bool:
         oldest = self.now - timedelta(hours=self.config.new_activity_max_age_h)
@@ -522,6 +561,43 @@ class _Pass:
         new_state["at"] = state.iso(self.now)
         state.put(self.conn, state.GEAR, new_state)
 
+    # Garmin feeds ----------------------------------------------------------------------
+
+    def feed_step(self) -> FeedStep:
+        # The feeds use should_stop, not stop_requested: running out of time (or a SIGTERM)
+        # among the lowest-priority requests does not make the pass one that stopped early,
+        # whose success would not be recorded. Due feeds simply wait for the next pass.
+        return FeedStep(
+            self.conn,
+            self.client,
+            self.config,
+            self.now,
+            self.today,
+            self.should_stop,
+            self.result.warnings,
+        )
+
+    def feeds(self) -> None:
+        # Extra data, like gear: an unexpected error is a warning of the pass, not its failure.
+        # Rate limits, rejected sessions and a lost database connection are not.
+        step = None
+        try:
+            step = self.feed_step()
+            step.run()
+        except (GarminRateLimited, GarminAuthError, psycopg.OperationalError):
+            raise
+        except Exception as exc:
+            log.warning("Garmin feeds not fetched", exc_info=True)
+            self.result.warnings.append(
+                redact(f"Garmin feeds not fetched: {type(exc).__name__}: {exc}")
+            )
+        finally:
+            if step is not None:
+                self.result.feed_requests = step.stats.requests
+                self.result.feeds_due = step.stats.due
+                self.result.feeds_stored = step.stats.stored
+                self.result.feeds_failed = dict(step.stats.failed)
+
     def run(self) -> PassResult:
         if not self.stop_requested():  # the login before the pass may have used the time up
             self.activities()
@@ -531,6 +607,8 @@ class _Pass:
             self.personal_records()
         if not self.stop_requested():
             self.gear()
+        if not self.should_stop():  # see feed_step: skipped feeds do not stop the pass early
+            self.feeds()
         row = self.conn.execute(
             "SELECT sleep_synced_at FROM wellness_daily WHERE wake_date = %s", (self.today,)
         ).fetchone()

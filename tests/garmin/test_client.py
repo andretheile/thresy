@@ -15,6 +15,7 @@ from thresy.garmin import (
     GarminAuthError,
     GarminClient,
     GarminError,
+    GarminNetworkError,
     GarminNotFound,
     GarminRateLimited,
 )
@@ -125,16 +126,16 @@ def test_get_gear_stops_after_ten_pages_when_garmin_ignores_start(offline, clien
         (api_error(429), GarminRateLimited),
         (api_error(404), GarminNotFound),
         (api_error(401), GarminAuthError),
-        (api_error(503), GarminError),  # after the library's own retries
-        (requests.ConnectionError("network down"), GarminError),
+        (api_error(503), GarminNetworkError),  # after the library's own retries
+        (requests.ConnectionError("network down"), GarminNetworkError),
+        (api_error(400), GarminError),
     ],
 )
 def test_errors_are_translated(offline, client, error, expected) -> None:
     offline.routes["/hrv-service/hrv/"] = error
     with pytest.raises(expected) as info:
         client.get_hrv_data(D)
-    if expected is GarminError:
-        assert not isinstance(info.value, GarminAuthError | GarminRateLimited | GarminNotFound)
+    assert type(info.value) is expected
 
 
 def test_server_errors_are_retried_by_the_library(offline, client) -> None:
@@ -153,7 +154,7 @@ def test_auth_error_caused_by_the_network_is_not_an_auth_error() -> None:
             ) from cause
     except garminconnect.GarminConnectAuthenticationError as exc:
         translated = translate_error(exc)
-    assert type(translated) is GarminError
+    assert type(translated) is GarminNetworkError  # a GarminError, worth retrying
     plain = translate_error(garminconnect.GarminConnectAuthenticationError("401 Unauthorized"))
     assert type(plain) is GarminAuthError
     assert isinstance(translate_error(ValueError("bad date")), ValueError)

@@ -17,9 +17,9 @@ def test_version_matches_the_package_metadata() -> None:
 
 def test_packaged_migrations_are_discoverable() -> None:
     migrations = migrate.discover()
-    assert [m.version for m in migrations] == [1, 2, 3, 4, 5, 6]
+    assert [m.version for m in migrations] == [1, 2, 3, 4, 5, 6, 7]
     assert migrations[0].filename == "0001_init.sql"
-    assert migrations[-1].filename == "0006_sports.sql"
+    assert migrations[-1].filename == "0007_garmin_feeds.sql"
     assert migrations[0].path.parent == migrate.default_migrations_dir()
 
 
@@ -51,7 +51,13 @@ def test_contract_toml_is_valid_and_complete() -> None:
     settings = contract["settings"]
     assert settings["no_dotenv_env"] == "COACH_NO_DOTENV"
     optional_envs = {item["env"] for item in settings["optional"]}
-    assert {"COACH_TZ", "COACH_NO_DOTENV"} <= optional_envs
+    assert {
+        "COACH_TZ",
+        "COACH_NO_DOTENV",
+        "COACH_SYNC_FEEDS",
+        "COACH_SYNC_FEEDS_EXCLUDE",
+        "COACH_SYNC_FEEDS_PER_PASS",
+    } <= optional_envs
 
     db = contract["database"]
     assert db["migrate"][:3] == ["coach", "db", "migrate"]
@@ -64,6 +70,7 @@ def test_contract_toml_is_valid_and_complete() -> None:
         "activity_gear",
         "gear",
         "wellness_daily",
+        "garmin_payloads",
         "sync_state",
     } <= set(db["tables"])
     view_cols = db["view_columns"]
