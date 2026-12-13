@@ -48,6 +48,7 @@ optional = [
     { env = "COACH_NO_DOTENV", default = "0", type = "bool", description = "Set to 1/true to ignore any .env file in the working directory." },
     { env = "COACH_SYNC_FEEDS", default = "all", type = "string", description = "Garmin feeds to fetch besides activities, wellness, records and gear: 'all' or a comma list of names from `coach sync feeds`; an unknown name is an error." },
     { env = "COACH_SYNC_FEEDS_EXCLUDE", default = "", type = "string", description = "Comma list of Garmin feeds never to fetch (applied after COACH_SYNC_FEEDS)." },
+    { env = "COACH_SYNC_FEEDS_PER_PASS", default = "10", type = "int", description = "Garmin feed requests per sync pass (`coach sync once` or the poller) at most; 0 switches the feeds off in passes (the backfill is unaffected; use --no-feeds there)." },
 ]
 
 [database]

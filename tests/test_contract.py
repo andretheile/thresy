@@ -51,9 +51,13 @@ def test_contract_toml_is_valid_and_complete() -> None:
     settings = contract["settings"]
     assert settings["no_dotenv_env"] == "COACH_NO_DOTENV"
     optional_envs = {item["env"] for item in settings["optional"]}
-    assert {"COACH_TZ", "COACH_NO_DOTENV", "COACH_SYNC_FEEDS", "COACH_SYNC_FEEDS_EXCLUDE"} <= (
-        optional_envs
-    )
+    assert {
+        "COACH_TZ",
+        "COACH_NO_DOTENV",
+        "COACH_SYNC_FEEDS",
+        "COACH_SYNC_FEEDS_EXCLUDE",
+        "COACH_SYNC_FEEDS_PER_PASS",
+    } <= optional_envs
 
     db = contract["database"]
     assert db["migrate"][:3] == ["coach", "db", "migrate"]
