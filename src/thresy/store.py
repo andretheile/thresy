@@ -966,3 +966,69 @@ def set_sync_state(conn: Conn, key: str, value: Any) -> None:
             " ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
             (key, to_jsonb(value)),
         )
+
+
+# Garmin feeds (WP9) ---------------------------------------------------------------------------
+
+
+def is_empty_payload(payload: Any) -> bool:
+    """True for Garmin's "no data" answers: ``None``, ``{}``, ``[]`` and error placeholders
+    such as ``{"error": ...}``. They are never stored and never overwrite a stored payload."""
+    if payload is None:
+        return True
+    if isinstance(payload, Mapping):
+        return not is_ok_payload(payload)
+    if isinstance(payload, list | tuple | str):
+        return len(payload) == 0
+    return False
+
+
+def upsert_garmin_payload(
+    conn: Conn,
+    feed: str,
+    key: str,
+    raw: Any,
+    *,
+    day: date | None = None,
+    activity_id: int | None = None,
+    fetched_at: datetime | None = None,
+) -> str:
+    """Store one feed payload in ``garmin_payloads`` (identity fields already removed).
+
+    Returns ``"empty"`` (nothing stored: an empty payload never overwrites a stored one),
+    ``"inserted"``, ``"changed"`` (``raw`` differs from the stored payload; ``changed_at`` is
+    set) or ``"unchanged"`` (only ``fetched_at`` moves).
+    """
+    if is_empty_payload(raw):
+        return "empty"
+    at = fetched_at or datetime.now(UTC)
+    with conn.transaction(), conn.cursor(row_factory=tuple_row) as cur:
+        cur.execute(
+            "WITH old AS (SELECT raw FROM garmin_payloads"
+            " WHERE feed = %(feed)s AND key = %(key)s)"
+            " INSERT INTO garmin_payloads (feed, key, day, activity_id, raw, fetched_at,"
+            " changed_at) VALUES (%(feed)s, %(key)s, %(day)s, %(activity_id)s, %(raw)s,"
+            " %(at)s, %(at)s)"
+            " ON CONFLICT (feed, key) DO UPDATE SET"
+            " day = COALESCE(EXCLUDED.day, garmin_payloads.day),"
+            " activity_id = COALESCE(EXCLUDED.activity_id, garmin_payloads.activity_id),"
+            " raw = EXCLUDED.raw,"
+            " fetched_at = EXCLUDED.fetched_at,"
+            " changed_at = CASE WHEN garmin_payloads.raw IS DISTINCT FROM EXCLUDED.raw"
+            " THEN EXCLUDED.changed_at ELSE garmin_payloads.changed_at END"
+            " RETURNING (xmax = 0), (SELECT o.raw FROM old o) IS DISTINCT FROM garmin_payloads.raw",
+            {
+                "feed": feed,
+                "key": str(key),
+                "day": day,
+                "activity_id": None if activity_id is None else int(activity_id),
+                "raw": to_jsonb(raw),
+                "at": at,
+            },
+        )
+        row = cur.fetchone()
+    assert row is not None
+    inserted, changed = bool(row[0]), bool(row[1])
+    if inserted:
+        return "inserted"
+    return "changed" if changed else "unchanged"
