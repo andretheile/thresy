@@ -197,6 +197,67 @@ def db_status(
     )
 
 
+@db_app.command("reparse-fit")
+def db_reparse_fit(
+    sport: Annotated[
+        str | None,
+        typer.Option(help="Only these sport families, comma-separated (e.g. ride,swim)."),
+    ] = None,
+    since: Annotated[
+        str | None, typer.Option(help="Only activities on or after this day (YYYY-MM-DD).")
+    ] = None,
+    limit: Annotated[int | None, typer.Option(min=1, help="At most this many activities.")] = None,
+    json_out: JsonOption = False,
+) -> None:
+    """Re-read stored FIT files: rewrite records, laps and lengths of activities.
+
+    Reads the files under COACH_DATA_DIR, oldest activity first, one transaction
+    per activity. Never contacts Garmin. Exit 1 when a file was missing or could
+    not be parsed (the other activities are still done).
+    """
+    import psycopg
+
+    from thresy import db, reparse
+    from thresy.config import ConfigError, get_settings
+
+    try:
+        sport_filter = reparse.parse_sports(sport)
+        since_day = date.fromisoformat(since) if since else None
+    except ValueError as exc:
+        raise fail(str(exc), as_json=json_out, code=2) from exc
+
+    def progress(done: int, total: int, item: reparse.Item) -> None:
+        if item.ok:
+            line = (
+                f"[{done}/{total}] {item.activity_id} {item.sport}: {item.records} records,"
+                f" {item.laps} laps, {item.lengths} lengths"
+            )
+        else:
+            line = f"[{done}/{total}] {item.activity_id} {item.sport}: failed: {item.error}"
+        typer.echo(line, err=json_out)
+
+    try:
+        data_dir = get_settings().data_dir
+        with db.connect() as conn:
+            summary = reparse.reparse_fit(
+                conn,
+                data_dir,
+                sport_filter=sport_filter,
+                since=since_day,
+                limit=limit,
+                progress=progress,
+            )
+    except (ConfigError, psycopg.Error) as exc:
+        raise fail(str(exc), as_json=json_out) from exc
+    text = (
+        f"reparsed {summary.reparsed} of {summary.matched} activities: {summary.records} records,"
+        f" {summary.laps} laps, {summary.lengths} lengths; {summary.failed} failed"
+    )
+    emit(dataclasses.asdict(summary), as_json=json_out, text=text)
+    if summary.failed:
+        raise typer.Exit(1)
+
+
 _registered = False
 
 
