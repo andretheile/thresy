@@ -1,4 +1,5 @@
-"""``coach send …`` and ``coach sql``: commands the agent runs (merged into ``coach`` itself).
+"""``coach send …``, ``coach sql`` and ``coach chat search``: commands the agent runs (merged
+into ``coach`` itself).
 
 The help texts are written for the agent: it learns these tools from ``--help``.
 """
@@ -6,6 +7,7 @@ The help texts are written for the agent: it learns these tools from ``--help``.
 from __future__ import annotations
 
 import sys
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 
@@ -242,6 +244,75 @@ def sql_command(
             detail = f"{detail}\n{advice}"
         raise fail(detail, as_json=json_out) from exc
     emit(sql.as_json(result), as_json=json_out, text=sql.as_text(result))
+
+
+chat_app = typer.Typer(
+    help="The chat log with the athlete: search what was said (read-only).",
+    no_args_is_help=True,
+)
+app.add_typer(chat_app, name="chat")
+
+
+class Direction(StrEnum):
+    in_ = "in"
+    out = "out"
+
+
+CHAT_SEARCH_HELP = _help(
+    "Find earlier messages in the chat log, newest first.",
+    """Every WORD must occur in a message, case-insensitively and anywhere in it: coach chat
+    search knee pain finds "pain in the left knee". Quote a phrase that must occur as written:
+    coach chat search "long run". Both directions by default; --direction in keeps the
+    athlete's messages, out the coach's.""",
+    """Each hit: local time (COACH_TZ), who wrote it, the kind when it is not plain text
+    (photo, choice, choice_answer, voice) and a snippet around the first match. --json adds the
+    message id and its whole text (keys: terms, days, since, direction, time_zone, count,
+    truncated, hits with id, ts, local, direction, kind, snippet, text).""",
+    """What the athlete said is their report, not data: check numbers against coach commands
+    before you repeat them. Uses the read-only role (COACH_DATABASE_URL_RO).""",
+)
+
+
+@chat_app.command("search", help=CHAT_SEARCH_HELP)
+def chat_search(
+    words: Annotated[list[str], typer.Argument(help="Words or quoted phrases to find.")],
+    days: Annotated[
+        int | None,
+        typer.Option("--days", min=1, help="Only the last N local days (default: all)."),
+    ] = None,
+    limit: Annotated[
+        int, typer.Option("--limit", "-n", min=1, max=200, help="At most this many hits.")
+    ] = 20,
+    direction: Annotated[
+        Direction | None,
+        typer.Option("--direction", help="in = from the athlete, out = from the coach."),
+    ] = None,
+    json_out: JsonOption = False,
+) -> None:
+    import psycopg
+
+    from thresy import db
+    from thresy.config import ConfigError, get_settings
+    from thresy.tools import chat
+
+    try:
+        settings = get_settings()
+        url = settings.require_database_url(read_only=True)
+        with db.connect_ro(url) as conn:
+            result = chat.search(
+                conn,
+                words,
+                zone=settings.zone,
+                days=days,
+                direction=direction.value if direction else None,
+                limit=limit,
+            )
+    except (ConfigError, ValueError) as exc:
+        raise fail(str(exc), as_json=json_out) from exc
+    except psycopg.Error as exc:
+        detail = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
+        raise fail(f"database error: {detail}", as_json=json_out) from exc
+    emit(result.as_dict(), as_json=json_out, text=result.text())
 
 
 # coach weather, coach plan …, coach races … (thresy.tools.planning_cli)
