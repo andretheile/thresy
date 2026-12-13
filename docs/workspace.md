@@ -32,7 +32,7 @@ them.
 - **`AGENTS.md`** is in the context of every run on every harness (Claude Code through the
   `CLAUDE.md` import, Codex and Cursor natively). Its length is paid on every run, so it holds
   only what every run needs: the situation, how the coach knows things, the judgment calls that
-  go wrong, how it talks, the bridge mechanics, memory and limits (about 2,370 words now). It
+  go wrong, how it talks, the bridge mechanics, memory and limits (about 2,500 words now). It
   explains reasons rather than issuing bare rules, so the coach can apply them to cases they do
   not name.
 - **Playbooks** are read when a prompt names one (`Follow playbooks/chat.md.`) or when the brief
@@ -77,8 +77,8 @@ tool-output limit, which happened in a trial run); sessions, dates and results g
 Memory is plain files so it survives a harness switch and is part of the backup. Harness memory
 features must stay unused; see "Findings for the deployment" below.
 
-The budget does not hold by itself: a live coach's memory grew to twice the budget within four
-weeks, mostly journal entries and superseded facts. **`coach workspace check`** (`--json` too)
+The budget does not hold by itself: memory can outgrow it within weeks, mostly with journal
+entries and superseded facts. **`coach workspace check`** (`--json` too)
 prints the size of each `memory/*.md` and the total against the budget (`--budget-kb`, default
 10), plus the problems of the kept scripts that `coach workspace scripts` reports; it changes
 nothing and exits 0 either way. The morning-briefing playbook runs it after the briefing is

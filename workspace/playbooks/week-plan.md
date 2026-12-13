@@ -6,7 +6,7 @@ The athlete asks for a plan, or the current one runs out. A good plan fits the a
 
 - **Goals:** `coach races list` and `memory/goals.md`. How many weeks to the next A race, and what does it demand (distance, hills, surface)?
 - **Life:** availability, constraints and preferences are in memory. Do not ask what memory already knows; ask only about this week's specifics, and only if they change the plan.
-- **Load:** `coach analysis weeks --weeks 8`. What has the athlete actually been running, and how long were the long runs? A plan that suddenly halves or doubles that needs a stated reason.
+- **Load:** `coach analysis weeks --weeks 8`. What has the athlete actually been running, and how long were the long runs? A plan that suddenly halves or doubles that needs a stated reason. Calendar weeks hide spikes: look at any 7 and 30 days in a row (a hard Sunday plus a hard Monday) against the athlete's own history (`coach sql` on `activities`). More than two quality sessions plus a long run within 7 days needs a reason.
 - **Recovery:** `coach analysis wellness --days 14`, last night, any illness in the journal.
 - **Already planned:** `coach plan show` and `coach plan show next`. Change what is there rather than adding a second version.
 - **Weather:** `coach weather --days 7` before placing outdoor quality sessions and long runs. Rain can make a track or a trail unusable, heat moves hard sessions to the morning, wind matters on exposed courses.
@@ -17,6 +17,7 @@ The athlete asks for a plan, or the current one runs out. A good plan fits the a
 - **The athlete's own formats.** Use the session types, rep lengths and recoveries they know and like (memory), unless there is a reason to change; then give the reason.
 - **Hard and easy.** As many hard sessions as the athlete is used to, shaped by the goal race; easy days easy. Long run and hard sessions spaced so each can be done well.
 - **Flexibility.** Mark the key session of the week, and say what to drop first if nights are bad or time is short.
+- **Fuel for long quality.** A quality session well over an hour (a long threshold or race-pace run) needs carbohydrate planned in the description: before, and during at about every 30 to 45 minutes. A single gel for one and a half hours at threshold is too little.
 
 ## Output
 
