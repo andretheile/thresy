@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from tests import synthetic
+from tests import fitbuilder, synthetic
 from tests.sync.helpers import (
     Clock,
     StaticProvider,
@@ -274,6 +274,22 @@ def test_unparsable_fit_is_kept_with_its_path(conn, config, fake) -> None:
     row = conn.execute("SELECT has_records, fit_path FROM activities WHERE id = 5008").fetchone()
     assert row == {"has_records": False, "fit_path": "fit/2030/5008.fit"}
     assert (config.data_dir / "fit/2030/5008.fit").is_file()
+
+
+def test_pool_swim_gets_its_lengths(conn, config, fake) -> None:
+    start = at(5)
+    swim = activity_at(5011, start, type_key="lap_swimming")
+    fake.add_activity(swim, original=zipped(fitbuilder.pool_swim(start)))
+    result = run_pass(conn, fake, config, now=at(6))
+    assert result.fit_stored == [5011]
+    lengths = conn.execute(  # tests.fitbuilder.POOL_LENGTHS: two lengths, a rest, one more
+        "SELECT length_no, length_type, stroke, strokes FROM activity_lengths"
+        " WHERE activity_id = 5011 ORDER BY length_no"
+    ).fetchall()
+    assert [r["length_no"] for r in lengths] == [1, 2, 3, 4]
+    assert [r["length_type"] for r in lengths] == ["active", "active", "idle", "active"]
+    assert [r["strokes"] for r in lengths] == [18, 17, None, 14]
+    assert lengths[0]["stroke"] == "freestyle" and lengths[3]["stroke"] == "breaststroke"
 
 
 def test_no_events_without_raise_events(conn, config, fake) -> None:
