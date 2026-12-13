@@ -641,7 +641,8 @@ def plot_night(
 def plot_sensor(
     title: str, df: pd.DataFrame, result: dict, *, lang: str, name: str, out_dir: Path | None = None
 ) -> Path:
-    """Heart rate and cadence on one per-minute scale; flagged stretches shaded."""
+    """Heart rate and cadence on one per-minute scale; flagged stretches (cadence locks, spikes,
+    surges) shaded."""
     plt = _plt()
     lab = labels(lang)
     fig, ax = plt.subplots(figsize=(11, 4.5))
@@ -650,7 +651,7 @@ def plot_sensor(
         cad = df["cad"].where(df["cad"] > 0)
         ax.plot(minutes, cad, color=SERIES[1], linewidth=1.0, label=lab["cadence"])
     ax.plot(minutes, df["hr"], color=SERIES[0], linewidth=1.5, label=lab["hr"])
-    for item in result.get("_locks", []) + result.get("_spikes", []):
+    for item in result.get("_locks", []) + result.get("_spikes", []) + result.get("_surges", []):
         ax.axvspan(
             item["t_start"] / 60 if "t_start" in item else item["t"] / 60,
             (item.get("t_end") or item["t"] + item["duration_s"]) / 60,

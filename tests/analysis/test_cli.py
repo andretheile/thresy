@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from tests.analysis.synth import (
     M_PER_DEG,
     ORIGIN,
     T0,
+    Phase,
     hill_out_and_back,
     interval_phases,
     laps_for,
@@ -139,6 +141,27 @@ def test_intervals_compare(env, data) -> None:
 def test_sensor(env, data) -> None:
     out = as_json("sensor", "601", "--plot")
     assert out["verdict"] == "ok" and Path(out["plot"]).is_file()
+    assert out["surges"] == []
+
+
+@pytest.mark.db
+def test_sensor_reports_a_surge(env, conn) -> None:
+    # a steady half hour on a gentle climb; from minute 10 the heart rate shoots up by 30 bpm
+    # and falls back over 5 minutes at the same power, speed and gradient
+    recs = records([Phase(1800, speed=3.2, hr=150, power=260, grade=0.01)], noise=1.0)
+    bump = [0.0] * 600 + [1.5 * s for s in range(10)] + [15 + 0.3 * s for s in range(50)]
+    bump += [30 * (1 - s / 300) ** 1.5 for s in range(300)]
+    bump += [0.0] * (len(recs) - len(bump))
+    recs = [replace(r, hr=r.hr + round(b)) for r, b in zip(recs, bump, strict=True)]
+    put_activity(conn, 604, recs, t0=T0)
+    out = as_json("sensor", "604", "--plot")
+    assert out["verdict"] == "suspect" and Path(out["plot"]).is_file()
+    (surge,) = out["surges"]
+    assert surge["grade_change_pct"] is not None and surge["grade_change_pct"] < 0.5
+    assert "i" not in surge and "_surges" not in out
+    text = run("sensor", "604").output
+    assert "surge at km 1.9" in text and "HR 150 -> 180 within 1:0" in text
+    assert "at the same power (change 0%) and gradient" in text
 
 
 @pytest.mark.db
@@ -188,6 +211,28 @@ def test_night_wellness_weeks(env, data) -> None:
     assert "wake date" in run("wellness", "--end", D.isoformat(), "--days", "3").output
     weeks = as_json("weeks", "--weeks", "2")
     assert len(weeks["weeks"]) == 2 and "ytd" in weeks
+
+
+@pytest.mark.db
+def test_provisional_resting_hr_in_night_and_wellness(env, data) -> None:
+    # D lies ahead of the real clock, so it counts as today or later: provisional
+    night = as_json("night", "--date", D.isoformat())
+    assert night["resting_hr"] == 50 and night["resting_hr_provisional"] is True
+    text = run("night", "--date", D.isoformat()).output
+    assert "resting HR 50 (provisional: Garmin recomputes it during the day" in text
+    well = as_json("wellness", "--end", D.isoformat(), "--days", "2")
+    assert [d["resting_hr_provisional"] for d in well["daily"]] == [False, True]
+    assert well["summary"]["provisional_resting_hr"] == [D.isoformat()]
+    text = run("wellness", "--end", D.isoformat(), "--days", "2").output
+    assert " 50* " in text and f"* resting HR provisional ({D.isoformat()})" in text
+    # once the sync has read the day's stats late enough after it ended, it is final
+    final = f"{D + timedelta(days=1)}T13:00:00+00:00"
+    store.set_sync_state(
+        data, "wellness_fetched", {D.isoformat(): {"checked_at": final, "stats_at": final}}
+    )
+    assert as_json("night", "--date", D.isoformat())["resting_hr_provisional"] is False
+    text = run("wellness", "--end", D.isoformat(), "--days", "2").output
+    assert "*" not in text and "provisional" not in text
 
 
 def test_labels_and_json_cleaning() -> None:

@@ -7,9 +7,10 @@ The bridge starts this run a few minutes after a run is uploaded (uploads close 
 1. **What was it meant to be?** `coach plan show` for the planned workout, memory for context. Mark it done with `coach plan done ID` (it links the day's run; with two runs that day pass `--activity`). An unplanned run: work out what it was from the data.
 2. **What happened.** `coach analysis activity ID`: splits, halves, heart-rate drift, climbs, stops. Reps: `coach analysis intervals ID` (pace, heart rate at the end of the reps, the drop in the first minute of recovery). A race: also `playbooks/race-prep.md` and `coach races result`.
 3. **Heart rate.** `coach analysis sensor ID` before you use it. If it is suspect or unreliable, say so in one sentence and work with pace, power or the clean part. An implausible maximum on an easy run is a sensor artefact, not a finding.
-4. **Compare when it adds something**: the same kind of session (`intervals-compare`), the same course (`route find`, then `route compare`), a fixed climb (`segments history`). Compare like with like and name what differs: temperature (`coach weather --date` gives past days too), terrain, recovery length, number of reps, sensor, fatigue. One comparison is a data point, not a verdict on form.
-5. **What follows.** Does the rest of the week still fit? Much harder than intended, or something hurts: adjust the plan and say so.
-6. **Anything lasting** (a new best, a marker such as threshold confirmed, a sensor that keeps failing): memory.
+4. **Do not read reserve into heart rate.** A heart rate that falls while the athlete says the effort was maximal means an empty tank, not spare capacity; a heart rate that rises normally in a short finish does not prove freshness either. Ask how it felt before you conclude there was more in them.
+5. **Compare when it adds something**: the same kind of session (`intervals-compare`), the same course (`route find`, then `route compare`), a fixed climb (`segments history`). Compare like with like and name what differs: temperature (`coach weather --date` gives past days too), terrain, recovery length, number of reps, sensor, fatigue. One comparison is a data point, not a verdict on form.
+6. **What follows.** Does the rest of the week still fit? Much harder than intended, or something hurts: adjust the plan and say so.
+7. **Anything lasting** (a new best, a marker such as threshold confirmed, a sensor that keeps failing): memory. When the session shows that an earlier reading of yours was wrong, write that into `journal.md` as a lesson, not only the corrected fact.
 
 ## Shape
 

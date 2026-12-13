@@ -2,13 +2,17 @@
 
 Sent when the agent cannot write the briefing (usage limit reached, login expired, any other
 failure), so the athlete still gets last night's data: sleep duration and score, HRV against
-its balanced range, resting heart rate and yesterday's run(s).
+its balanced range, resting heart rate and yesterday's run(s). Today's resting heart rate is
+marked provisional: Garmin recomputes it during the day (thresy.analysis.provisional).
 """
 
 from __future__ import annotations
 
 from datetime import date, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
+
+from thresy.analysis import provisional
 
 from .repo import Repo
 from .texts import t
@@ -31,7 +35,12 @@ def _num(value: Any) -> str:
 
 
 def numbers_lines(
-    language: str, day: date, wellness: dict[str, Any] | None, runs: list[dict[str, Any]]
+    language: str,
+    day: date,
+    wellness: dict[str, Any] | None,
+    runs: list[dict[str, Any]],
+    *,
+    rhr_provisional: bool = False,
 ) -> list[str]:
     lines = [f"**{t(language, 'numbers_title')}** · {day.isoformat()}"]
     synced = wellness is not None and wellness.get("sleep_synced_at") is not None
@@ -68,7 +77,14 @@ def numbers_lines(
             )
         lines.append(t(language, "numbers_hrv", value=_num(value), range=where))
     if synced and wellness and wellness.get("resting_hr") is not None:
-        lines.append(t(language, "numbers_rhr", value=_num(wellness["resting_hr"])))
+        lines.append(
+            t(
+                language,
+                "numbers_rhr",
+                value=_num(wellness["resting_hr"]),
+                provisional=t(language, "numbers_rhr_provisional") if rhr_provisional else "",
+            )
+        )
     if runs:
         for run in runs:
             distance = float(run.get("distance_km") or 0)
@@ -89,7 +105,14 @@ def numbers_lines(
     return lines
 
 
-async def numbers_briefing(repo: Repo, language: str, day: date) -> str:
+async def numbers_briefing(repo: Repo, language: str, day: date, *, zone: ZoneInfo) -> str:
+    """The briefing for wake date ``day``; ``zone`` is the athlete's time zone."""
     wellness = await repo.wellness(day)
     runs = await repo.runs_on(day - timedelta(days=1))
-    return "\n".join(numbers_lines(language, day, wellness, runs))
+    rhr_provisional = provisional.is_provisional(
+        day,
+        today=repo.clock.now().astimezone(zone).date(),
+        fetched_at=provisional.stats_at(await repo.wellness_fetched(), day),
+        zone=zone,
+    )
+    return "\n".join(numbers_lines(language, day, wellness, runs, rhr_provisional=rhr_provisional))

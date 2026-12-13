@@ -14,6 +14,9 @@ are assigned the stage of the sleep level they fall into. Reported:
 
 Local times use the offset Garmin reports for the night (``sleepStartTimestampLocal`` minus
 ``sleepStartTimestampGMT``), falling back to ``COACH_TZ``.
+
+``resting_hr`` is the resting heart rate of the wake date; ``resting_hr_provisional`` is true
+while Garmin can still change it (today's always; see :mod:`thresy.analysis.provisional`).
 """
 
 from __future__ import annotations
@@ -24,6 +27,7 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
+from thresy.analysis import provisional
 from thresy.analysis.data import Conn
 
 FIRST_HOURS = 3
@@ -46,7 +50,24 @@ def latest_synced(conn: Conn) -> date | None:
     return row["d"] if row else None
 
 
-def night(conn: Conn, wake_date: date, tz: ZoneInfo) -> dict[str, Any]:
+def resting_hr_provisional(
+    conn: Conn, wake_date: date, tz: ZoneInfo, now: datetime | None = None
+) -> bool:
+    """Whether the resting heart rate of ``wake_date`` can still change."""
+    state = conn.execute(provisional.STATE_SQL, (provisional.WELLNESS_FETCHED,)).fetchone()
+    return provisional.is_provisional(
+        wake_date,
+        today=(now or datetime.now(UTC)).astimezone(tz).date(),
+        fetched_at=provisional.stats_at(state["value"] if state else None, wake_date),
+        zone=tz,
+    )
+
+
+def night(
+    conn: Conn, wake_date: date, tz: ZoneInfo, *, now: datetime | None = None
+) -> dict[str, Any]:
+    """The night that ended on the morning of ``wake_date`` (see the module docstring); ``now``
+    is the current time (for whether the resting heart rate is final)."""
     row = conn.execute("SELECT * FROM wellness_daily WHERE wake_date = %s", (wake_date,)).fetchone()
     levels = conn.execute(
         "SELECT start_utc, end_utc, level_raw, stage FROM sleep_levels WHERE wake_date = %s"
@@ -146,6 +167,11 @@ def night(conn: Conn, wake_date: date, tz: ZoneInfo) -> dict[str, Any]:
             "balanced_high": row["hrv_balanced_high"] if row else None,
         },
         resting_hr=row["resting_hr"] if row else None,
+        resting_hr_provisional=bool(
+            row
+            and row["resting_hr"] is not None
+            and resting_hr_provisional(conn, wake_date, tz, now)
+        ),
         hrv={
             "n": len(points),
             "n_awake": sum(1 for p in points if p["stage"] == "awake"),

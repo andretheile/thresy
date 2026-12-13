@@ -4,20 +4,32 @@ The query runs on the read-only connection (``COACH_DATABASE_URL_RO``, role ``co
 read-only session with a statement timeout). Rows are fetched through a server-side cursor
 where possible, so a query over millions of samples does not load them all into memory; only
 ``limit + 1`` rows are fetched to detect truncation.
+
+Rows are keyed by column name. A name that occurs twice in the result (``SELECT a.id, b.id``)
+gets a suffix the second time (``id``, ``id_2``), so no value is lost.
 """
 
 from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 
 import psycopg
+from psycopg.rows import tuple_row
 
 MAX_CELL = 80
+
+ROUND_HINT = (
+    "hint: round(x, n) with decimal places exists only for numeric, and columns such as"
+    " distance_km or pace_s_per_km are double precision or real: cast first,"
+    " e.g. round(x::numeric, 1)"
+)
+_ROUND_UNDEFINED = re.compile(r"function round\((double precision|real), integer\) does not exist")
 
 
 @dataclass
@@ -43,14 +55,14 @@ def run_query(conn: psycopg.Connection[Any], query: str, *, limit: int) -> Query
     if not query:
         raise ValueError("empty query")
     try:
-        with conn.transaction(), conn.cursor(name="coach_sql") as cur:
+        with conn.transaction(), conn.cursor(name="coach_sql", row_factory=tuple_row) as cur:
             cur.execute(query)  # DECLARE ... CURSOR FOR <query>
             rows = cur.fetchmany(limit + 1)
             columns = [d.name for d in cur.description or []]
         return _result(columns, rows, limit)
     except (psycopg.errors.SyntaxError, psycopg.errors.FeatureNotSupported):
         pass  # not a cursor-able statement (EXPLAIN, SHOW, ...): run it plainly
-    with conn.cursor() as cur:
+    with conn.cursor(row_factory=tuple_row) as cur:
         cur.execute(query)
         if cur.description is None:
             return QueryResult(status=cur.statusmessage, limit=limit)
@@ -59,13 +71,37 @@ def run_query(conn: psycopg.Connection[Any], query: str, *, limit: int) -> Query
     return _result(columns, rows, limit)
 
 
+def unique_names(names: list[str]) -> list[str]:
+    """``names`` with a repeated name suffixed (``id``, ``id_2``), so rows can be keyed by it."""
+    seen: set[str] = set()
+    out = []
+    for name in names:
+        unique, n = name, 1
+        while unique in seen:
+            n += 1
+            unique = f"{name}_{n}"
+        seen.add(unique)
+        out.append(unique)
+    return out
+
+
 def _result(columns: list[str], rows: list[Any], limit: int) -> QueryResult:
     truncated = len(rows) > limit
     rows = rows[:limit]
-    dict_rows = [
-        dict(r) if isinstance(r, dict) else dict(zip(columns, r, strict=False)) for r in rows
-    ]
+    columns = unique_names(columns)
+    dict_rows = [dict(zip(columns, r, strict=True)) for r in rows]
     return QueryResult(columns=columns, rows=dict_rows, truncated=truncated, limit=limit)
+
+
+def hint(exc: BaseException) -> str | None:
+    """One line of advice for a database error the agent keeps running into, else None.
+
+    Only ``round(double precision, integer)`` and ``round(real, integer)`` so far: Postgres
+    rounds to decimal places only on numeric, and many columns are floating point."""
+    if not isinstance(exc, psycopg.errors.UndefinedFunction):
+        return None
+    message = exc.diag.message_primary or str(exc)
+    return ROUND_HINT if _ROUND_UNDEFINED.search(message) else None
 
 
 def json_value(value: Any) -> Any:

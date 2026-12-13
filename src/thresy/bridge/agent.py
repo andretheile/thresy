@@ -419,7 +419,9 @@ class AgentService:
             )
             if spec.numbers_day is not None:
                 try:
-                    numbers = await numbers_briefing(self.repo, lang, spec.numbers_day)
+                    numbers = await numbers_briefing(
+                        self.repo, lang, spec.numbers_day, zone=self.prompt_env.zone
+                    )
                 except Exception:
                     log.exception("numbers-only briefing failed")
                 else:
