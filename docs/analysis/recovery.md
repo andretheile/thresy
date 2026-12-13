@@ -1,11 +1,53 @@
 # Recovery evaluations
 
-Sleep, HRV and resting heart rate: one night in detail and the trend over days and weeks. The
-commands live in `thresy.analysis.commands.recovery`; `coach analysis catalog --group
-recovery` lists them with the questions they answer.
+Sleep, HRV and resting heart rate: one night in detail, the trend over days and weeks, each
+measure against the athlete's own baseline, readiness in components and an illness watch. The
+commands live in `thresy.analysis.commands.recovery`, the methods in `thresy.analysis.night`,
+`wellness`, `hrv`, `rhr`, `sleep`, `readiness`, `illness` and `recovery_common`;
+`coach analysis catalog --group recovery` lists them with the questions they answer.
 
 Conventions shared by every command (selecting an activity, output, plots, times) and the
 catalog of all evaluations: [docs/analysis.md](../analysis.md).
+
+## What the wellness data hold
+
+`wellness_daily` has one row per **wake date** (the night that ended that morning), written by
+`thresy.store.upsert_wellness` from Garmin's sleep, HRV and daily-stats payloads: sleep time
+(`sleep_s`, the sum of deep, light and REM), the stage totals, awake time, sleep score, sleep
+start and end (UTC); Garmin's HRV night average (`hrv_night_avg`, rMSSD in ms), its 7-day
+average, status and balanced range; the resting heart rate; steps, average stress and body
+battery charged. The view `wellness` is the same without the raw payloads. `hrv_readings` holds
+the 5-minute HRV readings of each night and `sleep_levels` the stages.
+
+The raw payloads are stored with the row (`raw_sleep`, `raw_hrv`, `raw_stats`). Two values are
+read from the sleep payload because no column holds them: the night's local offset
+(`dailySleepDTO.sleepStartTimestampLocal` minus `sleepStartTimestampGMT`, for local times) and
+the night's average breathing rate (`dailySleepDTO.averageRespirationValue`, breaths per minute,
+used by `illness-watch`). A night whose payload lacks either has None there. Garmin's sleep
+payload also carries its own sleep need, SpO2 and skin temperature; the recovery evaluations do
+not use them (sleep is measured against the athlete's own median, below).
+
+**Baselines.** Unless a section says otherwise, a day's baseline is the mean and sample SD of
+the same measure on the **60 days before it** (the day itself left out), with at least 14
+values; a z-score is (value − mean) / SD. Rolling means cover the day and the six before, with
+at least three values (Plews et al. 2014 found three measurements a week enough to stand for a
+7-day average). The constants are module-level names in `thresy.analysis.recovery_common`
+(`BASELINE_DAYS`, `MIN_BASELINE_VALUES`, `ROLLING_DAYS`, `MIN_ROLLING_VALUES`) and are repeated
+under `constants` in the JSON.
+
+**Hard days and races** (used by `hrv` and `readiness`; `recovery_common.hard_days`). A day is
+hard when
+
+- an activity on it (any sport) has a training load (Garmin's, `training_log.training_load`)
+  at or above the 90th percentile of the athlete's activities with a load in the 365 days up to
+  the end of the period (at least 10 such activities, else this rule is off;
+  `hard_load_threshold` in JSON);
+- a planned workout of kind `threshold`, `intervals`, `hills` or `race` lies on it, was not
+  skipped or moved, and an activity was recorded that day; or
+- a race in `races` lies on it with status `done` or `dnf`, or with an activity linked.
+
+Each hard day lists its `reasons` (`race`, `load`, `planned`), the race name, the planned
+kinds and the day's largest training load.
 
 ## `night`
 
@@ -34,7 +76,12 @@ still change it (below).
 
 ```sh
 coach analysis wellness --days 28 --plot
+coach analysis wellness --since 2030-04-01 --until 2030-04-30
 ```
+
+`--since`/`--until` give a range of wake dates instead of `--days` (default 28) and `--end`
+(default today); `--until` is `--end` under another name. Giving both of a pair is an error
+(exit code 2), as is a range that runs backwards.
 
 Per wake date: HRV night average against the balanced range (flagged below or above),
 7-day average and status, resting heart rate, sleep duration and score, steps. The summary
@@ -54,3 +101,201 @@ when that record exists and the last fetch came earlier, or, without a record (o
 pruned from it, imported days never had one), when the day is today or later in `COACH_TZ`. So
 today's value is always provisional, and yesterday's usually until midday. `night`, `wellness`
 and the bridge's numbers-only briefing mark it (`thresy.analysis.provisional`).
+
+## `hrv`
+
+```sh
+coach analysis hrv                      # the last 28 nights, ending last night
+coach analysis hrv --days 60 --end 2030-05-02 --plot
+```
+
+Garmin's nightly HRV (`hrv_night_avg`, the night's average rMSSD in ms) per wake date, three
+ways:
+
+- **Against Garmin's balanced range** of the same night (`band`: `below`, `in`, `above`).
+- **Against the athlete's own baseline.** HRV is skewed, so it is compared as ln(rMSSD), as in
+  the HRV-monitoring literature (Plews et al. 2012, 2013). A night's `z` is its ln(rMSSD)
+  against the mean and SD of ln(rMSSD) over the 60 nights before it; the night is `low` below
+  z −1 and `high` above +1 (`NIGHT_Z_LIMIT`; Kiviniemi et al. 2007 eased training when a
+  morning's value fell below the mean minus 1 SD of a 10-day reference), and `below_baseline`
+  when low.
+- **The 7-night mean** (`rolling7`): the mean of ln(rMSSD) over the night and the six before
+  (shown in ms as its exp), against the **normal range**, baseline mean ± 0.5 SD
+  (`NORMAL_RANGE_SD`). Half an SD is the smallest worthwhile change that the HRV-guided
+  training studies used to decide whether a 7-day mean had moved (Plews et al. 2012, 2013;
+  Vesterinen et al. 2016; Javaloyes et al. 2019). Those studies took the baseline from 10 days
+  to 4 weeks; the 60 nights here make the range steadier and slower to follow a real change.
+  `rolling7_z` is (7-night mean − baseline mean) / SD; `low` below −0.5, `high` above +0.5.
+- **CV** (`cv_pct`): SD / mean × 100 of ln(rMSSD) over the same seven nights, with the median
+  CV of the 60 nights before for comparison (`cv_median_60_pct`). Plews et al. (2012) read it
+  next to the 7-day mean; in their case comparison it fell steadily in the athlete who became
+  overreached. It is neither good nor bad by itself.
+
+**Last night** (`latest`, the night whose wake date is `--end`, default today): the value,
+band, z, the **first 3 hours** (`first_3h_ms`: the mean of the 5-minute readings in the first
+three hours after sleep start with awake periods left out, exactly as `night` defines it,
+aggregated in the database), Garmin's 7-day average and status, and `own_history` of the value
+(and `first_3h_own_history`) against the nights of the year before. When the night has no HRV
+yet, `latest` is null and `latest_with_hrv` names the newest night that has one; it is never
+shown as last night.
+
+**Streaks**: runs of consecutive wake dates below Garmin's range (`below_band`) and below the
+own baseline (`below_baseline`): `current` (the run ending on the newest night with a value),
+`longest` and every run. A night without HRV ends a run.
+
+**After races and hard days** (`recovery`, see [hard days](#what-the-wellness-data-hold)): for
+each race and hard day in the period, `nights_below_band` is the number of calendar nights
+after the day until the first night that is not below Garmin's range (0: the first night after
+was not below it), `back_in_band` that night's wake date; `nights_below_baseline` and
+`back_to_baseline` likewise for the own baseline (z ≥ −1). Nights without HRV count as nights
+and are skipped; null means HRV was not back by the end of the period. `night_before_band` and
+`night_before_z` show whether HRV was already low before the day. `recovery_summary` gives the
+median nights for races and for the other hard days. Consecutive hard days each get their own
+entry; their recoveries overlap.
+
+JSON: `latest`, `latest_with_hrv`, `rolling7`, `baseline` (ln mean and SD, nights, the window),
+`summary`, `streaks`, `recovery`, `recovery_summary`, `hard_load_threshold`, `nights` (per wake
+date: `hrv_ms`, `ln_rmssd`, `band`, `z`, `verdict`, `below_baseline`, `rolling7_ms`,
+`rolling7_z`, `rolling7_verdict`, `normal_low_ms`, `normal_high_ms`, `cv_pct`, `first_3h_ms`,
+the baseline), `constants`. `--plot` draws the nights, the 7-night mean, Garmin's range and the
+own normal range.
+
+## `rhr`
+
+```sh
+coach analysis rhr --days 28
+coach analysis rhr --days 90 --end 2030-05-02 --plot
+```
+
+Garmin's daily resting heart rate (`resting_hr`, bpm) per wake date. Today's value, and a
+recent day's until the sync has read its stats again after the day ended, is **provisional**
+([below](#provisional-resting-heart-rate)): it is shown, marked `*` (`provisional: true`), and
+left out of every baseline and of the 7-day trend.
+
+- `z`: the value against the mean and SD of the final values of the 60 days before
+  (`baseline_60_bpm`, `sd_60_bpm`); `delta_60_bpm` the difference in bpm. A day is
+  **elevated** (`verdict: high`) at z ≥ 1 (`ELEVATED_Z`) and `low` at z ≤ −1.
+- `baseline_7_bpm`: the mean of the final values of the 7 days before (at least three);
+  `delta_7_bpm` the value minus it.
+- `trend`: the mean of the final values of the last 7 days of the period against the 60-day
+  baseline of the last day, in bpm (`delta_bpm`) and SDs (`z`).
+- `streaks.elevated`: runs of consecutive elevated days; `current_includes_provisional` says
+  whether the current run counts today's provisional value. A day without a value ends a run.
+- `latest`: the newest day with a value, with `own_history` against the final values of the
+  year before (rank 1 = the lowest).
+
+## `sleep`
+
+```sh
+coach analysis sleep --days 28
+```
+
+Nights with sleep (`sleep_s` > 0) per wake date.
+
+- **Duration, score and stages**: sleep time, Garmin's sleep score, deep, light and REM as
+  shares of the sleep time (`deep_share` …, 0–1), awake time and its share of sleep plus awake
+  time. The summary gives the means over the period and the stage shares of all its sleep.
+- **Timing**: sleep start and end in local time (the night's own offset from Garmin's sleep
+  payload, else `COACH_TZ`). For averaging, times count as minutes from noon of the day before
+  the wake date, so 23:30 and 00:30 average to midnight. `start_sd_min`, `end_sd_min` and
+  `mid_sd_min` are the sample SDs of start, end and mid-sleep (at least 5 nights,
+  `MIN_TIMING_NIGHTS`).
+- **Weekday against weekend**: a night counts as **free** when its wake date is a Saturday or
+  Sunday (the night before a day off), else as a work night; holidays and shift work are not
+  known. `start_shift_min`, `end_shift_min` and `mid_shift_min` are the free-day mean minus the
+  work-day mean (positive: later on free days); the **social jet lag** (`social_jet_lag_min`)
+  is the absolute mid-sleep shift, as Wittmann et al. (2006) define it. Each group needs at
+  least two nights.
+- **Sleep debt** (`debt`): the sum over the last 7 and 14 nights of (yardstick − sleep time),
+  nights without data left out and counted (`missing_nights`); positive is a debt, negative a
+  surplus, `mean_deficit_s` per night. The **yardstick** is the athlete's own median sleep
+  time over the 60 nights before the 14-night window (at least 14 nights), so a run of short
+  nights does not lower its own yardstick. It is what this athlete usually sleeps, not a
+  sleep need: no need is assumed, and Garmin's own sleep need is not used.
+- `latest`: last night (wake date = `--end`) with `own_history` of its sleep time and score
+  against the nights of the year before; null when the night has not been synced, with
+  `latest_synced` naming the newest synced night.
+
+## `readiness`
+
+```sh
+coach analysis readiness                # today
+coach analysis readiness --date 2030-05-02 --json
+```
+
+How the day looks in components, each against the athlete's own normal and with a plain
+verdict, `low`, `normal` or `high` (null when the data are missing; `missing` lists those).
+The verdict says where a value lies, not whether that is good: high resting heart rate and
+high acute load are the warning signs, low HRV and low sleep likewise. There is **no combined
+score**; `deviations` lists the components away from normal.
+
+| component | numbers | verdict |
+| --- | --- | --- |
+| `hrv` | last night's HRV, z against the 60-night baseline, Garmin's band, the 7-night mean and its z | low below z −1, high above +1 (as `hrv`); `trend_verdict` for the 7-night mean against the normal range (± 0.5 SD) |
+| `resting_hr` | the day's resting HR, `provisional`, 60-day mean and SD of final values, z | high at z ≥ 1, low at z ≤ −1 (as `rhr`) |
+| `sleep` | last night's sleep time, the median of the 60 nights before, percent of it, the score and its median | low below 90 %, high above 110 % of the median (`SLEEP_LOW_SHARE`, `SLEEP_HIGH_SHARE`) |
+| `acute_load` | the summed training load of the 7 days before the day (the day itself is left out: the load the athlete brings into it), with `own_history` of the 7-day sums ending on each day of the year before (rank 1 = the largest) | low below the 10th, high above the 90th percentile of those sums |
+| `days_since_hard` | days since the last race or [hard day](#what-the-wellness-data-hold) up to the day (0 = today), that day's reasons, the median and 90th percentile of the gaps between hard days over the year | low at 0 or 1 day, high above the 90th percentile of the gaps (at least 5 gaps), else normal |
+
+The acute load is computed here from `training_log` (every sport); the full load evaluations
+are in [load.md](load.md). `garmin` is null and `garmin_note` says why: Garmin's own training
+readiness will come from a typed view over the stored `training_readiness` feed once real
+payloads have been inspected. When the night to the day has not been synced, `synced` is false
+and `latest_synced` names the newest synced night; HRV and sleep then have no verdict.
+
+## `illness-watch`
+
+```sh
+coach analysis illness-watch            # the last 14 days
+coach analysis illness-watch --days 30 --json
+```
+
+**A training signal, not a diagnosis.** It finds the pattern that often comes with the start
+of an infection, and also with poor sleep, alcohol, heat, travel or a hard block: the body is
+under more strain than usual. What it is belongs to the athlete (and a doctor), not to the
+coach. Per wake date, three components:
+
+| component | fires when | constant |
+| --- | --- | --- |
+| `resting_hr` | the resting heart rate is at least 5 bpm above the mean of the final values of the 60 days before, on at least 2 consecutive days (this day included; a day without a value ends the run) | `RHR_UP_BPM`, `RHR_MIN_DAYS` |
+| `hrv` | the night's ln(rMSSD) lies more than 1 SD below its 60-night baseline (`below_baseline` of `hrv`) | `HRV_Z` |
+| `resp_rate` | the night's average breathing rate is at least 1 breath per minute above the mean of the 60 nights before | `RESP_RATE_UP` |
+
+A day **matches** when at least two components fire on it (`MIN_COMPONENTS`). The breathing
+rate is the one in Garmin's sleep payload ([above](#what-the-wellness-data-hold)); when no
+night in the data has one, the component is left out (`components` lists the ones used,
+`resp_rate_available` says so) and a match needs both others. A provisional resting heart rate
+counts (an early warning should not wait for the afternoon) and is marked.
+
+The thresholds are conventions chosen for a coach, not validated cut-offs: 5 bpm is a coaching
+rule of thumb for a morning heart rate that is clearly up (`rhr` shows the same rise as a
+z-score against the athlete's own spread), 1 breath per minute a rise well beyond the usual
+night-to-night change of the breathing rate. Studies with wearables found these signals before
+symptoms: a resting heart rate raised against a personal baseline (Mishra et al. 2020) and a
+raised breathing rate during sleep (Miller et al. 2020). JSON: `daily` (per wake date the
+values, baselines, deltas, `resting_hr_up_days`, `fired`, `match`, `provisional`), `matches`,
+`latest`, `components`, `thresholds`, `note`.
+
+## Sources
+
+- Kiviniemi AM, Hautala AJ, Kinnunen H, Tulppo MP. Endurance training guided individually by
+  daily heart rate variability measurements. *Eur J Appl Physiol* 2007;101:743–751.
+- Plews DJ, Laursen PB, Kilding AE, Buchheit M. Heart rate variability in elite triathletes,
+  is variation in variability the key to effective training? A case comparison. *Eur J Appl
+  Physiol* 2012;112:3729–3741.
+- Plews DJ, Laursen PB, Stanley J, Kilding AE, Buchheit M. Training adaptation and heart rate
+  variability in elite endurance athletes: opening the door to effective monitoring. *Sports
+  Med* 2013;43:773–781.
+- Plews DJ, Laursen PB, Le Meur Y, Hausswirth C, Kilding AE, Buchheit M. Monitoring training
+  with heart-rate variability: how much compliance is needed for valid assessment? *Int J
+  Sports Physiol Perform* 2014;9:783–790.
+- Vesterinen V, Nummela A, Heikura I, et al. Individual endurance training prescription with
+  heart rate variability. *Med Sci Sports Exerc* 2016;48:1347–1354.
+- Javaloyes A, Sarabia JM, Lamberts RP, Moya-Ramon M. Training prescription guided by
+  heart-rate variability in cycling. *Int J Sports Physiol Perform* 2019;14:23–32.
+- Wittmann M, Dinich J, Merrow M, Roenneberg T. Social jetlag: misalignment of biological and
+  social time. *Chronobiol Int* 2006;23:497–509.
+- Mishra T, Wang M, Metwally AA, et al. Pre-symptomatic detection of COVID-19 from smartwatch
+  data. *Nat Biomed Eng* 2020;4:1208–1220.
+- Miller DJ, Capodilupo JV, Lastella M, et al. Analyzing changes in respiratory rate to predict
+  the risk of COVID-19 infection. *PLoS One* 2020;15:e0243693.
