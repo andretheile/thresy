@@ -77,6 +77,16 @@ tool-output limit, which happened in a trial run); sessions, dates and results g
 Memory is plain files so it survives a harness switch and is part of the backup. Harness memory
 features must stay unused; see "Findings for the deployment" below.
 
+The budget does not hold by itself: a live coach's memory grew to twice the budget within four
+weeks, mostly journal entries and superseded facts. **`coach workspace check`** (`--json` too)
+prints the size of each `memory/*.md` and the total against the budget (`--budget-kb`, default
+10), plus the problems of the kept scripts that `coach workspace scripts` reports; it changes
+nothing and exits 0 either way. The morning-briefing playbook runs it after the briefing is
+written. When memory is over budget, the coach sends the briefing first (`coach send text`, which
+is delivered while the run goes on), then compacts: journal entries older than about three
+months become one summary line per month, superseded entries go, standing instructions and
+open decisions stay, and it ends the run with `NO_REPLY`.
+
 ## Kept analysis scripts
 
 For questions no `coach analysis` command answers (a climb's history with its own definition,

@@ -1,4 +1,4 @@
-"""``coach workspace init|scripts``: the typer plugin of the workspace package."""
+"""``coach workspace init|scripts|check``: the typer plugin of the workspace package."""
 
 from __future__ import annotations
 
@@ -96,3 +96,29 @@ def scripts(workspace: WorkspaceOption = None, json_out: JsonOption = False) -> 
         raise fail(str(exc), as_json=json_out) from exc
     index = index_scripts(target)
     emit(index.as_dict(), as_json=json_out, text=index.text())
+
+
+@app.command("check")
+def check(
+    workspace: WorkspaceOption = None,
+    budget_kb: Annotated[
+        float,
+        typer.Option(
+            "--budget-kb", min=1, help="Budget for all memory/*.md files together, in KB."
+        ),
+    ] = 10.0,
+    json_out: JsonOption = False,
+) -> None:
+    """Is the workspace in shape? The size of each memory/*.md file and their total against the
+    budget (about 10 KB, so memory can be read in full every session), and the problems of the
+    kept scripts (as coach workspace scripts reports them). Changes nothing and exits 0; what is
+    over is in the output. playbooks/morning-briefing.md says when and how to compact memory."""
+    from thresy.config import ConfigError, get_settings
+    from thresy.workspace.check import check_workspace
+
+    try:
+        target = workspace or get_settings().workspace_dir
+    except ConfigError as exc:
+        raise fail(str(exc), as_json=json_out) from exc
+    report = check_workspace(target, budget_kb)
+    emit(report.as_dict(), as_json=json_out, text=report.text())

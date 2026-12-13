@@ -8,7 +8,9 @@ created) is copied on the first run into an empty workspace, or created empty wh
 never touched again. See docs/deploy.md and docs/workspace.md.
 
 ``coach workspace scripts`` (:mod:`thresy.workspace.scripts`) prints the index of the analysis
-scripts the coach keeps in ``scripts/``, built from their headers.
+scripts the coach keeps in ``scripts/``, built from their headers. ``coach workspace check``
+(:mod:`thresy.workspace.check`) reports the size of ``memory/`` against its budget and the
+problems of the kept scripts.
 """
 
 from .scripts import ScriptEntry, ScriptIndex, index_scripts
