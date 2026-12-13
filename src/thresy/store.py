@@ -19,10 +19,12 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from operator import attrgetter
 from pathlib import Path
 from typing import Any
 
@@ -30,25 +32,16 @@ import psycopg
 from psycopg.rows import tuple_row
 from psycopg.types.json import Jsonb
 
-from thresy.fit import LAP_COLUMNS, RECORD_COLUMNS, Lap, Record
+from thresy import sports
+from thresy.fit import LAP_COLUMNS, LENGTH_COLUMNS, RECORD_COLUMNS, Lap, Length, Record
 
 log = logging.getLogger(__name__)
 
 Conn = psycopg.Connection[Any]
 
-# Garmin activityType.typeKey values that count as runs.
-RUN_TYPES = frozenset(
-    {
-        "running",
-        "trail_running",
-        "treadmill_running",
-        "track_running",
-        "indoor_running",
-        "ultra_run",
-        "virtual_run",
-        "street_running",
-    }
-)
+# Garmin activityType.typeKey values that count as runs (the run entries of the sport table;
+# keys it does not know can still be runs, see thresy.sports.sport_of).
+RUN_TYPES = sports.RUN_TYPES
 
 # Garmin sleepLevels[].activityLevel -> stage. Established empirically: per night, the summed
 # durations of each level equal deepSleepSeconds (0), lightSleepSeconds (1), remSleepSeconds (2)
@@ -140,6 +133,34 @@ def _int(value: Any) -> int | None:
 
 # Activities -----------------------------------------------------------------------------------
 
+# Columns of migration 0006 (and the Garmin summary key each comes from). Only JSON numbers
+# count, as in the migration's backfill; a missing key gives NULL.
+_SUMMARY_NUMBERS = (
+    ("avg_speed_mps", "averageSpeed"),
+    ("max_speed_mps", "maxSpeed"),
+    ("avg_gap_speed_mps", "avgGradeAdjustedSpeed"),
+    ("avg_cadence_rpm", "averageBikingCadenceInRevPerMinute"),
+    ("max_power_w", "maxPower"),
+    ("norm_power_w", "normPower"),
+    ("max20_power_w", "max20MinPower"),
+    ("intensity_factor", "intensityFactor"),
+    ("tss", "trainingStressScore"),
+)
+_SUMMARY_INTEGERS = (
+    ("moderate_minutes", "moderateIntensityMinutes"),
+    ("vigorous_minutes", "vigorousIntensityMinutes"),
+    ("total_sets", "totalSets"),
+    ("total_reps", "totalReps"),
+)
+_SWIM_NUMBERS = (  # sport swim only
+    ("avg_strokes_per_length", "avgStrokes"),
+    ("avg_stroke_distance_m", "avgStrokeDistance"),
+    ("avg_stroke_rate", "averageSwimCadenceInStrokesPerMinute"),
+    ("avg_swolf", "averageSwolf"),
+)
+# Garmin counts "strokes" on many rides too; they mean something only for these families.
+STROKE_SPORTS = frozenset({sports.SWIM, sports.ROW, sports.PADDLE})
+
 ACTIVITY_COLUMNS = (
     "start_utc",
     "start_local",
@@ -163,6 +184,14 @@ ACTIVITY_COLUMNS = (
     "training_load",
     "calories",
     "location",
+    "sport",
+    *(column for column, _ in _SUMMARY_NUMBERS),
+    *(column for column, _ in _SUMMARY_INTEGERS),
+    "pool_length_m",
+    "pool_length_unit",
+    "active_lengths",
+    "strokes",
+    *(column for column, _ in _SWIM_NUMBERS),
 )
 
 
@@ -171,6 +200,36 @@ def activity_type_key(payload: Mapping[str, Any]) -> str | None:
     t = payload.get("activityType") or payload.get("activityTypeDTO")
     key = t.get("typeKey") if isinstance(t, Mapping) else t
     return str(key) if key else None
+
+
+_PARENT_TYPE_ID_RE = re.compile(r"-?[0-9]{1,9}(\.0*)?")
+
+
+def activity_parent_type_id(payload: Mapping[str, Any]) -> int | None:
+    """``activityType.parentTypeId`` of a Garmin activity summary, if it is a whole number.
+
+    The twin of the SQL function ``thresy_parent_type_id(raw)`` (migration 0006).
+    """
+    t = payload.get("activityType")
+    if not (isinstance(t, Mapping) and t):
+        t = payload.get("activityTypeDTO")
+    value = t.get("parentTypeId") if isinstance(t, Mapping) else None
+    if isinstance(value, bool) or not isinstance(value, int | float | str):
+        return None
+    text = str(value)
+    return int(float(text)) if _PARENT_TYPE_ID_RE.fullmatch(text) else None
+
+
+def _json_number(value: Any) -> float | None:
+    """A JSON number as float; anything else (strings, booleans, objects) is missing."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return float(value)
+
+
+def _json_int(value: Any) -> int | None:
+    number = _json_number(value)
+    return None if number is None else round(number)
 
 
 def activity_row(payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -193,6 +252,7 @@ def activity_row(payload: Mapping[str, Any]) -> dict[str, Any]:
     else:
         raise ValueError(f"activity {raw_id} has no start time")
     type_key = activity_type_key(payload) or "unknown"
+    sport = sports.sport_of(type_key, activity_parent_type_id(payload))
     duration = payload.get("duration")
     if duration is None:
         duration = payload.get("elapsedDuration")
@@ -202,7 +262,7 @@ def activity_row(payload: Mapping[str, Any]) -> dict[str, Any]:
         "start_local": start_local,
         "local_date": local_date,
         "type": type_key,
-        "is_run": type_key in RUN_TYPES,
+        "is_run": sport == sports.RUN,
         "name": payload.get("activityName"),
         "distance_m": _num(payload.get("distance")),
         "duration_s": _num(duration),
@@ -220,7 +280,29 @@ def activity_row(payload: Mapping[str, Any]) -> dict[str, Any]:
         "training_load": _num(payload.get("activityTrainingLoad")),
         "calories": _num(payload.get("calories")),
         "location": payload.get("locationName"),
+        "sport": sport,
+        **sport_summary_values(payload, sport),
     }
+
+
+def sport_summary_values(payload: Mapping[str, Any], sport: str) -> dict[str, Any]:
+    """The ride, swim and strength columns of ``activities`` (migration 0006) from a Garmin
+    activity summary. Swim columns are filled for ``sport == "swim"`` only, ``strokes`` for
+    swim, row and paddle only."""
+    row: dict[str, Any] = {c: _json_number(payload.get(k)) for c, k in _SUMMARY_NUMBERS}
+    row.update({c: _json_int(payload.get(k)) for c, k in _SUMMARY_INTEGERS})
+    swim = sport == sports.SWIM
+    pool_cm = _json_number(payload.get("poolLength")) if swim else None
+    unit = payload.get("unitOfPoolLength") if swim else None
+    unit_key = unit.get("unitKey") if isinstance(unit, Mapping) else None
+    row.update(
+        pool_length_m=None if pool_cm is None else pool_cm / 100,  # Garmin sends centimetres
+        pool_length_unit=unit_key if isinstance(unit_key, str) else None,
+        active_lengths=_json_int(payload.get("activeLengths")) if swim else None,
+        strokes=_json_int(payload.get("strokes")) if sport in STROKE_SPORTS else None,
+    )
+    row.update({c: _json_number(payload.get(k)) if swim else None for c, k in _SWIM_NUMBERS})
+    return row
 
 
 _ACTIVITY_UPSERT = f"""
@@ -256,15 +338,23 @@ def upsert_activity(conn: Conn, payload: Mapping[str, Any], *, source: str) -> b
     return bool(result and result[0])
 
 
+_record_values = attrgetter(*RECORD_COLUMNS)
+_lap_values = attrgetter(*LAP_COLUMNS)
+_length_values = attrgetter(*LENGTH_COLUMNS)
+
+
 def replace_activity_records(
     conn: Conn,
     activity_id: int,
     records: Sequence[Record],
     laps: Sequence[Lap],
     *,
+    lengths: Sequence[Length] | None = None,
     fit_path: str | None = None,
 ) -> int:
-    """Replace all ``activity_records`` and ``activity_laps`` of one activity.
+    """Replace all ``activity_records`` and ``activity_laps`` of one activity, and its
+    ``activity_lengths`` when ``lengths`` is given (``None`` leaves stored lengths alone, for
+    callers that do not parse them).
 
     Rows are bulk-loaded with COPY. ``activities.has_records`` is set to whether ``records``
     is non-empty, and ``activities.fit_path`` is set when ``fit_path`` is given (a path
@@ -272,7 +362,9 @@ def replace_activity_records(
     otherwise). Typical use::
 
         data = thresy.fit.parse_fit(path)
-        replace_activity_records(conn, activity_id, data.records, data.laps, fit_path=rel)
+        replace_activity_records(
+            conn, activity_id, data.records, data.laps, lengths=data.lengths, fit_path=rel
+        )
 
     Returns the number of records written.
     """
@@ -287,29 +379,21 @@ def replace_activity_records(
                 f"COPY activity_records (activity_id, {', '.join(RECORD_COLUMNS)}) FROM STDIN"
             ) as copy:
                 for r in records:
-                    copy.write_row(
-                        (
-                            activity_id,
-                            r.ts,
-                            r.elapsed_s,
-                            r.lat,
-                            r.lon,
-                            r.alt_m,
-                            r.dist_m,
-                            r.speed_mps,
-                            r.hr,
-                            r.cadence_spm,
-                            r.power_w,
-                            r.resp_rate,
-                            r.temp_c,
-                        )
-                    )
+                    copy.write_row((activity_id, *_record_values(r)))
         if laps:
             with cur.copy(
                 f"COPY activity_laps (activity_id, {', '.join(LAP_COLUMNS)}) FROM STDIN"
             ) as copy:
                 for lap in laps:
-                    copy.write_row((activity_id, *(getattr(lap, c) for c in LAP_COLUMNS)))
+                    copy.write_row((activity_id, *_lap_values(lap)))
+        if lengths is not None:
+            cur.execute("DELETE FROM activity_lengths WHERE activity_id = %s", (activity_id,))
+            if lengths:
+                with cur.copy(
+                    f"COPY activity_lengths (activity_id, {', '.join(LENGTH_COLUMNS)}) FROM STDIN"
+                ) as copy:
+                    for length in lengths:
+                        copy.write_row((activity_id, *_length_values(length)))
         cur.execute(
             "UPDATE activities SET has_records = %s, fit_path = coalesce(%s, fit_path)"
             " WHERE id = %s",

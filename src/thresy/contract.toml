@@ -61,15 +61,18 @@ status = ["coach", "db", "status", "--json"]
 
 # Stable read surface for dashboards (all timestamps UTC except *_local and local_date / wake_date).
 views = [
-    "runs",     # activities WHERE is_run + distance_km, pace_s_per_km, formatted pace
-    "shoes",    # gear WHERE type is shoes + max_distance_km, total_distance_km
-    "wellness", # wellness_daily without raw JSONB payloads + sleep_h
+    "runs",         # activities WHERE is_run + distance_km, pace_s_per_km, formatted pace
+    "shoes",        # gear WHERE type is shoes + max_distance_km, total_distance_km
+    "wellness",     # wellness_daily without raw JSONB payloads + sleep_h
+    "training_log", # one row per activity of every sport (sport family, distance_km, load, power), no personal columns
+    "bikes",        # gear WHERE type is a bike + max_distance_km, total_distance_km (same columns as shoes)
 ]
 # Underlying tables (dashboards should prefer the views above where available).
 tables = [
-    "activities",       # one row per Garmin activity (id, local_date, type, is_run, distance_m, moving_s, avg_hr, ...)
-    "activity_laps",    # laps per activity (activity_id, lap_no, duration_s, dist_m, avg_hr, intensity, ...)
-    "activity_records", # per-second FIT samples (activity_id, ts, elapsed_s, lat, lon, alt_m, dist_m, speed_mps, hr, cadence_spm, power_w, ...)
+    "activities",       # one row per Garmin activity (id, local_date, type, sport, is_run, distance_m, moving_s, avg_hr, avg_speed_mps, norm_power_w, tss, pool_length_m, ...)
+    "activity_laps",    # laps per activity (activity_id, lap_no, duration_s, dist_m, avg_hr, avg_cadence_spm, avg_cadence_rpm, intensity, ...)
+    "activity_records", # per-second FIT samples (activity_id, ts, elapsed_s, lat, lon, alt_m, dist_m, speed_mps, hr, cadence_spm, cadence_rpm, power_w, ...)
+    "activity_lengths", # pool swim lengths from the FIT file (activity_id, length_no, duration_s, length_type, stroke, strokes, avg_speed_mps, avg_stroke_rate)
     "activity_gear",    # many-to-many link between activities and gear (activity_id, gear_uuid)
     "gear",             # shoes, bikes, ... (uuid, name, brand, model, type, status, first_use_date, max_distance_m, total_distance_m, total_activities, notes)
     "wellness_daily",   # one row per wake_date (sleep_s, sleep_score, deep_s, light_s, rem_s, awake_s, hrv_night_avg, hrv_weekly_avg, hrv_balanced_low/high, resting_hr, steps, sleep_synced_at)
@@ -151,6 +154,48 @@ wellness = [
     "stress_avg",
     "body_battery_charged",
     "sleep_synced_at",
+    "updated_at",
+]
+# One row per activity of every sport. No personal columns: no name, location, coordinates,
+# file path or raw payload. `sport` is the family (run, ride, swim, walk, ski, row, paddle,
+# climb, strength, cardio, mobility, multisport, other); `type` is Garmin's type key. A later
+# release may add rows that do not come from Garmin (`source` tells), with these same columns.
+training_log = [
+    "id",
+    "start_utc",
+    "start_local",
+    "local_date",
+    "sport",
+    "type",
+    "distance_km",
+    "duration_s",
+    "moving_s",
+    "avg_hr",
+    "max_hr",
+    "elev_gain_m",
+    "training_load",
+    "aerobic_te",
+    "anaerobic_te",
+    "avg_speed_mps",
+    "avg_power_w",
+    "norm_power_w",
+    "tss",
+    "calories",
+    "has_records",
+    "source",
+]
+# Like `shoes`: `name` and `notes` are the athlete's own words about their gear.
+bikes = [
+    "uuid",
+    "name",
+    "brand",
+    "model",
+    "status",
+    "first_use_date",
+    "max_distance_km",
+    "total_distance_km",
+    "total_activities",
+    "notes",
     "updated_at",
 ]
 

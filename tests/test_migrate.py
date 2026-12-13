@@ -10,7 +10,8 @@ from thresy import db, migrate
 pytestmark = pytest.mark.db
 
 CONTRACT_TABLES = {
-    "activities", "activity_records", "activity_laps", "activity_gear", "gear", "wellness_daily",
+    "activities", "activity_records", "activity_laps", "activity_lengths", "activity_gear", "gear",
+    "wellness_daily",
     "hrv_readings", "sleep_levels", "personal_records", "segments", "segment_efforts", "races",
     "planned_workouts", "agent_sessions", "agent_runs", "messages", "outbox", "events",
     "sync_state", "schema_migrations",
@@ -46,7 +47,7 @@ def test_session_database_has_contract_schema(conn) -> None:
     }
     assert tables >= CONTRACT_TABLES
     views = {r["viewname"] for r in conn.execute("SELECT viewname FROM pg_views")}
-    assert {"runs", "shoes", "wellness"} <= views
+    assert {"runs", "shoes", "wellness", "training_log", "bikes"} <= views
     owners = {
         r["tableowner"]
         for r in conn.execute("SELECT tableowner FROM pg_tables WHERE schemaname = 'public'")
@@ -67,6 +68,16 @@ def test_session_database_has_contract_schema(conn) -> None:
         }
         if view == "runs":  # every column of runs is listed
             assert set(expected_cols) == actual_cols, set(expected_cols) ^ actual_cols
+        if view == "training_log":  # every column, in order (a later UNION must keep them)
+            ordered = [
+                r["column_name"]
+                for r in conn.execute(
+                    "SELECT column_name FROM information_schema.columns"
+                    " WHERE table_schema = 'public' AND table_name = %s ORDER BY ordinal_position",
+                    (view,),
+                )
+            ]
+            assert ordered == expected_cols
         assert set(expected_cols) <= actual_cols, (
             f"view {view} missing columns: {set(expected_cols) - actual_cols}"
         )
