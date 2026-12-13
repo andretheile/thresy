@@ -23,5 +23,19 @@ Modules (each usable from Python without the CLI):
 
 Everything only reads, except the segment commands, which write ``segments`` and the
 ``segment_efforts`` cache (allowed for the agent's role) and fall back to computing without the
-cache on a read-only connection. Definitions of every number are in ``docs/analysis.md``.
+cache on a read-only connection. Definitions of every number are in ``docs/analysis.md`` and
+the group files under ``docs/analysis/``.
+
+The commands live in one module per catalog group under :mod:`thresy.analysis.commands`
+(session, recovery, load, fitness, sport, helpers); :mod:`thresy.analysis.cli` merges them into
+``coach analysis``, and each registers its evaluations in :mod:`thresy.catalog`
+(``coach analysis catalog``). Light helpers without pandas, usable by the bridge too:
+
+* :mod:`~thresy.analysis.listing`: ``coach analysis list`` as one SQL query.
+* :mod:`~thresy.analysis.thresholds`: the athlete's dated thresholds (``athlete_thresholds``)
+  and their observed fallbacks.
+* :mod:`~thresy.analysis.zones`: heart-rate, power and pace zones, time in zones, the zones in
+  force for a sport on a day.
+* :mod:`~thresy.analysis.own_history`: a value against the athlete's own series.
+* :mod:`~thresy.analysis.output`: the output conventions (unit suffixes, speed per sport).
 """

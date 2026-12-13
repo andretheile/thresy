@@ -1,5 +1,5 @@
-"""``coach send …``, ``coach sql`` and ``coach chat search``: commands the agent runs (merged
-into ``coach`` itself).
+"""``coach send …``, ``coach sql``, ``coach schema`` and ``coach chat search``: commands the agent
+runs (merged into ``coach`` itself).
 
 The help texts are written for the agent: it learns these tools from ``--help``.
 """
@@ -13,6 +13,7 @@ from typing import Annotated
 
 import typer
 
+from thresy import catalog
 from thresy.cli import JsonOption, emit, fail
 
 app = typer.Typer()
@@ -206,6 +207,17 @@ SQL_HELP = _help(
 )
 
 
+@catalog.evaluation(
+    'coach sql "SELECT ..." [--limit N] [--json]',
+    question=(
+        "How can a question no catalog entry answers be read from the database with one"
+        " read-only query?"
+    ),
+    group="helpers",
+    sports="all",
+    outputs=("columns", "rows", "row_count", "truncated"),
+    doc="docs/bridge.md#tools-the-agent-runs",
+)
 @app.command("sql", help=SQL_HELP)
 def sql_command(
     query: Annotated[str, typer.Argument(help="The SQL query, or - to read it from stdin.")],
@@ -246,6 +258,56 @@ def sql_command(
     emit(sql.as_json(result), as_json=json_out, text=sql.as_text(result))
 
 
+SCHEMA_HELP = _help(
+    "The tables and views you can read, or the columns of one: look here before writing SQL.",
+    """Without TABLE: every table and view of the coach database the read-only role may read,
+    with its kind, the planner's estimate of its rows (- for views and tables never analysed)
+    and its comment. With TABLE: its columns in order with type, whether they may be NULL, and
+    their comments.""",
+    """--json prints {schema, tables: [{name, kind, rows_estimate, comment}]}, or for a table
+    {schema, name, kind, rows_estimate, comment, columns: [{name, type, nullable, comment}]}.
+    Uses the read-only role (COACH_DATABASE_URL_RO), like coach sql. Before you write SQL for a
+    question, check whether an evaluation answers it: coach analysis catalog --search WORDS.""",
+)
+
+
+@catalog.evaluation(
+    "coach schema [TABLE] [--json]",
+    question="Which tables and views can be read, and which columns, types and comments has one?",
+    group="helpers",
+    sports="all",
+    outputs=("tables", "columns", "name", "kind", "type", "rows_estimate", "comment"),
+    doc="docs/bridge.md#tools-the-agent-runs",
+)
+@app.command("schema", help=SCHEMA_HELP)
+def schema_command(
+    table: Annotated[
+        str | None,
+        typer.Argument(
+            metavar="TABLE", help="A table or view, e.g. activities.", show_default=False
+        ),
+    ] = None,
+    json_out: JsonOption = False,
+) -> None:
+    import psycopg
+
+    from thresy import db
+    from thresy.config import ConfigError, get_settings
+    from thresy.tools import schema
+
+    try:
+        url = get_settings().require_database_url(read_only=True)
+        with db.connect_ro(url) as conn:
+            data = schema.table(conn, table) if table else schema.tables(conn)
+    except (ConfigError, schema.SchemaError) as exc:
+        raise fail(str(exc), as_json=json_out) from exc
+    except psycopg.Error as exc:
+        detail = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
+        raise fail(f"database error: {detail}", as_json=json_out) from exc
+    text = schema.table_text(data) if table else schema.tables_text(data)
+    emit(data, as_json=json_out, text=text)
+
+
 chat_app = typer.Typer(
     help="The chat log with the athlete: search what was said (read-only).",
     no_args_is_help=True,
@@ -273,6 +335,14 @@ CHAT_SEARCH_HELP = _help(
 )
 
 
+@catalog.evaluation(
+    "coach chat search WORDS... [--days N] [--direction in|out]",
+    question="What was said in the chat before about a topic, and when?",
+    group="helpers",
+    sports="all",
+    outputs=("hits", "count", "snippet", "text", "local"),
+    doc="docs/bridge.md#tools-the-agent-runs",
+)
 @chat_app.command("search", help=CHAT_SEARCH_HELP)
 def chat_search(
     words: Annotated[list[str], typer.Argument(help="Words or quoted phrases to find.")],
@@ -320,6 +390,11 @@ from thresy.tools import planning_cli as _planning  # noqa: E402
 
 app.registered_commands.extend(_planning.app.registered_commands)
 app.registered_groups.extend(_planning.app.registered_groups)
+
+# coach athlete thresholds … (thresy.tools.athlete_cli)
+from thresy.tools import athlete_cli as _athlete  # noqa: E402
+
+app.registered_groups.extend(_athlete.app.registered_groups)
 
 # coach route plan|show|export (thresy.tools.route_cli)
 from thresy.tools import route_cli as _route  # noqa: E402

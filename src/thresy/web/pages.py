@@ -565,7 +565,7 @@ def halves_sentence(lang: Lang, halves: dict[str, Any]) -> str:
 PACE_HELD_S_PER_KM = 3.0
 """Two halves within this much of each other count as the same pace."""
 DECOUPLING_LIMIT_PCT = 5.0
-"""Below this the heart rate kept pace with the speed (docs/analysis.md)."""
+"""Below this the heart rate kept pace with the speed (docs/analysis/session.md)."""
 
 
 def drift_verdict(drift: dict[str, Any]) -> str | None:

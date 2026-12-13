@@ -1,0 +1,300 @@
+"""``coach athlete thresholds show|set|history|delete``: the athlete's dated reference values.
+
+Mounted at the top level of ``coach`` through :mod:`thresy.tools.cli`, next to ``coach plan``:
+like the plan, the thresholds are something the coach writes with its own role
+(``coach_agent`` may change ``athlete_thresholds``), whereas everything under
+``coach analysis`` only reads. The rules (which value is in force on a day, the observed
+fallbacks) live in :mod:`thresy.analysis.thresholds`; the zones built on them in
+:mod:`thresy.analysis.zones`. Neither imports pandas.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import date
+from typing import Annotated, Any
+
+import typer
+
+from thresy import catalog
+from thresy.cli import JsonOption, emit, fail
+from thresy.tools.dates import DAY_HELP
+
+
+def _help(*paragraphs: str) -> str:
+    """One line per paragraph, so the terminal wraps it cleanly. No square brackets: the help
+    renderer would read them as markup."""
+    return "\n\n".join(" ".join(p.split()) for p in paragraphs)
+
+
+app = typer.Typer()
+
+ATHLETE_HELP = _help(
+    "What the coach knows about the athlete as numbers: thresholds now; more may follow.",
+)
+THRESHOLDS_HELP = _help(
+    """The athlete's thresholds with the day each applies from: maximum, resting and lactate
+    threshold heart rate (max_hr, resting_hr, lthr, in bpm), threshold pace for runs
+    (threshold_pace_s_per_km), FTP for rides (ftp_w), critical swim speed
+    (css_s_per_100m), vo2max and weight_kg.""",
+    """The value for a day is the newest one from on or before that day; a value for the sport
+    in question comes before a value for every sport. Store a new value with set when a test,
+    a race or the athlete gives one (a correction is a new value too); history shows what was
+    in force when. Without a stored value, max_hr and resting_hr are observed from the data
+    (the 98th percentile of the activities' maximum heart rate over 365 days; the median of
+    Garmin's resting heart rate over 28 days) and labelled observed: say so when you use
+    them.""",
+    "Zones (heart rate, power, pace) built on them: coach athlete thresholds show --sport S.",
+)
+
+thresholds_app = typer.Typer(help=THRESHOLDS_HELP, no_args_is_help=True)
+athlete_app = typer.Typer(help=ATHLETE_HELP, no_args_is_help=True)
+athlete_app.add_typer(thresholds_app, name="thresholds")
+app.add_typer(athlete_app, name="athlete")
+
+SportOption = Annotated[
+    str | None,
+    typer.Option(
+        "--sport",
+        help="A sport family (run, ride, swim, ...); all = the values for every sport only.",
+        show_default=False,
+    ),
+]
+
+
+@contextmanager
+def _db(json_out: bool) -> Iterator[Any]:
+    """A connection with the caller's role; known errors become a clean ``error: …`` exit."""
+    import psycopg
+
+    from thresy import db
+    from thresy.analysis.thresholds import ThresholdError
+    from thresy.config import ConfigError
+
+    try:
+        with db.connect() as conn:
+            yield conn
+    except (ThresholdError, ConfigError) as exc:
+        raise fail(str(exc), as_json=json_out) from exc
+    except (psycopg.errors.InsufficientPrivilege, psycopg.errors.ReadOnlySqlTransaction) as exc:
+        message = "this database role may not change the thresholds (permission denied)"
+        raise fail(message, as_json=json_out) from exc
+    except psycopg.errors.UndefinedTable as exc:
+        message = "the table athlete_thresholds is missing: run coach db migrate"
+        raise fail(message, as_json=json_out) from exc
+    except psycopg.Error as exc:
+        detail = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
+        raise fail(f"database error: {detail}", as_json=json_out) from exc
+
+
+def _day(text: str | None, json_out: bool) -> date:
+    from thresy.tools.dates import local_today, parse_day
+
+    today = local_today()
+    if text is None:
+        return today
+    try:
+        return parse_day(text, today)
+    except ValueError as exc:
+        raise fail(str(exc), as_json=json_out) from exc
+
+
+def _sport(text: str | None, json_out: bool) -> str | None:
+    """A family, ``all`` (returned as is), or None."""
+    from thresy.analysis.thresholds import ALL_SPORTS
+    from thresy.sports import SPORTS
+
+    if text is None:
+        return None
+    value = text.strip().lower()
+    if value != ALL_SPORTS and value not in SPORTS:
+        known = ", ".join(SPORTS)
+        raise fail(f"unknown sport {text!r}; use one of {known} or all", as_json=json_out, code=2)
+    return value
+
+
+def _line(t: Any) -> str:
+    sport = t.sport or "all sports"
+    if t.source == "observed":
+        return f"{t.metric:<24} {t.text:<14} observed: {t.basis}"
+    note = f" ({t.note})" if t.note else ""
+    return f"{t.metric:<24} {t.text:<14} {sport}, from {t.valid_from}, {t.source} #{t.id}{note}"
+
+
+@catalog.evaluation(
+    "coach athlete thresholds show [--sport S] [--day D]",
+    question=(
+        "Which thresholds (max, resting and threshold heart rate, threshold pace, FTP, CSS) are"
+        " in force, from when and from which source, and which training zones follow?"
+    ),
+    group="helpers",
+    sports="all",
+    outputs=("thresholds", "zones", "metric", "value", "source", "valid_from", "low_bpm"),
+    doc="docs/analysis.md#thresholds-and-zones",
+)
+@thresholds_app.command(
+    "show",
+    help=_help(
+        """The thresholds in force on a day (default today). With --sport: one value per metric
+        for that sport (its own value before the one for every sport), and the zones built on
+        them: heart rate (% of max_hr by default; --hr-model pct_lthr or hrr), power from
+        ftp_w, pace from threshold_pace_s_per_km for run and walk. Without --sport: every
+        stored value in force, per sport.""",
+        """--json: {day, sport, thresholds: [{id, metric, value, unit, text, sport, valid_from,
+        source, note, basis, n}], zones}; zones (only with --sport) has hr, power and pace, each
+        null or {kind, model, unit, source, basis, zones: [{zone, name, low_bpm, high_bpm}]}
+        (low_w/high_w for power, low_s_per_km/high_s_per_km for pace: Z1 is the slowest), and
+        missing: why a kind has no zones. A source of observed means taken from the data, not
+        measured.""",
+    ),
+)
+def show_command(
+    sport: SportOption = None,
+    day: Annotated[
+        str | None, typer.Option("--day", help=f"{DAY_HELP}. Default: today.", show_default=False)
+    ] = None,
+    hr_model: Annotated[
+        str | None,
+        typer.Option(
+            "--hr-model", help="pct_max_hr (default), pct_lthr or hrr.", show_default=False
+        ),
+    ] = None,
+    json_out: JsonOption = False,
+) -> None:
+    from thresy.analysis import thresholds as th
+    from thresy.analysis import zones
+
+    when = _day(day, json_out)
+    family = _sport(sport, json_out)
+    if hr_model is not None and hr_model not in zones.HR_MODELS:
+        known = ", ".join(zones.HR_MODELS)
+        raise fail(f"unknown --hr-model {hr_model!r}; use one of {known}", as_json=json_out, code=2)
+    with _db(json_out) as conn:
+        if family is None:
+            found = th.all_in_force(conn, when)
+            in_force = None
+        else:
+            target = None if family == th.ALL_SPORTS else family
+            values = th.for_sport(conn, when, target)
+            found = [t for t in values.values() if t is not None]
+            in_force = zones.zones_in_force(conn, target, when, hr_model=hr_model)
+    data: dict[str, Any] = {
+        "day": when,
+        "sport": family,
+        "thresholds": [t.as_dict() for t in found],
+        "zones": in_force.as_dict() if in_force else None,
+    }
+    lines = [f"thresholds in force on {when}" + (f" for {family}" if family else "") + ":"]
+    lines += [_line(t) for t in found] or [
+        "(none stored; coach athlete thresholds set METRIC VALUE)"
+    ]
+    if in_force is not None:
+        for kind in ("hr", "power", "pace"):
+            zone_set = getattr(in_force, kind)
+            if zone_set is not None:
+                lines.append(zones.zones_text(zone_set))
+            elif kind != "pace" or family in ("run", "walk"):
+                lines.append(f"no {kind} zones: {in_force.missing[kind]}")
+    emit(data, as_json=json_out, text="\n".join(lines))
+
+
+@catalog.evaluation(
+    "coach athlete thresholds history [METRIC] [--sport S]",
+    question="How have the athlete's thresholds (e.g. max HR, threshold pace, FTP) changed?",
+    group="helpers",
+    sports="all",
+    outputs=("thresholds", "metric", "value", "valid_from", "source", "note"),
+    doc="docs/analysis.md#thresholds-and-zones",
+)
+@thresholds_app.command(
+    "history",
+    help=_help(
+        """Every stored value, newest first: id, metric, value, sport, from, source, note. With
+        METRIC only that metric; with --sport that sport's values and those for every sport.
+        Observed values are not stored and do not appear here (show lists them).""",
+        "--json: {metric, sport, thresholds: [{id, metric, value, unit, text, ...}]}.",
+    ),
+)
+def history_command(
+    metric: Annotated[
+        str | None, typer.Argument(help="e.g. max_hr, lthr, ftp_w.", show_default=False)
+    ] = None,
+    sport: SportOption = None,
+    json_out: JsonOption = False,
+) -> None:
+    from thresy.analysis import thresholds as th
+
+    family = _sport(sport, json_out)
+    with _db(json_out) as conn:
+        found = th.history(conn, metric, family)
+    data = {"metric": metric, "sport": family, "thresholds": [t.as_dict() for t in found]}
+    text = "\n".join(_line(t) for t in found) or "no thresholds stored"
+    emit(data, as_json=json_out, text=text)
+
+
+@thresholds_app.command(
+    "set",
+    help=_help(
+        """Store a threshold from a day on: coach athlete thresholds set lthr 172 --from
+        2030-04-02 --note "30 min test". Paces also as m:ss: set threshold_pace_s_per_km 4:05,
+        set css_s_per_100m 1:45.""",
+        """--sport defaults to run for threshold_pace_s_per_km, ride for ftp_w, swim for
+        css_s_per_100m, every sport otherwise; --sport all stores a value for every sport.
+        --from defaults to today. --source: manual (the athlete said so, or a test), garmin
+        (read from Garmin), estimate (you derived it from sessions or races). Values that look
+        like a unit mistake are refused. A correction is a new value; delete removes a wrong
+        entry.""",
+        "--json: {threshold: {id, metric, value, unit, text, sport, valid_from, source, note}}.",
+    ),
+)
+def set_command(
+    metric: Annotated[str, typer.Argument(help="e.g. max_hr, lthr, threshold_pace_s_per_km.")],
+    value: Annotated[
+        str, typer.Argument(help="A number in the metric's unit, or m:ss for a pace.")
+    ],
+    sport: SportOption = None,
+    valid_from: Annotated[
+        str | None,
+        typer.Option("--from", help=f"Valid from: {DAY_HELP}. Default: today.", show_default=False),
+    ] = None,
+    source: Annotated[str, typer.Option("--source", help="manual, garmin or estimate.")] = "manual",
+    note: Annotated[
+        str | None, typer.Option("--note", help="Where it comes from.", show_default=False)
+    ] = None,
+    json_out: JsonOption = False,
+) -> None:
+    from thresy.analysis import thresholds as th
+
+    start = _day(valid_from, json_out)
+    try:
+        spec = th.check_metric(metric)
+        number = th.parse_value(spec, value)
+        family = th.check_sport(spec, sport)
+        origin = th.check_source(source)
+    except th.ThresholdError as exc:
+        raise fail(str(exc), as_json=json_out, code=2) from exc
+    with _db(json_out) as conn:
+        stored = th.add(
+            conn, spec.name, number, valid_from=start, sport=family, source=origin, note=note
+        )
+    emit({"threshold": stored.as_dict()}, as_json=json_out, text="stored: " + _line(stored))
+
+
+@thresholds_app.command(
+    "delete",
+    help=_help(
+        """Remove one stored value by its id (from history), e.g. one entered by mistake. To
+        record a change, set a new value instead: the old one stays in the history.""",
+        "--json: {deleted: {id, metric, value, ...}}.",
+    ),
+)
+def delete_command(
+    threshold_id: Annotated[int, typer.Argument(metavar="ID", help="The id from history.")],
+    json_out: JsonOption = False,
+) -> None:
+    from thresy.analysis import thresholds as th
+
+    with _db(json_out) as conn:
+        gone = th.delete(conn, threshold_id)
+    emit({"deleted": gone.as_dict()}, as_json=json_out, text="deleted: " + _line(gone))
