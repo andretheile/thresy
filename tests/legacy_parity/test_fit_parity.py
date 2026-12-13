@@ -84,11 +84,20 @@ def test_records_and_laps_match_legacy_parquet(fit_ids, which: str) -> None:
     assert len(data.records) == len(legacy)
     ours = pd.DataFrame([asdict(r) for r in data.records])
     assert (pd.to_datetime(ours.ts, utc=True) == legacy.ts_utc).all()
+    # Deliberate difference (thresy.fit docstring): for sports whose cadence is revolutions or
+    # strokes, the old parser doubled it into its step cadence; ours keeps it in cadence_rpm.
+    # So cadence_spm is compared on the other records only, and cadence_rpm on those.
+    rpm = ours.cadence_rpm.notna().to_numpy()
     for col, legacy_col, tol in RECORD_PAIRS:
+        mask = ~rpm if col == "cadence_spm" else np.ones(len(ours), dtype=bool)
         np.testing.assert_allclose(
-            _numeric(ours[col]), _numeric(legacy[legacy_col]), rtol=0, atol=tol,
+            _numeric(ours[col])[mask], _numeric(legacy[legacy_col])[mask], rtol=0, atol=tol,
             equal_nan=True, err_msg=f"record column {col}",
         )  # fmt: skip
+    np.testing.assert_allclose(
+        _numeric(ours.cadence_rpm)[rpm] * 2, _numeric(legacy.cadence)[rpm], rtol=0, atol=1e-9,
+        err_msg="record column cadence_rpm",
+    )  # fmt: skip
 
     if laps_path is None:
         assert data.laps == []

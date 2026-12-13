@@ -4,9 +4,9 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from tests import synthetic
+from tests import fitbuilder, synthetic
 from thresy import store
-from thresy.fit import Lap, Record
+from thresy.fit import Lap, Length, Record, parse_fit
 
 D = date(2030, 1, 2)
 
@@ -25,6 +25,112 @@ def test_activity_row_maps_summary_fields() -> None:
     assert (row["duration_s"], row["moving_s"], row["elapsed_s"]) == (3000.0, 2950.0, 3060.0)
     assert row["avg_cadence_spm"] == 170.0
     assert row["location"] == "Sample Town"
+
+
+def test_activity_row_sport_family() -> None:
+    row = store.activity_row(synthetic.activity(1001))
+    assert (row["sport"], row["is_run"]) == ("run", True)
+    for key, parent, sport in (
+        ("trail_running", 1, "run"),
+        ("obstacle_run", 1, "run"),  # not a run before 0006
+        ("road_biking", 2, "ride"),
+        ("lap_swimming", 26, "swim"),
+        ("hiking", 17, "walk"),
+        ("strength_training", 29, "strength"),
+        ("brand_new_type", 2, "ride"),
+        ("brand_new_type", 17, "other"),
+    ):
+        payload = synthetic.activity(1, type_key=key)
+        payload["activityType"]["parentTypeId"] = parent
+        row = store.activity_row(payload)
+        assert (row["sport"], row["is_run"]) == (sport, sport == "run"), key
+
+
+RIDE_SUMMARY = {
+    "averageSpeed": 8.25,
+    "maxSpeed": 15.5,
+    "averageBikingCadenceInRevPerMinute": 88.0,
+    "avgPower": 210.0,
+    "maxPower": 650.0,
+    "normPower": 228.0,
+    "max20MinPower": 241.0,
+    "intensityFactor": 0.82,
+    "trainingStressScore": 95.5,
+    "moderateIntensityMinutes": 20,
+    "vigorousIntensityMinutes": 70,
+    "strokes": 4321.0,  # Garmin counts strokes on rides too
+    "poolLength": 2500.0,
+}
+SWIM_SUMMARY = {
+    "averageSpeed": 0.9,
+    "maxSpeed": 1.2,
+    "poolLength": 2500.0,
+    "unitOfPoolLength": {"unitId": 1, "unitKey": "meter", "factor": 100.0},
+    "activeLengths": 40,
+    "strokes": 720.0,
+    "avgStrokes": 18.0,
+    "avgStrokeDistance": 1.39,
+    "averageSwimCadenceInStrokesPerMinute": 30.0,
+    "averageSwolf": 46.0,
+    "moderateIntensityMinutes": 25,
+}
+STRENGTH_SUMMARY = {"totalSets": 12, "totalReps": 120.0, "activeSets": 10}
+
+
+def _payload(type_key: str, parent: int, activity_id: int = 1, **extra: object) -> dict:
+    payload = synthetic.activity(activity_id, type_key=type_key, distance=1000.0, **extra)
+    payload["activityType"]["parentTypeId"] = parent
+    for key in ("averageRunningCadenceInStepsPerMinute", "avgPower"):
+        payload.pop(key, None)
+    payload.update(extra)
+    return payload
+
+
+def test_activity_row_ride_metrics() -> None:
+    row = store.activity_row(_payload("road_biking", 2, **RIDE_SUMMARY))
+    assert (row["sport"], row["is_run"]) == ("ride", False)
+    assert (row["avg_speed_mps"], row["max_speed_mps"]) == (8.25, 15.5)
+    assert row["avg_cadence_rpm"] == 88.0 and row["avg_cadence_spm"] is None
+    assert (row["avg_power_w"], row["max_power_w"]) == (210.0, 650.0)
+    assert (row["norm_power_w"], row["max20_power_w"]) == (228.0, 241.0)
+    assert (row["intensity_factor"], row["tss"]) == (0.82, 95.5)
+    assert (row["moderate_minutes"], row["vigorous_minutes"]) == (20, 70)
+    # swim columns and strokes stay empty on a ride
+    for column in (
+        "pool_length_m", "pool_length_unit", "active_lengths", "strokes",
+        "avg_strokes_per_length", "avg_stroke_distance_m", "avg_stroke_rate", "avg_swolf",
+    ):  # fmt: skip
+        assert row[column] is None, column
+    assert row["total_sets"] is row["total_reps"] is None
+
+
+def test_activity_row_pool_swim_metrics() -> None:
+    row = store.activity_row(_payload("lap_swimming", 26, **SWIM_SUMMARY))
+    assert row["sport"] == "swim"
+    assert row["pool_length_m"] == 25.0  # Garmin sends centimetres
+    assert row["pool_length_unit"] == "meter"
+    assert (row["active_lengths"], row["strokes"]) == (40, 720)
+    assert row["avg_strokes_per_length"] == 18.0
+    assert row["avg_stroke_distance_m"] == 1.39
+    assert (row["avg_stroke_rate"], row["avg_swolf"]) == (30.0, 46.0)
+    assert row["avg_speed_mps"] == 0.9 and row["moderate_minutes"] == 25
+    assert row["avg_cadence_rpm"] is None and row["vigorous_minutes"] is None
+
+
+def test_activity_row_strokes_and_strength() -> None:
+    row = store.activity_row(_payload("indoor_rowing", 29, strokes=850.0, poolLength=2500.0))
+    assert (row["sport"], row["strokes"], row["pool_length_m"]) == ("row", 850, None)
+    row = store.activity_row(_payload("strength_training", 29, **STRENGTH_SUMMARY))
+    assert (row["sport"], row["total_sets"], row["total_reps"]) == ("strength", 12, 120)
+
+
+def test_activity_row_takes_only_json_numbers_for_new_columns() -> None:
+    row = store.activity_row(
+        _payload("cycling", 2, averageSpeed="8.0", maxPower=True, normPower={"value": 1})
+    )
+    assert row["avg_speed_mps"] is row["max_power_w"] is row["norm_power_w"] is None
+    row = store.activity_row(_payload("lap_swimming", 26, unitOfPoolLength="meter"))
+    assert row["pool_length_unit"] is None and row["pool_length_m"] is None
 
 
 def test_activity_row_fallbacks_and_errors() -> None:
@@ -208,6 +314,120 @@ def test_replace_activity_records(conn) -> None:
     assert conn.execute("SELECT fit_path FROM activities").fetchone()["fit_path"] == "a.fit"
     store.replace_activity_records(conn, 1001, [], [])
     assert conn.execute("SELECT has_records FROM activities").fetchone()["has_records"] is False
+
+
+@pytestmark_db
+def test_upsert_activity_stores_sport_columns(conn) -> None:
+    assert store.upsert_activity(conn, _payload("lap_swimming", 26, **SWIM_SUMMARY), source="t")
+    row = conn.execute("SELECT * FROM activities WHERE id = 1").fetchone()
+    expected = store.activity_row(_payload("lap_swimming", 26, **SWIM_SUMMARY))
+    for column in store.ACTIVITY_COLUMNS:
+        if isinstance(expected[column], float):
+            assert row[column] == pytest.approx(expected[column], rel=1e-6), column
+        else:
+            assert row[column] == expected[column], column
+    # the same payload again changes nothing
+    assert not store.upsert_activity(conn, _payload("lap_swimming", 26, **SWIM_SUMMARY), source="t")
+    assert conn.execute("SELECT updated_at FROM activities").fetchone() == {
+        "updated_at": row["updated_at"]
+    }
+
+
+@pytestmark_db
+def test_insert_without_sport_gets_it_from_type_and_raw(conn) -> None:
+    """A writer that does not know the sport column yet still produces a valid row."""
+    conn.execute(
+        "INSERT INTO activities (id, local_date, type, is_run, raw, source) VALUES"
+        " (1, '2030-01-02', 'running', true, NULL, 't'),"
+        " (2, '2030-01-02', 'something_new', false, '{\"activityType\": {\"parentTypeId\": 2}}',"
+        " 't'),"
+        " (3, '2030-01-02', 'yoga', false, NULL, 't')"
+    )
+    sports = {r["id"]: r["sport"] for r in conn.execute("SELECT id, sport FROM activities")}
+    assert sports == {1: "run", 2: "ride", 3: "mobility"}
+
+
+@pytestmark_db
+def test_training_log_view(conn) -> None:
+    store.upsert_activity(conn, _payload("road_biking", 2, **RIDE_SUMMARY), source="t")
+    store.upsert_activity(conn, synthetic.activity(2, distance=10000, moving=3000), source="t")
+    rows = {r["id"]: r for r in conn.execute("SELECT * FROM training_log ORDER BY id")}
+    assert rows[1]["sport"] == "ride" and rows[1]["type"] == "road_biking"
+    assert rows[1]["distance_km"] == 1 and rows[1]["norm_power_w"] == 228
+    assert rows[1]["tss"] == pytest.approx(95.5) and rows[1]["avg_speed_mps"] == 8.25
+    assert rows[2]["sport"] == "run" and rows[2]["distance_km"] == 10
+    personal = {"name", "location", "fit_path", "raw", "lat", "lon"}
+    assert not personal & set(rows[1])
+    runs = [r["id"] for r in conn.execute("SELECT id FROM runs")]
+    assert runs == [2]
+
+
+@pytestmark_db
+def test_bikes_view(conn) -> None:
+    bike_uuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    items = [
+        {"uuid": "11111111-2222-3333-4444-555555555555", "name": "Trainer", "gearType": "SHOES"},
+        {"uuid": bike_uuid, "name": "Commuter", "gearType": "BIKE", "gearStatus": "active",
+         "maxUsageDistanceMeters": 12_000_000},
+        {"uuid": "bbbbbbbb-cccc-dddd-eeee-ffffffffffff", "name": "Old", "gearType": "bicycle"},
+        {"uuid": "cccccccc-dddd-eeee-ffff-000000000000", "name": "Racket", "gearType": "OTHER"},
+    ]  # fmt: skip
+    store.upsert_gear(conn, items)
+    store.upsert_gear_stats(conn, bike_uuid, {"totalDistance": 1_234_500.0, "totalActivities": 9})
+    bikes = {r["name"]: r for r in conn.execute("SELECT * FROM bikes")}
+    assert set(bikes) == {"Commuter", "Old"}
+    assert bikes["Commuter"]["total_distance_km"] == pytest.approx(1234.5)
+    assert bikes["Commuter"]["max_distance_km"] == pytest.approx(12000)
+    assert bikes["Commuter"]["status"] == "ACTIVE"
+    shoes = conn.execute("SELECT * FROM shoes").fetchall()
+    assert set(bikes["Old"]) == set(shoes[0])  # same columns as shoes
+
+
+@pytestmark_db
+def test_replace_activity_records_with_rpm_cadence_and_lengths(conn) -> None:
+    store.upsert_activity(conn, _payload("lap_swimming", 26, **SWIM_SUMMARY), source="t")
+    swim = parse_fit(fitbuilder.pool_swim())
+    n = store.replace_activity_records(conn, 1, swim.records, swim.laps, lengths=swim.lengths)
+    assert n == 4
+    cadence = conn.execute(
+        "SELECT cadence_spm, cadence_rpm FROM activity_records ORDER BY ts"
+    ).fetchall()
+    assert [(r["cadence_spm"], r["cadence_rpm"]) for r in cadence] == [
+        (None, 30), (None, 31), (None, None), (None, 22),
+    ]  # fmt: skip
+    assert conn.execute("SELECT avg_cadence_rpm FROM activity_laps").fetchone() == {
+        "avg_cadence_rpm": 28
+    }
+    lengths = conn.execute("SELECT * FROM activity_lengths ORDER BY length_no").fetchall()
+    assert [r["length_no"] for r in lengths] == [1, 2, 3, 4]
+    assert lengths[0] == {
+        "activity_id": 1,
+        "length_no": 1,
+        "start_utc": datetime(2030, 1, 2, 6, tzinfo=UTC),
+        "duration_s": 25.0,
+        "elapsed_s": 25.0,
+        "length_type": "active",
+        "stroke": "freestyle",
+        "strokes": 18,
+        "avg_speed_mps": 1.0,
+        "avg_stroke_rate": 30.0,
+    }
+    assert [r["length_type"] for r in lengths] == ["active", "active", "idle", "active"]
+
+    # lengths=None (a caller that does not parse them) keeps the stored lengths
+    store.replace_activity_records(conn, 1, swim.records, swim.laps)
+    assert conn.execute("SELECT count(*) AS n FROM activity_lengths").fetchone()["n"] == 4
+    one = [Length(1, None, 20.0, 20.0, "active", "butterfly", 12, 1.25, 36.0)]
+    store.replace_activity_records(conn, 1, swim.records, swim.laps, lengths=one)
+    assert conn.execute("SELECT stroke FROM activity_lengths").fetchall() == [
+        {"stroke": "butterfly"}
+    ]
+    store.replace_activity_records(conn, 1, [], [], lengths=[])
+    assert conn.execute("SELECT count(*) AS n FROM activity_lengths").fetchone()["n"] == 0
+    # lengths go with their activity
+    store.replace_activity_records(conn, 1, swim.records, swim.laps, lengths=swim.lengths)
+    conn.execute("DELETE FROM activities WHERE id = 1")
+    assert conn.execute("SELECT count(*) AS n FROM activity_lengths").fetchone()["n"] == 0
 
 
 @pytestmark_db

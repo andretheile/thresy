@@ -17,9 +17,9 @@ def test_version_matches_the_package_metadata() -> None:
 
 def test_packaged_migrations_are_discoverable() -> None:
     migrations = migrate.discover()
-    assert [m.version for m in migrations] == [1, 2, 3, 4, 5]
+    assert [m.version for m in migrations] == [1, 2, 3, 4, 5, 6]
     assert migrations[0].filename == "0001_init.sql"
-    assert migrations[-1].filename == "0005_wellness_view.sql"
+    assert migrations[-1].filename == "0006_sports.sql"
     assert migrations[0].path.parent == migrate.default_migrations_dir()
 
 
@@ -56,10 +56,11 @@ def test_contract_toml_is_valid_and_complete() -> None:
     db = contract["database"]
     assert db["migrate"][:3] == ["coach", "db", "migrate"]
     assert db["migrate_idempotent"] is True
-    assert {"runs", "shoes", "wellness"} <= set(db["views"])
+    assert {"runs", "shoes", "wellness", "training_log", "bikes"} <= set(db["views"])
     assert {
         "activities",
         "activity_records",
+        "activity_lengths",
         "activity_gear",
         "gear",
         "wellness_daily",
@@ -72,6 +73,14 @@ def test_contract_toml_is_valid_and_complete() -> None:
     assert {"wake_date", "sleep_s", "sleep_h", "hrv_night_avg", "resting_hr", "steps"} <= set(
         view_cols["wellness"]
     )
+    assert {"id", "local_date", "sport", "type", "distance_km", "training_load"} <= set(
+        view_cols["training_log"]
+    )
+    # training_log has no personal columns
+    assert not {"name", "location", "fit_path", "raw", "lat", "lon"} & set(
+        view_cols["training_log"]
+    )
+    assert view_cols["bikes"] == view_cols["shoes"]
 
     # Every table and view named in the contract must exist in the packaged SQL migrations.
     all_sql = "\n".join(m.path.read_text("utf-8") for m in migrate.discover())
