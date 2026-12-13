@@ -275,6 +275,30 @@ gradient are read at the heart rate of the one before; the medians over many pie
 small. Altitude from the watch's barometer drifts with the weather, which blurs long gentle
 gradients more than short steep ones.
 
+## `fitness`
+
+```sh
+coach analysis fitness                     # runs, the last 12 months
+coach analysis fitness --sport ride --months 24 --json
+```
+
+The fitness markers of one sport side by side, per calendar month (the current one last), all
+aggregated in SQL or from summary columns:
+
+- **VO2max**: Garmin's estimate stored with each activity (`activities.vo2max`, the summary's
+  `vO2MaxValue`): the month's median (`vo2max_median`), its newest value (`vo2max_last`) and how
+  many activities had one. `vo2max` compares the first month's median with the newest value and
+  puts the newest among all of the sport's values ever (`own_history`). Garmin estimates it from
+  pace or power against heart rate, so heat, hills and a wrong heart rate move it like they move
+  the EF.
+- **EF**: the median efficiency factor of the month's steady aerobic sessions, exactly as
+  [`efficiency`](#efficiency) defines them, and its Theil-Sen trend (`ef_trend`).
+- **Bests**: the month's best of Garmin's summary bests (`bests`, as in [`bests`](#bests)) for
+  1 km, 5 km, 10 km and half (runs) or 1, 5, 20 and 60 min of power (rides); the text shows 5 and
+  10 km (5 and 20 min). `bests_trend` gives per distance the first and the newest month with a
+  value and the change in % (time: negative is faster). A month without a hard effort has a slow
+  "best", so read the best months, not every month.
+
 ## `route find` and `route compare`
 
 ```sh

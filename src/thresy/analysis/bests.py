@@ -115,7 +115,7 @@ def label(kind: Kind, size: float) -> str:
 
 # SQL --------------------------------------------------------------------------------------------
 
-_EFFORTS = """
+EFFORTS_SQL = """
 WITH e AS (
   SELECT a.id AS activity_id, a.local_date, a.name, kv.key, (kv.value)::text::float8 AS value
     FROM activities a CROSS JOIN LATERAL jsonb_each(a.raw) AS kv(key, value)
@@ -127,7 +127,7 @@ WITH e AS (
 """
 
 
-def _params(kind: Kind, until: date, **extra: Any) -> dict[str, Any]:
+def effort_params(kind: Kind, until: date, **extra: Any) -> dict[str, Any]:
     return {"sport": kind.sport, "prefix": kind.prefix, "until": until, **extra}
 
 
@@ -138,7 +138,7 @@ def window_bests(
     activity, and the number of activities with that key in the window; activities in
     ``exclude`` are left out."""
     sql = (
-        _EFFORTS
+        EFFORTS_SQL
         + f"""
 , w AS (SELECT * FROM e WHERE (%(lo)s::date IS NULL OR local_date >= %(lo)s::date)
                           AND NOT (activity_id = ANY(%(exclude)s)))
@@ -148,14 +148,14 @@ SELECT b.key, b.value, b.activity_id, b.local_date, b.name, n.n
   JOIN (SELECT key, count(*) AS n FROM w GROUP BY key) n USING (key)
 """
     )
-    rows = conn.execute(sql, _params(kind, hi, lo=lo, exclude=list(exclude or []))).fetchall()
+    rows = conn.execute(sql, effort_params(kind, hi, lo=lo, exclude=list(exclude or []))).fetchall()
     return {r["key"]: dict(r) for r in rows if parse_key(r["key"])}
 
 
 def key_values(conn: Any, kind: Kind, key: str, until: date) -> list[float]:
     """Every activity's value of ``key`` up to ``until`` (one number per activity)."""
     rows = conn.execute(
-        _EFFORTS + "SELECT value FROM e WHERE key = %(key)s", _params(kind, until, key=key)
+        EFFORTS_SQL + "SELECT value FROM e WHERE key = %(key)s", effort_params(kind, until, key=key)
     ).fetchall()
     return [float(r["value"]) for r in rows]
 
@@ -262,8 +262,8 @@ def activity_place(
         size = key_size(key)
         every = key_values(conn, kind, key, until)
         in_period = conn.execute(
-            _EFFORTS + "SELECT value FROM e WHERE key = %(key)s AND local_date >= %(lo)s",
-            _params(kind, until, key=key, lo=since),
+            EFFORTS_SQL + "SELECT value FROM e WHERE key = %(key)s AND local_date >= %(lo)s",
+            effort_params(kind, until, key=key, lo=since),
         ).fetchall()
         period_values = [float(r["value"]) for r in in_period]
         hist = own_history(value, every, better=kind.better, digits=1)

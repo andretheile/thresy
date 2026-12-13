@@ -1123,3 +1123,38 @@ def terrain_cmd(
         result = tr.own_curve(conn, today=today, months=months, limit=limit, hr_band=band)
         result["hr_band"]["basis"] = basis
     c.out(result, json_out, lambda: tr.format_text(result))
+
+
+# fitness ---------------------------------------------------------------------------------------
+
+
+@catalog.evaluation(
+    "coach analysis fitness [--sport S] [--months N]",
+    question=(
+        "How have the fitness markers developed month by month: Garmin's VO2max, the efficiency"
+        " of steady sessions and the best efforts?"
+    ),
+    group="fitness",
+    sports=("run", "ride"),
+    outputs=("months", "vo2max", "ef_trend", "bests_trend", "own_history"),
+    doc="docs/analysis/fitness.md#fitness",
+)
+@app.command("fitness")
+def fitness_cmd(
+    sport: SportArg = None, months: MonthsOption = 12, json_out: JsonOption = False
+) -> None:
+    """Fitness markers by month: Garmin's VO2max, the EF of steady sessions, the best efforts.
+
+    Per calendar month: Garmin's VO2max estimate (median and the newest value of the month,
+    from the activities), the median efficiency factor of steady aerobic sessions (as coach
+    analysis efficiency) and the month's best of Garmin's summary bests (runs: 1 km, 5 km,
+    10 km, half; rides: best power over 1, 5, 20, 60 min). Then the VO2max of the first and the
+    newest month with its rank among all values, the EF trend, and each best's first and newest
+    month. A month without a hard effort has a slow best: read the best months.
+    """
+    from thresy.analysis import fitness_trend as ft
+
+    family = _family(sport, ft.SPORTS, "fitness", json_out)
+    with c.session(json_out) as conn:
+        result = ft.fitness(conn, family, today=c.today(), months=months)
+    c.out(result, json_out, lambda: ft.format_text(result))
