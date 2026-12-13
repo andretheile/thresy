@@ -77,13 +77,14 @@ def test_interrupted_backfill_resumes_where_it_stopped(conn, tmp_path) -> None:
         return len(fake.calls) >= 20
 
     first = backfill(conn, fake, config, since=SINCE, now=NOW, sleep=lambda _s: None,
-                     should_stop=stop_after_twenty_requests)  # fmt: skip
+                     should_stop=stop_after_twenty_requests, feeds=False)  # fmt: skip
     assert first.stopped_early and not first.finished
     done_days = state.get(conn, state.BACKFILL).get("wellness_done_through")
     requested = len(fake.calls)
 
     fake.calls.clear()
-    second = backfill(conn, fake, config, since=SINCE, now=NOW, sleep=lambda _s: None)
+    second = backfill(conn, fake, config, since=SINCE, now=NOW, sleep=lambda _s: None,
+                      feeds=False)  # fmt: skip
     assert second.resumed and second.finished
     # Nothing done before is requested again.
     assert fake.call_count("get_activities_by_date") == 0
@@ -168,6 +169,7 @@ def test_backfill_reports_monotonic_chunk_progress(conn, tmp_path) -> None:
         until=TODAY,
         now=NOW,
         sleep=lambda _s: None,
+        feeds=False,
         on_progress=lambda p, note: events.append((p, note)),
     )
     assert result.finished
@@ -189,6 +191,7 @@ def test_backfill_reports_monotonic_chunk_progress(conn, tmp_path) -> None:
         until=TODAY,
         wellness=False,
         fit=False,
+        feeds=False,
         restart=True,
         now=NOW,
         sleep=lambda _s: None,
