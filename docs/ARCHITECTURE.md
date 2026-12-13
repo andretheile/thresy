@@ -28,7 +28,7 @@ Code, comments and docs are in English. The language the coach speaks is a deplo
 
 | Component | Package | Role |
 |---|---|---|
-| Core | `thresy.config`, `thresy.db`, `thresy.migrate`, `thresy.fit`, `thresy.store` | Settings, connections, migrations, FIT parsing, upserts |
+| Core | `thresy.config`, `thresy.db`, `thresy.migrate`, `thresy.sports`, `thresy.fit`, `thresy.store`, `thresy.reparse` | Settings, connections, migrations, sport families, FIT parsing, upserts, re-reading stored FIT files |
 | Legacy import | `thresy.importer` | One-off import of `legacy/` into Postgres |
 | Garmin sync | `thresy.garmin`, `thresy.sync` | Auth, polling, wellness and activity ingest, events |
 | Analysis | `thresy.analysis` | Segments, intervals, plots |
@@ -83,7 +83,7 @@ CREATE TABLE activities (
   start_local     timestamp,
   local_date      date NOT NULL,
   type            text NOT NULL,               -- Garmin typeKey
-  is_run          boolean NOT NULL,
+  is_run          boolean NOT NULL,            -- sport = 'run'
   name            text,
   distance_m      double precision,
   duration_s      double precision,
@@ -106,10 +106,41 @@ CREATE TABLE activities (
   raw             jsonb,                       -- Garmin summary payload
   source          text NOT NULL,
   created_at      timestamptz NOT NULL DEFAULT now(),
-  updated_at      timestamptz NOT NULL DEFAULT now()
+  updated_at      timestamptz NOT NULL DEFAULT now(),
+  -- added by 0006_sports; Garmin summary key in brackets, NULL when Garmin sends none
+  sport           text NOT NULL,               -- family, see "Sports" below
+  avg_speed_mps   real,                        -- (averageSpeed)
+  max_speed_mps   real,                        -- (maxSpeed)
+  avg_gap_speed_mps real,                      -- grade-adjusted (avgGradeAdjustedSpeed)
+  avg_cadence_rpm real,                        -- (averageBikingCadenceInRevPerMinute)
+  max_power_w     real,                        -- (maxPower)
+  norm_power_w    real,                        -- (normPower)
+  max20_power_w   real,                        -- best 20 minutes (max20MinPower)
+  intensity_factor real,                       -- (intensityFactor)
+  tss             real,                        -- (trainingStressScore)
+  moderate_minutes integer,                    -- (moderateIntensityMinutes)
+  vigorous_minutes integer,                    -- (vigorousIntensityMinutes)
+  pool_length_m   real,                        -- swim only (poolLength, sent in cm, / 100)
+  pool_length_unit text,                       -- swim only (unitOfPoolLength.unitKey)
+  active_lengths  integer,                     -- swim only (activeLengths)
+  strokes         integer,                     -- swim, row, paddle only (strokes)
+  avg_strokes_per_length real,                 -- swim only (avgStrokes)
+  avg_stroke_distance_m real,                  -- swim only (avgStrokeDistance)
+  avg_stroke_rate real,                        -- swim only (averageSwimCadenceInStrokesPerMinute)
+  avg_swolf       real,                        -- swim only (averageSwolf)
+  total_sets      integer,                     -- (totalSets)
+  total_reps      integer                      -- (totalReps)
 );
+-- Index (sport, local_date). avg_cadence_spm stays the running cadence.
 -- VIEW runs: activities WHERE is_run, plus distance_km, pace_s_per_km
--- (coalesce(moving_s, duration_s) / km) and pace as 'M:SS/km'.
+-- (coalesce(moving_s, duration_s) / km) and pace as 'M:SS/km'. Its columns are those of
+-- activities before 0006 (it was created with a.*) and stay so.
+-- VIEW training_log: one row per activity of every sport, without personal columns:
+-- id, start_utc, start_local, local_date, sport, type, distance_km, duration_s, moving_s,
+-- avg_hr, max_hr, elev_gain_m, training_load, aerobic_te, anaerobic_te, avg_speed_mps,
+-- avg_power_w, norm_power_w, tss, calories, has_records, source. Sessions that do not come
+-- from Garmin will be added with a UNION that keeps these columns.
+-- VIEW bikes: gear whose type is BIKE, BICYCLE or BIKES, with the columns of VIEW shoes.
 
 CREATE TABLE activity_records (                -- per-second samples from the FIT file
   activity_id  bigint NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
@@ -125,6 +156,8 @@ CREATE TABLE activity_records (                -- per-second samples from the FI
   power_w      real,
   resp_rate    real,
   temp_c       real,
+  cadence_rpm  real,                           -- revolutions or strokes per minute (rides,
+                                               -- swims, rowing, paddling); cadence_spm empty
   PRIMARY KEY (activity_id, ts)
 );
 
@@ -147,7 +180,22 @@ CREATE TABLE activity_laps (
   intensity    text,
   trigger      text,
   wkt_step     smallint,
+  avg_cadence_rpm real,                        -- as cadence_rpm
   PRIMARY KEY (activity_id, lap_no)
+);
+
+CREATE TABLE activity_lengths (                -- pool swim lengths from the FIT file
+  activity_id     bigint NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+  length_no       smallint NOT NULL,           -- 1-based, in file order
+  start_utc       timestamptz,
+  duration_s      real,                        -- timer time
+  elapsed_s       real,
+  length_type     text,                        -- active | idle (a rest)
+  stroke          text,                        -- FIT swim_stroke: freestyle, backstroke, ...
+  strokes         smallint,
+  avg_speed_mps   real,
+  avg_stroke_rate real,                        -- strokes per minute
+  PRIMARY KEY (activity_id, length_no)
 );
 
 CREATE TABLE wellness_daily (
@@ -275,6 +323,16 @@ Add indexes where queries need them (at least `activities(local_date)`, `hrv_rea
 
 Garmin keys sleep and HRV by the calendar date on which the athlete woke up. "Last night" is the row whose `wake_date` is today. The old bot repeatedly reported the night before because it read yesterday's key. Every reader and writer uses `wake_date` with this meaning, and `sleep_synced_at` records when a night first arrived so the coach can say "not synced yet" instead of showing stale data.
 
+### Sports
+
+Every activity has a sport family in `activities.sport`: `run`, `ride`, `swim`, `walk` (walking, hiking, mountaineering, snowshoeing), `ski` (resort, backcountry, cross-country, snowboard), `row`, `paddle` (kayak, canoe, SUP), `climb`, `strength`, `cardio` (indoor cardio, elliptical, stair stepper, HIIT), `mobility` (yoga, pilates, breathwork, meditation), `multisport` (multi-sport, triathlon, duathlon, transitions) or `other`. `is_run` is `sport = 'run'`; it keeps its meaning for every type that counted as a run before.
+
+There is one mapping from Garmin's `activityType.typeKey` and `parentTypeId` to a family: `thresy.sports.sport_of` (an explicit table of type keys, then keyword rules for keys it does not know, then the parent type: 1 running, 2 cycling, 26 swimming), and its twin in the database, the SQL function `thresy_sport(type_key, parent_type_id)`, which a test holds to the same answers. Nothing else decides what sport an activity is. A mapping change changes both and comes with a migration that replaces the function and recomputes `sport` and `is_run`.
+
+Each family has a display metric (`thresy.sports.display_metric`): pace per km for `run` and `walk`, km/h for `ride`, `ski` and `paddle`, pace per 100 m for `swim`, pace per 500 m for `row`, and time only for the rest.
+
+FIT cadence: for sports whose cadence is revolutions or strokes (cycling, swimming, rowing, paddling) records and laps carry it in `cadence_rpm` / `avg_cadence_rpm` as the file has it, and `cadence_spm` stays empty; foot sports keep `cadence_spm` in steps per minute. In a multi-sport file each leg follows its own session's sport.
+
 ### Store rules
 
 All writes go through `thresy.store`. Its rules:
@@ -283,6 +341,8 @@ All writes go through `thresy.store`. Its rules:
 - `steps` never decreases (the current day's count is partial).
 - `sleep_synced_at` is set once, the first time real sleep data arrives (`sleepTimeSeconds > 0`; Garmin's pre-sync placeholder does not count).
 - Store functions do not insert events. Callers decide from the return values, so importing history raises none.
+- `activities.sport` and `is_run` come from `thresy.sports`. Swim columns are filled for swims only, `strokes` for swims, rowing and paddling only (Garmin also counts strokes on rides).
+- `replace_activity_records` replaces records and laps, and the lengths when it is given them (`lengths=None` keeps the stored ones, for callers that do not parse them).
 - Garmin `sleepLevels.activityLevel` maps to 0 = deep, 1 = light, 2 = rem, 3 = awake. This was established from the data; the old bot treated 2 as awake, which is wrong.
 
 ### Events
@@ -309,7 +369,7 @@ More kinds (Garmin courses, calendar events) follow with their packages. Request
 
 ### Files
 
-Original FIT files are stored as `fit/<YYYY>/<activity_id>.fit` under `COACH_DATA_DIR`, where `YYYY` is the year of the activity's local start; `activities.fit_path` holds that relative path.
+Original FIT files are stored as `fit/<YYYY>/<activity_id>.fit` under `COACH_DATA_DIR`, where `YYYY` is the year of the activity's local start; `activities.fit_path` holds that relative path. Because the originals are kept, a parser that learns something new can fill in history without a new download (`thresy.reparse`).
 
 ## Runner contract
 
