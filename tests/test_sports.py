@@ -285,7 +285,8 @@ def test_migration_backfills_stored_history(fresh_db, tmp_path) -> None:
         )
         runs_before = conn.execute(runs_columns).fetchall()
 
-        assert [m.version for m in migrate.migrate(conn)] == [6]
+        applied = [m.version for m in migrate.migrate(conn)]
+        assert applied == [m.version for m in migrate.discover() if m.version >= 6]
         assert conn.execute(runs_columns).fetchall() == runs_before  # names, order, types
         stored = {r["id"]: r for r in conn.execute("SELECT * FROM activities")}
         columns = list(store.ACTIVITY_COLUMNS)
