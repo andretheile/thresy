@@ -153,6 +153,128 @@ inputs are not corrected for the temperature they were run in (the watch's tempe
 high, see [`heat`](#heat)): from summer inputs a cool race comes out on the slow side. The
 athlete's own heat curve from `heat` shows how much warmth costs them in easy running.
 
+## `efficiency`
+
+```sh
+coach analysis efficiency                       # runs, the last 12 months
+coach analysis efficiency --sport ride --months 24
+coach analysis efficiency --heat-adjust
+```
+
+Is the athlete getting fitter? The efficiency factor of steady aerobic sessions by month, from
+the activity summaries (one row per activity, no per-second data).
+
+**EF.** Runs: speed in metres per minute / average heart rate = metres per beat, with Garmin's
+grade-adjusted speed (`avg_gap_speed_mps`) where the summary has it, else the average speed
+(`speed_source`: `gap` or `avg`). Rides: normalized power (else average power) / average heart
+rate in W per bpm (`power_source`: `np` or `avg`); rides without power are left out, because
+speed on a bike depends on wind, drafting and the road.
+
+**Steady aerobic** (`filter`; what was left out is counted by reason):
+
+- at least 20 min of moving time;
+- average heart rate at most 90 % of the LTHR in force today (zones 1-2 of the `pct_lthr`
+  model); without an LTHR at most 80 % of the maximum heart rate in force (stored, or observed
+  from the data, see [Thresholds and zones](../analysis.md#thresholds-and-zones)); without
+  either no cap, and `rule` says so;
+- at most 10 % of the time in Garmin's heart-rate zones 4 and 5 (`hrTimeInZone_4` + `_5` over
+  all five), when the summary has zone times: an interval session can have a low average;
+- runs on a treadmill or indoors (`treadmill_running`, `indoor_running`, `virtual_run`) are left
+  out: their speed is estimated.
+
+**By month** (`months`): for every calendar month of the window (the current one last) the
+number of steady sessions, the median EF (`ef_median`), heart rate and pace or power.
+
+**Trend**: the Theil-Sen slope of EF against the date over all steady sessions (the median of
+the slopes between every pair of sessions, so a few sessions with a wrong heart rate do not move
+it), per month (`slope_per_month`) and in % of the median EF (`slope_pct_per_month`);
+`improving` from +0.5 % per month, `declining` from −0.5 %, else `flat`. It needs 6 sessions
+over at least two months.
+
+**Own history**: `latest_month` holds the newest month's median against the medians of the
+earlier months, `last_session` the newest session's EF against every steady session of the
+window (`own_history`: rank 1 is the highest EF).
+
+**Heat** (`--heat-adjust`): every EF is first moved to the median temperature of the sessions
+with the athlete's own curve from [`heat`](#heat): `EF · curve(reference) / curve(its
+temperature)`, the curve interpolated between the centres of its bins with at least 3 sessions.
+Sessions without a temperature keep their EF; with fewer than two such bins nothing is adjusted.
+Monthly medians and the trend then use the adjusted EF (`ef_adjusted`).
+
+EF compares like with like only roughly: wind, surface, shoes, sleep and the time since the last
+hard session all move it. Read the trend over months, not the step from one session to the
+next.
+
+## `heat`
+
+```sh
+coach analysis heat
+coach analysis heat --months 36 --temp-source records --json
+```
+
+How much warmth costs the athlete: the EF of the steady sessions of [`efficiency`](#efficiency)
+(same EF, same filter) against temperature, over the last `--months` (default 24).
+
+**Temperature** comes from the watch:
+
+- `--temp-source summary` (default): Garmin's `minTemperature` of the activity summary;
+- `--temp-source records`: the median of the per-second `temp_c` of the activity, computed in
+  the database (one number per activity).
+
+A watch on the wrist is warmed by the skin and often covered by a sleeve: it reads above the
+air, by several degrees, most in the cold and when standing, least in a breeze or at speed. The
+lowest reading of a session is the one closest to the air, so it is the default; the median of
+the records sits higher. The bins are in watch degrees: compare them with each other, not with a
+weather report. An external sensor (a Garmin Tempe), where it was paired, reads the air.
+
+**Bins** of 5 °C (`[10, 15)` …): per bin the number of sessions, the median EF and heart rate,
+and the pace at the athlete's common heart rate (the median heart rate of all sessions with a
+temperature: `pace = 60000 / (EF · HR)` s/km), for rides the power at it (`EF · HR`). The
+**best bin** has the highest median EF among the bins with at least 3 sessions; `ef_vs_best_pct`
+compares each bin with it. The **warm slope** is the Theil-Sen slope of EF against temperature
+over the sessions from the best bin's lower edge up, in % of the best bin's median per °C (needs
+6 sessions spanning at least 5 °C): what each degree above the athlete's best temperature costs
+at easy effort. A race costs more than that, because the heart rate climbs to its ceiling sooner.
+
+## `terrain`
+
+```sh
+coach analysis terrain                          # the last 3 months, at most 30 runs
+coach analysis terrain --months 6 --limit 60 --hr 135-150
+```
+
+The athlete's own pace against gradient (a personal grade-adjusted pace) from the per-second
+records of recent runs, compared with the published model. Records are read one run at a time:
+the newest runs with records of the last `--months`, at most `--limit`; treadmill and indoor
+runs are left out.
+
+**Pieces.** Each run is cut into 100 m pieces with the altitude smoothed as in
+[`grades`](#grades). A piece counts when it starts after the first 10 minutes of timer time (the
+heart rate still rising), has no more than 2 s stopped and no watch pause in it, a speed between
+1.5 and 7 m/s, a gradient within ±16 % (plus half a class) and a mean heart rate inside `--hr
+LO-HI`; the default band is 70-80 % of the maximum heart rate in force (`hr_band.basis` names
+it). At about the same heart rate the effort is about the same, so the pace per gradient is the
+athlete's own cost of the slope.
+
+**Classes** 2 % wide centred on 0, ±2, ±4 … (the class 0 runs from −1 to +1 %; +1 % belongs to
+the class above, −1 % to the one below, as in `grades`). Per class: pieces, activities, median
+pace and heart rate, `own_relative` (its pace / the pace of the class 0, needs 5 pieces in both),
+`minetti_relative` (the published cost at the class centre / the flat cost) and
+`own_vs_minetti_pct` (positive: slower than the model).
+
+**The model**: Minetti, Moia, Roi, Susta and Ferretti (2002), *Energy cost of walking and
+running at extreme uphill and downhill slopes*, J Appl Physiol 93:1039-1046:
+`C(i) = 155.4 i⁵ − 30.4 i⁴ − 43.3 i³ + 46.3 i² + 19.5 i + 3.6` J/kg/m for a gradient i (a
+fraction, measured from −0.45 to +0.45), so at the same rate of energy use the pace on a slope
+is C(i) / C(0) times the flat pace: +11 % at +2 %, +24 % at +4 %, −10 % at −2 %, the cheapest
+slope near −20 % at half the flat cost. Most runners are slower downhill than the model says
+(braking, footing, caution), and that is what the comparison shows.
+
+Heart rate lags the effort by 20-30 s, about one piece, so the pieces right after a change of
+gradient are read at the heart rate of the one before; the medians over many pieces keep this
+small. Altitude from the watch's barometer drifts with the weather, which blurs long gentle
+gradients more than short steep ones.
+
 ## `route find` and `route compare`
 
 ```sh

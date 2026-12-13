@@ -938,3 +938,188 @@ def predict_cmd(
             cost = pr.course_for(conn, course, workspace)
         result = pr.predict(conn, metres, day=day, course=cost, temp_c=temp, terrain=not no_terrain)
     c.out(result, json_out, lambda: pr.format_text(result))
+
+
+# efficiency, heat, terrain --------------------------------------------------------------------
+
+MonthsOption = Annotated[
+    int, typer.Option("--months", help="Calendar months, the current one last.")
+]
+TempSourceOption = Annotated[
+    str,
+    typer.Option(
+        "--temp-source",
+        help="summary (Garmin's lowest watch reading, default) or records (their median).",
+    ),
+]
+
+
+def _temp_source(value: str, json_out: bool) -> str:
+    from thresy.analysis.heat import TEMP_SOURCES
+
+    if value not in TEMP_SOURCES:
+        raise fail(
+            f"--temp-source takes summary or records, not {value!r}", as_json=json_out, code=2
+        )
+    return value
+
+
+EFFICIENCY_HELP = c.paragraphs(
+    """The efficiency factor (EF) of steady aerobic sessions by month, its trend and the
+    latest month against the earlier ones. Runs: grade-adjusted speed (Garmin's, else the
+    average) in metres per minute / average heart rate = metres per beat. Rides: normalized
+    power (else average power) / average heart rate in W per bpm; rides without power are left
+    out. From the activity summaries only.""",
+    """Steady aerobic: at least 20 min moving; average heart rate at most 90 % of the LTHR in
+    force today (without one: 80 % of the maximum heart rate in force, stored or observed); at
+    most 10 % of the time in Garmin's zones 4-5 when the summary has zone times; runs not on a
+    treadmill or indoors. The output counts what was left out and why.""",
+    """Per month the median EF, heart rate and pace or power. Trend: the Theil-Sen slope of EF
+    against the date (the median of the slopes between all pairs of sessions), per month in %
+    of the median EF; improving or declining from 0.5 % per month. --heat-adjust first moves
+    every EF to the median temperature with the athlete's own heat curve (coach analysis
+    heat), so summer does not read as lost fitness.""",
+)
+
+
+@catalog.evaluation(
+    "coach analysis efficiency [--sport S] [--months N] [--heat-adjust]",
+    question=(
+        "Is the athlete getting fitter: how has the efficiency factor (speed or power per"
+        " heartbeat) of steady aerobic sessions developed by month?"
+    ),
+    group="fitness",
+    sports=("run", "ride"),
+    outputs=("months", "ef_median", "trend", "latest_month", "own_history", "filter"),
+    doc="docs/analysis/fitness.md#efficiency",
+)
+@app.command("efficiency", help=EFFICIENCY_HELP)
+def efficiency_cmd(
+    sport: SportArg = None,
+    months: MonthsOption = 12,
+    heat_adjust: Annotated[
+        bool, typer.Option("--heat-adjust", help="Move EF to a common temperature first.")
+    ] = False,
+    temp_source: TempSourceOption = "summary",
+    json_out: JsonOption = False,
+) -> None:
+    from thresy.analysis import efficiency as ef
+
+    family = _family(sport, ef.SPORTS, "efficiency", json_out)
+    source = _temp_source(temp_source, json_out)
+    with c.session(json_out) as conn:
+        result = ef.efficiency(
+            conn, family, today=c.today(), months=months, heat_adjust=heat_adjust,
+            temp_source=source,
+        )  # fmt: skip
+    c.out(result, json_out, lambda: ef.format_text(result))
+
+
+HEAT_HELP = c.paragraphs(
+    """The athlete's own heat curve: the efficiency factor of steady aerobic sessions (as in
+    coach analysis efficiency) in bins of 5 °C, with the number of sessions, the median EF and
+    heart rate, and the pace (rides: power) at the athlete's common heart rate per bin. Against
+    the best bin (the highest median EF among bins with at least 3 sessions) each bin's
+    difference in %, and from the best bin up the slope in % EF per °C (Theil-Sen).""",
+    """Temperature from the watch: --temp-source summary (default) takes Garmin's lowest
+    reading of the session, records the median of the per-second readings. A watch on the
+    wrist is warmed by the skin and reads above the air, by several degrees, most in the cold:
+    the lowest reading is closest to the air. Compare the bins with each other, not with a
+    weather report.""",
+)
+
+
+@catalog.evaluation(
+    "coach analysis heat [--sport S] [--months N] [--temp-source summary|records]",
+    question=(
+        "How much does warm weather cost the athlete: pace (or power) at the same heart rate in"
+        " bins of temperature?"
+    ),
+    group="fitness",
+    sports=("run", "ride"),
+    outputs=("bins", "ef_median", "pace_at_hr_s_per_km", "best_bin", "warm_slope"),
+    doc="docs/analysis/fitness.md#heat",
+)
+@app.command("heat", help=HEAT_HELP)
+def heat_cmd(
+    sport: SportArg = None,
+    months: MonthsOption = 24,
+    temp_source: TempSourceOption = "summary",
+    json_out: JsonOption = False,
+) -> None:
+    from thresy.analysis import heat as ht
+
+    family = _family(sport, ("run", "ride"), "heat", json_out)
+    source = _temp_source(temp_source, json_out)
+    with c.session(json_out) as conn:
+        result = ht.heat(conn, family, today=c.today(), months=months, temp_source=source)
+    c.out(result, json_out, lambda: ht.format_text(result))
+
+
+TERRAIN_HELP = c.paragraphs(
+    """The athlete's own pace against gradient (a personal grade-adjusted pace) from the
+    per-second records of recent runs, read one run at a time: the newest runs with records of
+    the last --months, at most --limit, treadmill and indoor runs left out.""",
+    """Each run is cut into 100 m pieces (altitude smoothed as in grades). A piece counts when it
+    starts after the first 10 minutes, has no stop or pause, a speed between 1.5 and 7 m/s, a
+    gradient within ±16 % and a mean heart rate inside --hr LO-HI (default 70-80 % of the
+    maximum heart rate in force): at about the same heart rate the effort is about the same.
+    Pieces go into gradient classes 2 % wide centred on 0, ±2, ±4 ... (0 is -1 to +1 %); per
+    class the median pace and heart rate, the pace against the class 0 (own x) and the
+    published energy cost against the flat (Minetti et al. 2002, J Appl Physiol 93:1039-1046),
+    and the difference. Classes need 5 pieces for a ratio.""",
+)
+
+
+@catalog.evaluation(
+    "coach analysis terrain [--months N] [--limit N] [--hr LO-HI]",
+    question=(
+        "How much do uphills and downhills slow or speed up this athlete at the same heart"
+        " rate, against the published grade-adjusted pace model?"
+    ),
+    group="fitness",
+    sports=("run",),
+    outputs=("classes", "own_relative", "minetti_relative", "own_vs_minetti_pct", "hr_band"),
+    doc="docs/analysis/fitness.md#terrain",
+)
+@app.command("terrain", help=TERRAIN_HELP)
+def terrain_cmd(
+    months: MonthsOption = 3,
+    limit: Annotated[int, typer.Option("--limit", help="At most this many runs.")] = 30,
+    hr: Annotated[
+        str | None,
+        typer.Option("--hr", help="Heart-rate band LO-HI, e.g. 135-150.", show_default=False),
+    ] = None,
+    json_out: JsonOption = False,
+) -> None:
+    from thresy.analysis import terrain as tr
+    from thresy.analysis import thresholds as th
+
+    band = None
+    if hr:
+        try:
+            lo, hi = (float(x) for x in hr.split("-"))
+            band = (lo, hi)
+        except ValueError as exc:
+            raise fail("--hr must look like 135-150", as_json=json_out, code=2) from exc
+        if not 0 < lo < hi:
+            raise fail("--hr must look like 135-150", as_json=json_out, code=2)
+    if limit < 1:
+        raise fail("--limit must be at least 1", as_json=json_out, code=2)
+    with c.session(json_out) as conn:
+        today = c.today()
+        basis = None
+        if band is None:
+            max_hr = th.resolve(conn, "max_hr", today, "run")
+            if max_hr is None:
+                raise fail(
+                    "no maximum heart rate in force or observed: give --hr LO-HI",
+                    as_json=json_out,
+                    code=2,
+                )
+            lo_share, hi_share = tr.DEFAULT_HR_BAND
+            band = (round(max_hr.value * lo_share), round(max_hr.value * hi_share))
+            basis = {"max_hr": max_hr.value, "source": max_hr.source}
+        result = tr.own_curve(conn, today=today, months=months, limit=limit, hr_band=band)
+        result["hr_band"]["basis"] = basis
+    c.out(result, json_out, lambda: tr.format_text(result))
