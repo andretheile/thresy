@@ -1,14 +1,17 @@
 """``coach analysis`` commands of the fitness group: markers over months and courses.
 
-``grades`` (how hilly courses are), ``segments list|import|history|match`` (fixed segments over
-time) and ``route find|compare`` (runs on the same course). Definitions:
+``bests`` and ``records`` (best efforts), ``predict`` (a race time), ``efficiency``, ``heat``
+and ``terrain`` (the athlete's own curves), ``fitness`` (markers by month),
+``thresholds-estimate`` (suggested thresholds with evidence), ``race-review`` (a race after the
+fact), ``grades`` (how hilly courses are), ``segments list|import|history|match`` (fixed
+segments over time) and ``route find|compare`` (runs on the same course). Definitions:
 docs/analysis/fitness.md.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 
@@ -695,3 +698,131 @@ def segments_match(
         )
 
     c.out(result, json_out, text)
+
+
+# bests, records ------------------------------------------------------------------------------
+
+SportArg = Annotated[
+    str | None,
+    typer.Option("--sport", help="Sport family (default: run).", show_default=False),
+]
+SinceOption = Annotated[
+    str | None,
+    typer.Option(
+        "--since",
+        help="Start of the period, YYYY-MM-DD (default: 1 January, the season so far).",
+        show_default=False,
+    ),
+]
+
+
+def _activity_sport(conn: Any, activity_id: int) -> str:
+    row = conn.execute("SELECT sport FROM activities WHERE id = %s", (activity_id,)).fetchone()
+    return row["sport"] if row else "other"
+
+
+def _family(sport: str | None, allowed: tuple[str, ...], what: str, json_out: bool) -> str:
+    """The sport family an evaluation runs for; a family it does not cover exits with code 2."""
+    from thresy.analysis import fitness_common as fc
+    from thresy.analysis.errors import AnalysisError
+
+    try:
+        return fc.check_sport(sport, allowed, what)
+    except AnalysisError as exc:
+        raise fail(str(exc), as_json=json_out, code=2) from exc
+
+
+BESTS_HELP = c.paragraphs(
+    """Best efforts from Garmin's activity summaries: for runs the fastest 1 km, mile, 5 km,
+    10 km, half marathon and marathon inside any run (fastestSplit_<m>), for rides the best
+    average power over 1 s to 5 h (maxAvgPower_<s>).""",
+    """For each distance or duration: the best of the period (--since to today; default the
+    season so far, from 1 January), of last season (the calendar year before) and of all time,
+    each with its date, and the change against last season. Times: lower is better; power:
+    higher.""",
+    """--activity ID: where that activity's own bests rank in the period and over all time (with
+    the median and the 10-90 % range of all activities), and the rolling bests inside it from
+    its per-second records: for runs the fastest time over --distances (default 400 m, 1 km,
+    1 mile, 3, 5, 10 km, half and marathon, up to its length; timer time, the end interpolated),
+    for rides the best average power over --durations (default 5 s to 1 h).""",
+)
+
+
+@catalog.evaluation(
+    "coach analysis bests [--sport S] [--since D] [--activity ID] [--distances L] [--durations L]",
+    question=(
+        "What are the season's best efforts (fastest 1 km to marathon, best power 5 s to 1 h)"
+        " against last season and all time, and where does one activity rank among them?"
+    ),
+    group="fitness",
+    sports=("run", "ride"),
+    outputs=("bests", "period", "last_season", "all_time", "vs_last_season_pct", "activity"),
+    doc="docs/analysis/fitness.md#bests",
+)
+@app.command("bests", help=BESTS_HELP)
+def bests_cmd(
+    sport: SportArg = None,
+    since: SinceOption = None,
+    activity: Annotated[
+        str | None,
+        typer.Option(
+            "--activity", help="An activity (id, date or last): its rank and rolling bests."
+        ),
+    ] = None,
+    distances: Annotated[
+        str | None,
+        typer.Option(
+            "--distances",
+            help="With --activity, runs: distances for the rolling bests, e.g. 400,1k,3k,1mi.",
+        ),
+    ] = None,
+    durations: Annotated[
+        str | None,
+        typer.Option(
+            "--durations",
+            help="With --activity, rides: durations for the best powers, e.g. 5s,1min,20min.",
+        ),
+    ] = None,
+    json_out: JsonOption = False,
+) -> None:
+    from thresy.analysis import bests as bs
+    from thresy.analysis import fitness_common as fc
+
+    if sport is not None:
+        _family(sport, bs.SPORTS, "bests", json_out)
+    with c.session(json_out) as conn:
+        start = c.parse_date(since)
+        dists = fc.parse_distances(distances)
+        durs = fc.parse_durations(durations)
+        today = c.today()
+        sel = None
+        family = sport
+        if activity is not None:
+            sel = c.select(conn, activity, False, None, runs_only=False, need_records=False)
+            own = _activity_sport(conn, sel.activity.id)
+            family = sport or own
+            if family != own:
+                raise fail(
+                    f"activity {sel.activity.id} is a {own} activity, not {family}",
+                    as_json=json_out,
+                    code=2,
+                )
+        family = _family(family, bs.SPORTS, "bests", json_out)
+        result = bs.season_bests(conn, family, since=start, until=today)
+        if sel is not None:
+            records: dict[str, Any] = {"bests": [], "note": "no per-second data"}
+            if sel.activity.has_records:
+                from thresy.analysis.data import load_records
+
+                df = load_records(conn, sel.activity.id, ["dist", "speed", "hr", "power"])
+                records = bs.record_bests(df, family, distances=dists, durations=durs)
+            result["activity"] = {
+                **sel.activity.as_dict(),
+                "label": sel.activity.label,
+                "selected": sel.how,
+                "summary_bests": bs.activity_place(
+                    conn, family, sel.activity.id, since=result["period"]["from"], until=today
+                ),
+                "record_bests": records,
+            }
+    c.out(result, json_out, lambda: bs.format_text(result))

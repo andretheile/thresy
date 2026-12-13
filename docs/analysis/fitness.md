@@ -1,12 +1,61 @@
 # Fitness and performance evaluations
 
-Performance on comparable ground: runs on the same course compared section by section, the
-gradients of courses (a race course from a GPX file against training runs), and the history of
-fixed segments and climbs. The commands live in `thresy.analysis.commands.fitness`;
-`coach analysis catalog --group fitness` lists them with the questions they answer.
+Markers of fitness over months and performance on comparable ground: best efforts and records,
+a race-time prediction, the athlete's own curves (efficiency over time, against temperature and
+against gradient), Garmin's VO2max by month, suggested thresholds with their evidence, the
+review of a race; runs on the same course compared section by section, the gradients of courses
+(a race course from a GPX file against training runs), and the history of fixed segments and
+climbs. The commands live in `thresy.analysis.commands.fitness`; `coach analysis catalog --group
+fitness` lists them with the questions they answer.
 
 Conventions shared by every command (selecting an activity, output, plots, times) and the
 catalog of all evaluations: [docs/analysis.md](../analysis.md).
+
+Throughout this file a **season** is a calendar year, and **EF** (efficiency factor) is speed
+per heartbeat for runs (metres per minute / bpm = metres per beat, the grade-adjusted speed
+where Garmin has it) and power per heartbeat for rides (W / bpm).
+
+## `bests`
+
+```sh
+coach analysis bests                              # runs: the season so far, last season, all time
+coach analysis bests --sport ride --since 2030-04-01
+coach analysis bests --activity last --distances 400,1k,3k
+```
+
+Best efforts from Garmin's activity summaries (`activities.raw`), one SQL query per window:
+
+- runs: `fastestSplit_<m>`, the fastest time inside any run over 1000, 1609 (a mile), 5000,
+  10000, 21098 and 42195 m;
+- rides: `maxAvgPower_<s>`, the best average power over 1 s to 5 h.
+
+The keys are parsed generically (`<prefix>_<number>`), so a distance or duration Garmin adds
+is listed without a code change. Other families have no such keys and are refused.
+
+**Windows.** The *period* runs from `--since` (default 1 January: the season so far) to today;
+*last season* is the calendar year before the one `--since` falls in; *all time* is everything
+up to today. For each distance or duration: the best of each window with its activity and date,
+`vs_last_season_s` / `vs_all_time_s` (period best minus the other, in seconds: negative is
+faster; for power `_w`, positive is stronger) and the same in percent of the other value,
+`n_period` and `n_all_time` (activities that have the key), and `period_is_all_time_best`.
+
+**One activity** (`--activity`, an id, a date or `last`):
+
+- `summary_bests`: each of its own summary bests with its rank among the period's activities
+  (`rank_period` of `n_period`, 1 = the best) and its `own_history` over all activities up to
+  today (median, 10th and 90th percentile, rank);
+- `record_bests`, from its per-second records (none without a FIT file). Runs: the fastest
+  timer time over each of `--distances` (default 400 m, 1 km, 1 mile, 3, 5 and 10 km, half and
+  marathon, up to the run's length). For every sample as a start, the time until the distance
+  has grown by d, the end interpolated between samples; the minimum over all starts, with the
+  km where it starts and the mean heart rate over it. A watch pause does not count; a stop with
+  the timer running does. Rides: the best average power over each of `--durations` (default 5
+  s, 30 s, 1, 5, 10, 20 min, 1 h): power integrated over timer time (a sample's power holds to
+  the next sample, missing power counts as 0 like coasting), the largest mean over any window
+  of that length; needs power in at least half the samples.
+
+Garmin computes its splits from its own data, so a best from the records can differ from the
+summary value of the same activity by a second or two.
 
 ## `route find` and `route compare`
 
