@@ -138,15 +138,18 @@ def _line(t: Any) -> str:
     help=_help(
         """The thresholds in force on a day (default today). With --sport: one value per metric
         for that sport (its own value before the one for every sport), and the zones built on
-        them: heart rate (% of max_hr by default; --hr-model pct_lthr or hrr), power from
-        ftp_w, pace from threshold_pace_s_per_km for run and walk. Without --sport: every
-        stored value in force, per sport.""",
+        them: power from ftp_w, pace from threshold_pace_s_per_km for run and walk, and heart
+        rate from what is stored, a stored value before an observed one: % of lthr when an
+        lthr is stored, else heart-rate reserve (hrr) when max_hr and resting_hr are both
+        stored, else % of max_hr (observed when none is stored). --hr-model picks a model
+        instead. Without --sport: every stored value in force, per sport.""",
         """--json: {day, sport, thresholds: [{id, metric, value, unit, text, sport, valid_from,
-        source, note, basis, n}], zones}; zones (only with --sport) has hr, power and pace, each
-        null or {kind, model, unit, source, basis, zones: [{zone, name, low_bpm, high_bpm}]}
-        (low_w/high_w for power, low_s_per_km/high_s_per_km for pace: Z1 is the slowest), and
-        missing: why a kind has no zones. A source of observed means taken from the data, not
-        measured.""",
+        source, note, basis, n}], hr_model, zones}; hr_model (only with --sport) is {model,
+        reason}: which heart-rate model and why. zones (only with --sport) has hr, power and
+        pace, each null or {kind, model, unit, source, basis, zones: [{zone, name, low_bpm,
+        high_bpm}]} (low_w/high_w for power, low_s_per_km/high_s_per_km for pace: Z1 is the
+        slowest), and missing: why a kind has no zones. A source of observed means taken from
+        the data, not measured.""",
     ),
 )
 def show_command(
@@ -157,7 +160,9 @@ def show_command(
     hr_model: Annotated[
         str | None,
         typer.Option(
-            "--hr-model", help="pct_max_hr (default), pct_lthr or hrr.", show_default=False
+            "--hr-model",
+            help="pct_lthr, hrr or pct_max_hr. Default: chosen from what is stored.",
+            show_default=False,
         ),
     ] = None,
     json_out: JsonOption = False,
@@ -173,16 +178,23 @@ def show_command(
     with _db(json_out) as conn:
         if family is None:
             found = th.all_in_force(conn, when)
-            in_force = None
+            in_force, choice = None, None
         else:
             target = None if family == th.ALL_SPORTS else family
             values = th.for_sport(conn, when, target)
             found = [t for t in values.values() if t is not None]
             in_force = zones.zones_in_force(conn, target, when, hr_model=hr_model)
+            model, reason = (
+                (hr_model, "asked for with --hr-model")
+                if hr_model
+                else zones.default_hr_model(values)
+            )
+            choice = {"model": model, "reason": reason}
     data: dict[str, Any] = {
         "day": when,
         "sport": family,
         "thresholds": [t.as_dict() for t in found],
+        "hr_model": choice,
         "zones": in_force.as_dict() if in_force else None,
     }
     lines = [f"thresholds in force on {when}" + (f" for {family}" if family else "") + ":"]
@@ -196,6 +208,8 @@ def show_command(
                 lines.append(zones.zones_text(zone_set))
             elif kind != "pace" or family in ("run", "walk"):
                 lines.append(f"no {kind} zones: {in_force.missing[kind]}")
+            if kind == "hr" and choice is not None:
+                lines.append(f"  heart-rate model {choice['model']}: {choice['reason']}")
     emit(data, as_json=json_out, text="\n".join(lines))
 
 
