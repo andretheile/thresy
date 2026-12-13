@@ -454,7 +454,7 @@ Only allow-listed chat ids are accepted; everything else is dropped.
 
 ## CLI contract
 
-`coach db migrate` · `coach import legacy [--limit N]` · `coach sync once|poll|backfill|login|request|status` · `coach analysis …` (see `docs/analysis.md`) · `coach weather` · `coach route plan|show|export` (see `docs/routes.md`) · `coach web run|password|demo` (see `docs/web.md`) · `coach plan …` · `coach races …` · `coach backup run|restore-check|status|schedule` · `coach workspace init|scripts` · `coach runner check [--isolation]` · `coach sql "<select>"` (read-only role) · `coach send text|photo|choice …` (writes `outbox`) · `coach bridge run` · `coach runner check`. Commands print human-readable text by default and JSON with `--json`.
+`coach db migrate|status|reparse-fit [--sport ride,swim] [--since YYYY-MM-DD] [--limit N]` · `coach import legacy [--limit N]` · `coach sync once|poll|backfill|login|request|status` (backfill also `--feeds/--no-feeds`, `--activity-feeds`) · `coach sync feeds [--json]` · `coach sync feed NAME [--day DATE | --activity ID] [--json]` (stored Garmin feeds, read-only) · `coach analysis …` (see `docs/analysis.md`) · `coach weather` · `coach route plan|show|export` (see `docs/routes.md`) · `coach web run|password|demo` (see `docs/web.md`) · `coach plan …` · `coach races …` · `coach backup run|restore-check|status|schedule` · `coach workspace init|scripts|check` · `coach chat search "<words>"` (read-only) · `coach runner check [--isolation]` · `coach sql "<select>"` (read-only role) · `coach send text|photo|choice …` (writes `outbox`) · `coach bridge run`. Commands print human-readable text by default and JSON with `--json`.
 
 ## Configuration
 
