@@ -8,7 +8,8 @@ Garmin's band and the own baseline), ``rhr`` (resting heart rate against its bas
 
 from __future__ import annotations
 
-from datetime import date
+from collections.abc import Callable
+from datetime import date, timedelta
 from typing import Annotated, Any
 
 import typer
@@ -280,6 +281,10 @@ EndOption = Annotated[
     str | None, typer.Option("--end", help="Last wake date YYYY-MM-DD (default: today).")
 ]
 NOT_A_DIAGNOSIS = "a training signal, not a diagnosis"
+SINGLE_SIGNAL_DAYS = 14
+"""illness-watch text: single-signal days are listed only from the last this many days."""
+SINGLE_SIGNAL_SHOWN = 5
+"""illness-watch text: at most this many single-signal days are listed (the newest)."""
 
 
 def _period(days: int, end: str | None, json_out: bool) -> date:
@@ -291,19 +296,24 @@ def _period(days: int, end: str | None, json_out: bool) -> date:
 
 
 def _signed(value: float | None, digits: int = 1) -> str:
+    """``0.42`` -> ``"+0.4"``, ``-1.26`` -> ``"-1.3"``; a value that rounds to zero is
+    ``"0.0"`` without a sign (never ``"-0.0"`` or ``"+-0.0"``)."""
     from thresy.analysis import fmt
 
     if value is None:
         return "-"
-    return ("+" if value >= 0 else "") + fmt.num(value, digits)
+    shown = round(float(value), digits) + 0.0
+    return ("+" if shown > 0 else "") + fmt.num(shown, digits)
 
 
 def _clock_hm(seconds: float | None) -> str:
-    """A duration as hours and minutes: ``27000`` -> ``"7:30"``, ``2700`` -> ``"0:45"``."""
+    """A duration as hours and minutes: ``27000`` -> ``"7:30"``, ``2700`` -> ``"0:45"``; a
+    negative one that rounds to zero minutes is ``"0:00"``."""
     if seconds is None:
         return "-"
-    hours, minutes = divmod(round(abs(seconds) / 60), 60)
-    return ("-" if seconds < 0 else "") + f"{hours}:{minutes:02d}"
+    total = round(seconds / 60)
+    hours, minutes = divmod(abs(total), 60)
+    return ("-" if total < 0 else "") + f"{hours}:{minutes:02d}"
 
 
 def _hours(seconds: float | None) -> str:
@@ -694,14 +704,13 @@ def sleep(
             )
         else:
             parts = [
-                f"last {n} nights {_signed_hours(d[f'last{n}']['debt_s'])} "
-                f"({d[f'last{n}']['nights']} nights)"
+                f"last {n} nights {_debt(d[f'last{n}']['debt_s'])}"
+                f" ({d[f'last{n}']['nights']} nights)"
                 for n in sl.DEBT_WINDOWS
             ]
             lines.append(
-                f"sleep debt (+) or surplus (-) against your median of"
-                f" {_hours(d['yardstick_s'])} (nights {d['yardstick_from']} to"
-                f" {d['yardstick_to']}): " + ", ".join(parts)
+                f"sleep balance against your median of {_hours(d['yardstick_s'])} (nights"
+                f" {d['yardstick_from']} to {d['yardstick_to']}): " + ", ".join(parts)
             )
         lines.append(
             fmt.table(
@@ -733,10 +742,14 @@ def sleep(
     c.out(result, json_out, text)
 
 
-def _signed_hours(seconds: float | None) -> str:
+def _debt(seconds: float | None) -> str:
+    """A signed sleep debt in words: ``4800`` -> ``"debt 1:20 h"``, ``-21840`` ->
+    ``"surplus 6:04 h"``, one that rounds to 0:00 -> ``"even"``."""
     if seconds is None:
         return "-"
-    return ("+" if seconds >= 0 else "-") + _hours(abs(seconds))
+    if round(seconds / 60) == 0:
+        return "even"
+    return ("debt " if seconds > 0 else "surplus ") + _hours(abs(seconds))
 
 
 READINESS_HELP = c.paragraphs(
@@ -861,6 +874,31 @@ def readiness(
     c.out(result, json_out, text)
 
 
+def _one_signal(
+    single: list[dict[str, Any]], last: date, describe: Callable[[dict[str, Any]], str]
+) -> tuple[str, list[dict[str, Any]]]:
+    """The illness-watch text line for the days with a single signal, and the days it lists.
+
+    Over a long period such days are common, so the line gives their count and lists only the
+    newest, at most ``SINGLE_SIGNAL_SHOWN`` from the last ``SINGLE_SIGNAL_DAYS`` days up to
+    ``last``; JSON keeps every day."""
+    if not single:
+        return "", []
+    recent_from = last - timedelta(days=SINGLE_SIGNAL_DAYS - 1)
+    shown = [d for d in single if d["wake_date"] >= recent_from][-SINGLE_SIGNAL_SHOWN:]
+    listed = "; ".join(f"{d['wake_date']} ({describe(d)})" for d in shown)
+    count = f"one signal: {len(single)} day" + ("" if len(single) == 1 else "s")
+    if len(shown) == len(single):
+        return f"{count}: {listed}", shown
+    if shown:
+        return f"{count}, latest: {listed} (every day in --json)", shown
+    return (
+        f"{count}, none in the last {SINGLE_SIGNAL_DAYS} days (latest {single[-1]['wake_date']};"
+        " every day in --json)",
+        shown,
+    )
+
+
 ILLNESS_HELP = c.paragraphs(
     """The early-warning pattern of a coming illness: resting HR up, HRV down, night breathing
     rate up. A training signal, not a diagnosis.""",
@@ -933,11 +971,10 @@ def illness_watch(
             )
         else:
             lines.append("matches: none")
-        if single:
-            lines.append(
-                "one signal: " + "; ".join(f"{d['wake_date']} ({signals(d)})" for d in single)
-            )
-        if any(d["provisional"] and "resting_hr" in d["fired"] for d in matched + single):
+        line, shown = _one_signal(single, r["to"], signals)
+        if line:
+            lines.append(line)
+        if any(d["provisional"] and "resting_hr" in d["fired"] for d in matched + shown):
             lines.append("* includes a provisional resting HR (Garmin can still change it)")
         return "\n".join(lines)
 

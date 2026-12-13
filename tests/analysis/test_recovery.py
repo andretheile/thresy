@@ -95,8 +95,8 @@ def test_sleep(env, data) -> None:
     assert r["latest"]["sleep_s"] == 300 * 60 and r["summary"]["nights"] == 14
     assert r["debt"]["last7"]["debt_s"] == 7200 and r["timing"]["nights"] == 14
     text = run("sleep", "--end", D.isoformat(), "--days", "14").output
-    assert "sleep debt (+) or surplus (-) against your median of 7:00 h" in text
-    assert "last 7 nights +2:00 h (7 nights)" in text and "social jet lag 6 min" in text
+    assert "sleep balance against your median of 7:00 h" in text
+    assert "last 7 nights debt 2:00 h (7 nights)" in text and "social jet lag 6 min" in text
 
 
 @pytest.mark.db
@@ -124,7 +124,7 @@ def test_illness_watch(env, data) -> None:
     assert r["matches"] == [] and r["latest"]["fired"] == ["hrv"]
     text = run("illness-watch", "--end", D.isoformat(), "--days", "3").output
     assert "a training signal, not a diagnosis" in text
-    assert "matches: none" in text and f"one signal: {D} (HRV z" in text
+    assert "matches: none" in text and f"one signal: 1 day: {D} (HRV z -" in text
 
 
 @pytest.mark.db
@@ -158,5 +158,65 @@ def test_hours_and_minutes() -> None:
     from thresy.analysis.commands import recovery as cmd
 
     assert cmd._hours(27000) == "7:30 h" and cmd._hours(2700) == "0:45 h"
-    assert cmd._signed_hours(-60) == "-0:01 h" and cmd._signed_hours(7200) == "+2:00 h"
     assert cmd._hours(None) == "-" and cmd._clock_hm(-5400) == "-1:30"
+    assert cmd._clock_hm(-10) == "0:00"
+
+
+def test_sleep_debt_in_words() -> None:
+    from thresy.analysis.commands import recovery as cmd
+
+    assert cmd._debt(4800) == "debt 1:20 h" and cmd._debt(-21840) == "surplus 6:04 h"
+    assert cmd._debt(-60) == "surplus 0:01 h" and cmd._debt(-20) == "even"
+    assert cmd._debt(0) == "even" and cmd._debt(None) == "-"
+
+
+@pytest.mark.parametrize(
+    ("value", "digits", "shown"),
+    [
+        (-0.0, 1, "0.0"),
+        (-0.04, 1, "0.0"),
+        (0.04, 1, "0.0"),
+        (0.0, 0, "0"),
+        (-0.4, 0, "0"),
+        (0.42, 1, "+0.4"),
+        (-1.26, 1, "-1.3"),
+        (3.0, 0, "+3"),
+        (None, 1, "-"),
+    ],
+)
+def test_signed_never_prints_a_negative_zero(value, digits, shown) -> None:
+    from thresy.analysis.commands import recovery as cmd
+
+    assert cmd._signed(value, digits) == shown
+
+
+def test_one_signal_lists_only_the_newest_days() -> None:
+    from thresy.analysis.commands import recovery as cmd
+
+    def day(k: int) -> dict:
+        return {"wake_date": D - timedelta(days=k)}
+
+    def describe(d: dict) -> str:
+        return "x"
+
+    assert cmd._one_signal([], D, describe) == ("", [])
+    few = [day(20), day(3)]
+    assert cmd._one_signal(few, D, describe)[0] == (
+        f"one signal: 2 days, latest: {D - timedelta(days=3)} (x) (every day in --json)"
+    )
+    many = [day(k) for k in range(300, -1, -5)]  # every fifth day up to D: 61 days
+    line, shown = cmd._one_signal(many, D, describe)
+    assert [d["wake_date"] for d in shown] == [D - timedelta(days=k) for k in (10, 5, 0)]
+    assert line.startswith("one signal: 61 days, latest: ") and line.count("(x)") == 3
+    dense = [day(k) for k in range(30, -1, -1)]
+    assert [d["wake_date"] for d in cmd._one_signal(dense, D, describe)[1]] == [
+        D - timedelta(days=k) for k in (4, 3, 2, 1, 0)
+    ]
+    old = [day(40), day(30)]
+    assert cmd._one_signal(old, D, describe) == (
+        f"one signal: 2 days, none in the last 14 days (latest {D - timedelta(days=30)};"
+        " every day in --json)",
+        [],
+    )
+    line, shown = cmd._one_signal([day(2)], D, describe)
+    assert line == f"one signal: 1 day: {D - timedelta(days=2)} (x)" and len(shown) == 1

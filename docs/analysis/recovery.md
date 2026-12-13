@@ -129,7 +129,12 @@ ways:
 - **CV** (`cv_pct`): SD / mean × 100 of ln(rMSSD) over the same seven nights, with the median
   CV of the 60 nights before for comparison (`cv_median_60_pct`). Plews et al. (2012) read it
   next to the 7-day mean; in their case comparison it fell steadily in the athlete who became
-  overreached. It is neither good nor bad by itself.
+  overreached. It is neither good nor bad by itself. **It is not comparable to published
+  values**: those come from short morning readings (1 to 5 minutes, often taken by the athlete
+  at home), while Garmin's value is the average of the whole night, which varies far less from
+  night to night, so its CV comes out much smaller than the values those studies report. The
+  only yardstick is the athlete's own median (`cv_median_60_pct`), which the output gives next
+  to it.
 
 **Last night** (`latest`, the night whose wake date is `--end`, default today): the value,
 band, z, the **first 3 hours** (`first_3h_ms`: the mean of the 5-minute readings in the first
@@ -207,8 +212,9 @@ Nights with sleep (`sleep_s` > 0) per wake date.
   is the absolute mid-sleep shift, as Wittmann et al. (2006) define it. Each group needs at
   least two nights.
 - **Sleep debt** (`debt`): the sum over the last 7 and 14 nights of (yardstick − sleep time),
-  nights without data left out and counted (`missing_nights`); positive is a debt, negative a
-  surplus, `mean_deficit_s` per night. The **yardstick** is the athlete's own median sleep
+  nights without data left out and counted (`missing_nights`). `debt_s` and `mean_deficit_s`
+  (per night) are signed: positive is a debt (less sleep than the yardstick), negative a
+  surplus; the text says it in words (`debt 1:20 h`, `surplus 6:04 h`, `even`). The **yardstick** is the athlete's own median sleep
   time over the 60 nights before the 14-night window (at least 14 nights), so a run of short
   nights does not lower its own yardstick. It is what this athlete usually sleeps, not a
   sleep need: no need is assumed, and Garmin's own sleep need is not used.
@@ -275,6 +281,10 @@ symptoms: a resting heart rate raised against a personal baseline (Mishra et al.
 raised breathing rate during sleep (Miller et al. 2020). JSON: `daily` (per wake date the
 values, baselines, deltas, `resting_hr_up_days`, `fired`, `match`, `provisional`), `matches`,
 `latest`, `components`, `thresholds`, `note`.
+
+The text lists every match, but of the days with a single signal only the count and the
+newest, at most 5 from the last 14 days of the period: over a long period one signal alone is
+common and the full list would not fit a chat message. JSON has every day.
 
 ## Sources
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import statistics
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -51,6 +52,14 @@ def test_verdict() -> None:
     assert rc.verdict(-1.01, 1.0) == "low"
     assert rc.verdict(-1.0, 1.0) == "normal"
     assert rc.verdict(0.6, 0.5) == "high"
+
+
+def test_rounded_never_returns_a_negative_zero() -> None:
+    for value, digits in ((-0.0, 1), (-0.004, 2), (-0.4, 0)):
+        zero = rc.rounded(value, digits)
+        assert zero == 0 and math.copysign(1, zero) == 1  # type: ignore[arg-type]
+    assert rc.rounded(-0.06, 1) == -0.1 and rc.rounded(float("nan")) is None
+    assert rc.rounded(None) is None
 
 
 def test_streaks_end_at_a_false_or_missing_day() -> None:

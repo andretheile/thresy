@@ -169,9 +169,11 @@ def verdict(z: float | None, limit: float) -> str | None:
 
 
 def rounded(value: float | None, digits: int = 1) -> float | None:
+    """``value`` rounded, None if missing; a value that rounds to zero is ``0.0``, never
+    ``-0.0``."""
     if value is None or not math.isfinite(value):
         return None
-    return round(float(value), digits)
+    return round(float(value), digits) + 0.0
 
 
 def streaks(days: Iterable[date], flags: Mapping[date, bool | None]) -> dict[str, Any]:

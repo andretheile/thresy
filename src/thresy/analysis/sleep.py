@@ -128,7 +128,7 @@ def timing(nights: list[dict[str, Any]]) -> dict[str, Any]:
     def shift(key: str) -> float | None:
         if not both or work_g[key] is None or free_g[key] is None:
             return None
-        return round(free_g[key] - work_g[key], 0)
+        return rc.rounded(free_g[key] - work_g[key], 0)
 
     mid_shift = shift("_mid")
     return {
