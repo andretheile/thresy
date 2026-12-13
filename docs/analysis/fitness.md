@@ -57,6 +57,27 @@ faster; for power `_w`, positive is stronger) and the same in percent of the oth
 Garmin computes its splits from its own data, so a best from the records can differ from the
 summary value of the same activity by a second or two.
 
+## `records`
+
+```sh
+coach analysis records
+coach analysis records --sport ride --json
+```
+
+One table per sport. Runs, per distance (1 km, mile, 5 km, 10 km, half, marathon): Garmin's
+personal record (`personal_records`, with its date), the best in the activity summaries over
+all time, this season's and last season's best (from [`bests`](#bests)), and
+`pr_vs_all_time_s` (Garmin's record minus the best in the data). Garmin's records are matched
+to a distance by their label (`1k`, `1mi`, `5k`, `10k`, `half_marathon`, `marathon`; the old
+bot's computed records, source `computed`, by the same words or `hm`); a second record for a
+distance is listed under `other_prs`. Rides: the best average powers (Garmin's ride records
+have no distance label to match). Records that are no distance (longest run or ride in metres,
+step counts, record types without a known label) are listed apart under `other_records` with
+their unit; a longest run shows only for runs, a longest ride only for rides.
+
+Garmin keeps records from before the synced history and computes them its own way, so its
+record can be faster than every best in the data.
+
 ## `route find` and `route compare`
 
 ```sh

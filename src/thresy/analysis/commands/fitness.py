@@ -826,3 +826,34 @@ def bests_cmd(
                 "record_bests": records,
             }
     c.out(result, json_out, lambda: bs.format_text(result))
+
+
+@catalog.evaluation(
+    "coach analysis records [--sport S]",
+    question=(
+        "What are the athlete's records: Garmin's personal records next to the best efforts in"
+        " the data, this season's and last season's?"
+    ),
+    group="fitness",
+    sports=("run", "ride"),
+    outputs=("rows", "garmin_pr", "all_time", "season", "last_season", "other_records"),
+    doc="docs/analysis/fitness.md#records",
+)
+@app.command("records")
+def records_cmd(sport: SportArg = None, json_out: JsonOption = False) -> None:
+    """One table of records: Garmin's personal records, the best efforts in the activity
+    summaries over all time, this season and last season.
+
+    Runs: per distance (1 km, mile, 5 km, 10 km, half, marathon) Garmin's record with its date,
+    the fastest split in the data and the season bests (see coach analysis bests). Rides: the
+    best average powers. Records that are no distance (longest run or ride, steps) are listed
+    apart. Garmin keeps records from before the synced history, so its record can be faster
+    than every best in the data.
+    """
+    from thresy.analysis import bests as bs
+    from thresy.analysis import records_table as rt
+
+    family = _family(sport, bs.SPORTS, "records", json_out)
+    with c.session(json_out) as conn:
+        result = rt.records(conn, family, c.today())
+    c.out(result, json_out, lambda: rt.format_text(result))
