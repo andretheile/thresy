@@ -414,9 +414,9 @@ def analyze(
     """Detect the work segments of one activity and compute the per-rep metrics.
 
     With ``top_point`` (latitude, longitude) or ``top_lap`` (the position at the end of that
-    lap) every rep ends where it comes closest to that point (:func:`cut_at_top`); the result
-    then has ``top`` and each rep ``top_dist_m`` and ``cut_s``. Without them the result is
-    unchanged."""
+    lap) every rep ends where it comes closest to that point in its second half
+    (:func:`cut_at_top`); the result then has ``top`` and each rep ``top_m``, ``top_reached``
+    and ``cut_s``. Without them the result is unchanged."""
     det = detect(df, laps, source, min_work_s=min_work_s, signal=signal)
     work = list(det.work)
     top: dict[str, Any] | None = None
@@ -462,6 +462,10 @@ def analyze(
 
 TOP_M_PER_DEG = 111320.0
 """Metres per degree of latitude (equirectangular distances to the top point)."""
+TOP_REACHED_M = 30.0
+"""A rep whose closest approach is farther from the top point than this did not get there
+(``top_reached: false``): a few metres of GPS error on each of two days plus a lap button
+pressed a few seconds early or late stay within it."""
 
 
 def _distance_to(df: pd.DataFrame, point: tuple[float, float]) -> np.ndarray:
@@ -493,29 +497,46 @@ def lap_end_position(df: pd.DataFrame, laps: pd.DataFrame, lap_no: int) -> tuple
 def cut_at_top(
     df: pd.DataFrame, work: list[tuple[float, float]], point: tuple[float, float]
 ) -> tuple[list[tuple[float, float]], list[dict[str, Any]]]:
-    """End every rep at its sample closest to ``point`` (latitude, longitude).
+    """End every rep at its closest approach to ``point`` (latitude, longitude) in the rep's
+    second half by distance (by timer time when the rep has no distance).
 
-    A rep that went on past the top is cut there; one that stopped short keeps its end, and its
-    ``top_dist_m`` says how far from the point it ended. Returns the new reps and, per rep,
-    ``top_dist_m`` (metres from the point at the new end) and ``cut_s`` (timer seconds
-    removed)."""
+    Only the second half counts: a rep that starts near the top (a short rep up another side,
+    the next rep starting where the last one ended) must not be cut back to its start. A rep
+    that went on past the top is cut at the closest point; when the closest point is the rep's
+    end nothing is cut. Returns the new reps and, per rep, ``top_m`` (metres from the point at
+    the new end), ``top_reached`` (``top_m`` at most :data:`TOP_REACHED_M`) and ``cut_s``
+    (timer seconds removed)."""
     dist = _distance_to(df, point)
     if np.isnan(dist).all():
         raise AnalysisError("the activity has no GPS positions")
     t = df["t"].to_numpy(dtype="float64")
+    along = df["dist"].to_numpy(dtype="float64") if "dist" in df else np.full(len(df), np.nan)
+    timer = df["timer"].to_numpy(dtype="float64")
     new, info = [], []
     for s, e in work:
-        inside = np.flatnonzero((t >= s) & (t <= e) & ~np.isnan(dist))
+        inside = np.flatnonzero((t >= s) & (t <= e))
         if inside.size == 0:
             new.append((s, e))
-            info.append({"top_dist_m": None, "cut_s": 0.0})
+            info.append({"top_m": None, "top_reached": None, "cut_s": 0.0})
             continue
-        k = int(inside[np.argmin(dist[inside])])
-        end = max(float(t[k]), s + 1.0)
-        end = min(end, e)
+        first, last = inside[0], inside[-1]
+        span = (
+            along
+            if np.isfinite(along[[first, last]]).all() and along[last] > along[first]
+            else timer
+        )
+        middle = (span[first] + span[last]) / 2
+        half = inside[(span[inside] >= middle) & ~np.isnan(dist[inside])]
+        if half.size == 0:
+            new.append((s, e))
+            info.append({"top_m": None, "top_reached": None, "cut_s": 0.0})
+            continue
+        k = int(half[np.argmin(dist[half])])
+        end = min(max(float(t[k]), s + 1.0), e)
         cut = _at(df, "timer", e) - _at(df, "timer", end)
+        top_m = round(float(dist[k]), 1)
         new.append((s, end))
-        info.append({"top_dist_m": round(float(dist[k]), 1), "cut_s": round(cut, 1)})
+        info.append({"top_m": top_m, "top_reached": top_m <= TOP_REACHED_M, "cut_s": round(cut, 1)})
     return new, info
 
 

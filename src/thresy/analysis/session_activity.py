@@ -13,7 +13,11 @@ it with additions (:func:`add_sport`):
   factor and TSS (Garmin's when the summary has them, else from a stored ``ftp_w``), and Pw:HR
   decoupling over the halves of the drift;
 * walks and hikes: a ``vertical`` block, ascent and descent per hour of moving time, and the
-  vertical speed of each split.
+  vertical speed of each split; no Pa:HR or Pw:HR decoupling, since the terrain sets the pace
+  there, not the effort (the heart-rate halves stay).
+
+The split length defaults by sport (:func:`split_length`): 1 km, 5 km for rides, 500 m for
+rowing.
 
 Swims (:func:`swim_summary`) have no splits from the records yet: the summary, the count of
 lengths (active and rest) and the pace per 100 m over the active lengths.
@@ -37,6 +41,17 @@ from thresy.analysis.data import (
 from thresy.analysis.output import speed_fields
 from thresy.analysis.session_common import activity_extras, cadence_column, moving_mask
 from thresy.sports import RUN, SWIM, WALK, display_metric
+
+DEFAULT_SPLIT_M = 1000.0
+SPLIT_M = {"ride": 5000.0, "row": 500.0}
+"""Split length by family where it is not :data:`DEFAULT_SPLIT_M` (runs, walks, skiing and
+paddling: 1 km)."""
+WALK_DECOUPLING_NOTE = "left out for walks and hikes: the terrain sets the pace, not the effort"
+
+
+def split_length(sport: str | None) -> float:
+    """The default split length of ``coach analysis activity`` for a sport family, in metres."""
+    return SPLIT_M.get(sport or "", DEFAULT_SPLIT_M)
 
 
 def select(
@@ -115,6 +130,12 @@ def add_sport(
     if has_speed:
         for climb in result.get("climbs", []):
             climb.update(_speed_of(climb, sport))
+    drift = result.get("drift", {})
+    if sport == WALK and "drift_bpm" in drift:
+        drift["decoupling_pct"] = None
+        drift["decoupling_note"] = WALK_DECOUPLING_NOTE
+        for key in ("first", "second"):
+            drift[key].pop("ef_m_per_beat", None)
     if sport == WALK and totals:
         moving_h = (totals.get("moving_s") or 0) / 3600
         result["vertical"] = {
@@ -126,8 +147,8 @@ def add_sport(
     if own_np is not None or extras.get("norm_power_w") is not None:
         avg = activity.avg_power_w or (totals or {}).get("power_w")
         result["power"] = _power_block(conn, activity, sport, extras, df, own_np, avg)
-        if "drift_bpm" in result.get("drift", {}):
-            result["drift"]["pw_hr_pct"] = pw_hr(df)
+        if "drift_bpm" in drift and sport != WALK:
+            drift["pw_hr_pct"] = pw_hr(df)
     return result
 
 

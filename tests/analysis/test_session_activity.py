@@ -79,6 +79,32 @@ def test_a_hike_has_vertical_speed(conn) -> None:
 
 
 @pytest.mark.db
+def test_a_hike_keeps_the_heart_rate_halves_but_no_decoupling(conn) -> None:
+    # steep then flat: the pace doubles while the heart rate falls, a huge "Pa:HR" on a run
+    phases = [
+        Phase(1500, speed=1.1, hr=130, grade=0.2, power=180, cad=100),
+        Phase(1500, speed=2.2, hr=120, power=180, cad=110),
+    ]
+    put_activity(conn, 1605, records(phases), type_key="hiking")
+    out = summary(conn, 1605)
+    d = out["drift"]
+    # halves after the first 10 minutes: 600-1800 s (900 s at 130, 300 s at 120), 1800-3000 s
+    assert d["first"]["hr"] == pytest.approx(127.5, abs=0.2) and "ef_m_per_beat" not in d["first"]
+    assert d["drift_bpm"] == pytest.approx(-7.5, abs=0.2)
+    assert d["decoupling_pct"] is None and "terrain" in d["decoupling_note"]
+    assert "pw_hr_pct" not in d and out["power"]["np_w"] == 180
+    # the halves (by distance, 2475 m each) stay: 1500 s at 130 and 375 s at 120 in the first
+    assert out["halves"]["first"]["avg_hr"] == pytest.approx(128, abs=0.2)
+
+
+def test_split_length_by_sport() -> None:
+    assert sa.split_length("run") == sa.split_length("walk") == 1000
+    assert sa.split_length("ski") == sa.split_length("paddle") == 1000
+    assert sa.split_length("ride") == 5000 and sa.split_length("row") == 500
+    assert sa.split_length(None) == 1000
+
+
+@pytest.mark.db
 def test_a_run_is_left_alone(conn) -> None:
     put_activity(conn, 1604, records([Phase(1200)]))
     activity = get_activity(conn, 1604)

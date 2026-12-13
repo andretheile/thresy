@@ -57,10 +57,10 @@ coach analysis activity 2030-05-01 --plot
 coach analysis activity 123456 --split-m 500 --min-climb-m 15 --descents --json
 ```
 
-- **Splits** every `--split-m` metres (default 1000). Time is timer time between the moments
-  the distance was first reached (so splits add up to the total), pace from that time, average
-  and maximum heart rate, ascent and descent, cadence, and time stopped inside the split
-  (standing or paused).
+- **Splits** every `--split-m` metres (default 1000 for a run; other sports below). Time is
+  timer time between the moments the distance was first reached (so splits add up to the
+  total), pace from that time, average and maximum heart rate, ascent and descent, cadence, and
+  time stopped inside the split (standing or paused).
 - **Ascent and descent** use the altitude smoothed with a centred mean over 15 samples and a
   1 m dead band: a change counts once the altitude has moved 1 m from the last counted point.
   On barometric data this lands within a few metres of Garmin's own figure.
@@ -85,6 +85,9 @@ The plot shows pace, heart rate, altitude and cadence over distance with the cli
 **Other sports** (an id of another sport, or `--all-types`). A run's output is exactly the one
 above. Other families get the same sections with additions, and `sport` in the JSON:
 
+- the split length defaults by sport: 1 km for runs, walks, skiing and paddling, 5 km for rides,
+  500 m for rowing; `--split-m` overrides it;
+
 - every family with a speed: `speed_text` and the sport's speed key (`speed_kmh` for rides,
   skiing and paddling, `pace_s_per_500m` for rowing) in the totals, splits, halves and climbs;
   the text shows speed instead of pace;
@@ -97,7 +100,10 @@ above. Other families get the same sections with additions, and `sport` in the J
   source, and `variability_index` = NP / average power; the drift adds `pw_hr_pct`, Pw:HR over
   the same halves (EF = mean power / mean heart rate);
 - walks and hikes: `vertical` with `ascent_m_per_h` and `descent_m_per_h` over the moving time,
-  and `vertical_m_per_h` (ascent per hour of the split's timer time) per split;
+  and `vertical_m_per_h` (ascent per hour of the split's timer time) per split. The drift keeps
+  the heart rate of the two halves (`drift_bpm`) but leaves out Pa:HR and Pw:HR
+  (`decoupling_pct` is null, `decoupling_note` says why): on a hike the terrain sets the pace,
+  not the effort, so a pace-to-heart-rate ratio measures the mountain;
 - swims: no splits yet (a later package analyses lengths); `swim` holds the summary (distance,
   time, moving time), the pace per 100 m over the active lengths (active lengths × pool length /
   their time; from distance / moving time without lengths, `pace_basis` says which), the pool
@@ -405,11 +411,15 @@ coach analysis intervals 123456 --source records --signal power --top-point 10.0
 Hill reps are compared by where they end, and lap presses at the top vary by some metres or
 seconds; a rep that ran on past the top is longer and slower. With `--top-lap N` (the position
 at the end of lap N: the last GPS position at or before it) or `--top-point LAT,LON`, every rep
-ends where it comes closest to that point (equirectangular distance to each GPS sample inside
-the rep). A rep that went on past the top is cut there; one that stopped short keeps its end.
-Each rep then has `top_dist_m` (metres from the point at the new end: large means the rep did
-not get there) and `cut_s` (timer seconds removed), and the result has `top`
-(`lap`, `lat`, `lon`). Everything after the new end (recovery length, the heart-rate drop in the
+ends where it comes closest to that point in its second half by distance (equirectangular
+distance to each GPS sample; by timer time when the rep has no distance). Only the second half
+counts, so a rep that starts near the top (a shorter rep up another side, say) is not cut back
+to its start. A rep that went on past the top is cut at its closest point; when that point is
+the rep's end, nothing is cut. Each rep then has `top_m` (metres from the point at the new
+end), `top_reached` (false when `top_m` is above 30 m: a few metres of GPS error on each day
+plus a lap button pressed a few seconds early or late stay within that; the rep went somewhere
+else or stopped short) and `cut_s` (timer seconds removed), and the result has `top` (`lap`,
+`lat`, `lon`). Everything after the new end (recovery length, the heart-rate drop in the
 first 60 s) is measured from it. The same point on two days makes the same climb comparable.
 Without these options the output is unchanged.
 

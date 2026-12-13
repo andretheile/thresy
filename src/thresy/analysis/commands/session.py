@@ -56,12 +56,12 @@ app = typer.Typer()
 @catalog.evaluation(
     "coach analysis activity [ACTIVITY]",
     question=(
-        "Did the heart rate drift against the pace over a run after the warm-up (aerobic"
-        " decoupling, Pa:HR)?"
+        "Did the heart rate drift against the pace over a run or ride after the warm-up (aerobic"
+        " decoupling, Pa:HR; Pw:HR with power)?"
     ),
     group="session",
-    sports=("run", "walk"),
-    outputs=("drift", "drift_bpm", "decoupling_pct"),
+    sports=("run", "ride"),
+    outputs=("drift", "drift_bpm", "decoupling_pct", "pw_hr_pct"),
     doc="docs/analysis/session.md#activity",
 )
 @app.command()
@@ -69,7 +69,12 @@ def activity(
     ref: ActivityArg = None,
     last: LastOption = False,
     on_date: DateOption = None,
-    split_m: Annotated[float, typer.Option("--split-m", help="Split length in metres.")] = 1000,
+    split_m: Annotated[
+        float | None,
+        typer.Option(
+            "--split-m", help="Split length in metres (default 1000; rides 5000, rowing 500)."
+        ),
+    ] = None,
     min_climb_m: Annotated[
         float, typer.Option("--min-climb-m", help="Smallest climb listed (net gain, m).")
     ] = 25,
@@ -90,10 +95,14 @@ def activity(
     from thresy.analysis.data import load_records
     from thresy.analysis.session_common import activity_extras, load_frame
 
+    if split_m is not None and split_m <= 0:
+        raise fail("--split-m must be above 0", as_json=json_out, code=2)
     with c.session(json_out) as conn:
         sel = sa.select(conn, ref, last, on_date, runs_only=not all_types)
         extras = activity_extras(conn, sel.activity.id)
         sport = extras["sport"]
+        if split_m is None:
+            split_m = sa.split_length(sport)
         if sport == "swim":
             result = sa.swim_summary(conn, sel.activity, extras)
         else:
@@ -326,12 +335,16 @@ def _sport_activity_text(
     d = result["drift"]
     if "drift_bpm" in d:
         pw = d.get("pw_hr_pct")
+        if "decoupling_note" in d:
+            coupling = f"decoupling {d['decoupling_note']}"
+        else:
+            coupling = f"Pa:HR {fmt.num(d['decoupling_pct'], 1)} %" + (
+                f", Pw:HR {fmt.num(pw, 1)} %" if pw is not None else ""
+            )
         lines.append(
             f"drift (after {d['skip_s'] / 60:.0f} min, {fmt.duration(d['window_s'])}): HR "
-            f"{d['first']['hr']} -> {d['second']['hr']} ({d['drift_bpm']:+} bpm), "
-            f"Pa:HR {fmt.num(d['decoupling_pct'], 1)} %"
-            + (f", Pw:HR {fmt.num(pw, 1)} %" if pw is not None else "")
-            + f" (ascent {d['first']['ascent_m']:.0f} / {d['second']['ascent_m']:.0f} m)"
+            f"{d['first']['hr']} -> {d['second']['hr']} ({d['drift_bpm']:+} bpm), {coupling}"
+            f" (ascent {d['first']['ascent_m']:.0f} / {d['second']['ascent_m']:.0f} m)"
         )
     else:
         lines.append(f"drift: {d.get('note')}")
@@ -447,9 +460,9 @@ def _rep_table(reps: list[dict[str, Any]], *, with_date: bool = False) -> str:
         ("resp", "breath"),
         ("power", "W"),
     ]
-    if any("top_dist_m" in r for r in reps):
+    if any("top_m" in r for r in reps):
         for row, r in zip(rows, reps, strict=True):
-            row["top"] = fmt.num(r.get("top_dist_m"))
+            row["top"] = fmt.num(r.get("top_m"))
             row["cut"] = fmt.num(r.get("cut_s"))
         cols += [("top", "top m"), ("cut", "cut s")]
     return fmt.table(rows, cols)
@@ -488,7 +501,7 @@ def _lat_lon(text: str) -> tuple[float, float] | None:
     ),
     group="session",
     sports=("run",),
-    outputs=("top", "reps", "top_dist_m", "cut_s", "summary"),
+    outputs=("top", "reps", "top_m", "top_reached", "cut_s", "summary"),
     doc="docs/analysis/session.md#hill-reps-cut-at-the-top",
 )
 @app.command()
@@ -593,8 +606,14 @@ def intervals(
             where = f"the end of lap {top['lap']}" if top["lap"] else "the given point"
             lines.append(
                 f"each rep ends where it comes closest to {where} ({top['lat']:.5f},"
-                f" {top['lon']:.5f}); top = metres from it there, cut = seconds removed"
+                f" {top['lon']:.5f}) in its second half; top = metres from it there, cut ="
+                f" seconds removed"
             )
+            short = [str(r["n"]) for r in result["reps"] if r.get("top_reached") is False]
+            if short:
+                lines.append(
+                    f"rep {', '.join(short)} did not get within {iv.TOP_REACHED_M:.0f} m of it"
+                )
         lines.append(_rep_table(result["reps"]))
         s = result["summary"]
         lines.append(

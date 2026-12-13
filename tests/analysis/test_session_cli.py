@@ -183,12 +183,29 @@ def test_activity_for_a_ride(env, data) -> None:
     assert "km/h" in text and "NP 200" in text
     run = run_json("activity", "602")
     assert "sport" not in run and "power" not in run
+    assert len(out["splits"]) == 6  # 28.8 km in 5 km splits
+    assert out["splits"][0]["end_m"] == 5000 and "splits (5000 m)" in text
+    assert len(run_json("activity", "604", "--split-m", "1000")["splits"]) == 29
+    assert runner.invoke(app, ["activity", "604", "--split-m", "0"]).exit_code == 2
+
+
+@pytest.mark.db
+def test_a_run_is_byte_identical_with_the_default_split(env, data) -> None:
+    for extra in ([], ["--json"]):
+        default = runner.invoke(app, ["activity", "602", *extra])
+        explicit = runner.invoke(app, ["activity", "602", "--split-m", "1000", *extra])
+        assert default.exit_code == explicit.exit_code == 0
+        assert default.output == explicit.output
+    assert "splits (1000 m)" in runner.invoke(app, ["activity", "602"]).output
 
 
 @pytest.mark.db
 def test_intervals_top_options(env, data) -> None:
     out = run_json("intervals", "605", "--top-lap", "3")
     assert [r["cut_s"] for r in out["reps"]] == [0, 20, 0] and out["top"]["lap"] == 3
+    assert all(r["top_reached"] for r in out["reps"])
+    far = run_text("intervals", "605", "--top-point", "10.00629,20.0")  # 100 m past the top
+    assert "rep 1, 2, 3 did not get within 30 m" in far
     assert "top m" in run_text("intervals", "605", "--top-lap", "3")
     plain = run_json("intervals", "605")
     assert "top" not in plain and "cut_s" not in plain["reps"][0]
@@ -198,3 +215,15 @@ def test_intervals_top_options(env, data) -> None:
     assert runner.invoke(app, ["intervals", "605", "--top-point", "north"]).exit_code == 2
     res = runner.invoke(app, ["intervals", "605", "--top-lap", "30"])
     assert res.exit_code == 1 and "no lap 30" in res.output
+
+
+@pytest.mark.db
+def test_activity_for_a_hike_has_no_pa_hr(env, conn) -> None:
+    phases = [
+        Phase(1500, speed=1.1, hr=130, grade=0.2, power=None, cad=100),
+        Phase(1500, speed=2.2, hr=120, power=None, cad=110),
+    ]
+    put_activity(conn, 606, records(phases), type_key="hiking")
+    text = run_text("activity", "606")
+    assert "-7.5 bpm" in text and "Pa:HR" not in text and "terrain sets the pace" in text
+    assert "splits (1000 m)" in text and "m/h" in text
