@@ -11,11 +11,14 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import time
 from pathlib import Path
+from typing import Annotated
 from zoneinfo import ZoneInfo
 
-from pydantic import Field
+from pydantic import Field, field_validator
+from pydantic_settings import NoDecode
 
 from thresy.config import CoachSettings, Settings, get_settings
+from thresy.garmin import feeds as garmin_feeds
 
 
 class SyncSettings(CoachSettings):
@@ -60,6 +63,27 @@ class SyncSettings(CoachSettings):
     own event)."""
     sync_backfill_pause_s: float = Field(2.0, ge=0)
     """Pause before every Garmin request of ``coach sync backfill``."""
+    sync_feeds: Annotated[tuple[str, ...] | None, NoDecode] = None
+    """Garmin feeds to fetch (:mod:`thresy.garmin.feeds`): ``all`` (default) or a comma list
+    of feed names."""
+    sync_feeds_exclude: Annotated[tuple[str, ...], NoDecode] = ()
+    """Garmin feeds never to fetch, comma separated (applied after ``COACH_SYNC_FEEDS``)."""
+    sync_feeds_per_pass: int = Field(10, ge=0)
+    """At most this many feed requests per pass (0 switches the feeds off in passes)."""
+
+    @field_validator("sync_feeds", mode="before")
+    @classmethod
+    def _split_feeds(cls, value: object) -> object:
+        if isinstance(value, str | list | tuple):
+            return garmin_feeds.parse_names(value)
+        return value
+
+    @field_validator("sync_feeds_exclude", mode="before")
+    @classmethod
+    def _split_exclude(cls, value: object) -> object:
+        if isinstance(value, str | list | tuple):
+            return garmin_feeds.parse_names(value) or ()
+        return value
 
 
 @dataclass(frozen=True)
@@ -93,6 +117,14 @@ class SyncConfig:
     backfill_pause_s: float = 2.0
     backfill_chunk_days: int = 28
     backfill_max_rate_limits: int = 5
+    feeds_include: tuple[str, ...] | None = None
+    """``COACH_SYNC_FEEDS``: the feed names to fetch, ``None`` for all."""
+    feeds_exclude: tuple[str, ...] = ()
+    feeds_per_pass: int = 10
+    feeds_max_bytes: int = 2_000_000
+    """A payload larger than this (as JSON) is not stored."""
+    feeds_max_attempts: int = 3
+    """Attempts of one activity feed for one activity before giving up on it."""
     lock_retry_s: float = 30
     """While another poller holds the lock, try again this often."""
     db_retry_s: float = 30
@@ -128,8 +160,16 @@ class SyncConfig:
             rate_limit_backoff_max_s=s.sync_rate_limit_backoff_max_s,
             fail_event_after=s.sync_fail_event_after,
             backfill_pause_s=s.sync_backfill_pause_s,
+            feeds_include=s.sync_feeds,
+            feeds_exclude=s.sync_feeds_exclude,
+            feeds_per_pass=s.sync_feeds_per_pass,
         )
 
     @property
     def has_credentials(self) -> bool:
         return bool(self.garmin_email and self.garmin_password)
+
+    @property
+    def feeds(self) -> tuple[garmin_feeds.Feed, ...]:
+        """The enabled Garmin feeds, in priority order."""
+        return garmin_feeds.select(self.feeds_include, self.feeds_exclude)
