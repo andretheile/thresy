@@ -90,7 +90,12 @@ def mentions(root: Any) -> list[tuple[str, list[str]]]:
 
 def test_the_workspace_files_are_read() -> None:
     names = {p.relative_to(WORKSPACE).as_posix() for p in FILES}
-    assert {"AGENTS.md", "playbooks/post-run.md", "playbooks/race-prep.md"} <= names
+    assert {
+        "AGENTS.md",
+        "playbooks/post-session.md",
+        "playbooks/race-prep.md",
+        "playbooks/sports/run.md",
+    } <= names
 
 
 def test_every_command_named_in_the_workspace_exists(root) -> None:

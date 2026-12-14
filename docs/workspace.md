@@ -16,13 +16,18 @@ AGENTS.md            the brief, loaded into every session (CLAUDE.md contains on
 playbooks/
   chat.md            answering a message                       named by the bridge's chat prompt
   morning-briefing.md                                          named by the briefing prompt
-  post-run.md        debrief after an upload                   named by the debrief prompt
-  week-plan.md       planning a week or block                  read on demand
+  post-session.md    debrief after an upload, any sport        named by the debrief prompt
+  week-plan.md       planning a week or block, several sports  read on demand
   race-prep.md       deciding, preparing, racing, recovering   read on demand
   routes.md          planning a route, reading one sent        read on demand
   onboarding.md      a new athlete with empty memory           read on demand
   scripts.md         writing and keeping analysis scripts      read on demand
   cycle.md           the menstrual cycle (opt-in)              read on demand
+  sports/            one per sport: metrics, thresholds,       read before analysing or
+    run.md           sessions and what to look at, planning,   planning a session of it
+    ride.md          common mistakes (strength.md covers
+    swim.md          climbing and mobility too)
+    strength.md
 memory/              athlete.md, places.md, fitness.md, preferences.md, goals.md, journal.md
 scripts/             analysis scripts the coach keeps (see "Kept analysis scripts")
 out/                 files the agent makes (plots); `coach send` accepts files only from here
@@ -33,12 +38,25 @@ inbox/<date>/        files the athlete sent (the bridge writes them)
 missing (the bridge also creates `out/` and `inbox/` at start), so the template does not ship
 them.
 
+`AGENTS.md`, `CLAUDE.md` and `playbooks/` belong to the template: every `coach workspace init`
+(the bridge runs it at each start) replaces them with the template's version, and removes the
+files a newer template has retired, so a renamed playbook leaves no stale copy the coach might
+still follow. In 0.3.0 `playbooks/post-run.md` became `playbooks/post-session.md`; the first
+start after the upgrade reports `removed  playbooks/post-run.md (retired from the template; now
+playbooks/post-session.md)` (`"removed"` in `--json`). Memory, scripts and everything else the
+agent wrote are never touched.
+
+The coach's sports are `COACH_SPORTS` (`run` unless set; docs/bridge.md). The brief opens with
+them, the debrief and the week plan are written for any of them, and each sport's specifics live
+in its playbook under `playbooks/sports/`; with the default the coach reads as the running coach
+it was.
+
 ## Who reads what
 
 - **`AGENTS.md`** is in the context of every run on every harness (Claude Code through the
   `CLAUDE.md` import, Codex and Cursor natively). Its length is paid on every run, so it holds
   only what every run needs: the situation, how the coach knows things, the judgment calls that
-  go wrong, how it talks, the bridge mechanics, memory and limits (about 2,500 words now). It
+  go wrong, how it talks, the bridge mechanics, memory and limits (about 3,200 words now). It
   explains reasons rather than issuing bare rules, so the coach can apply them to cases they do
   not name.
 - **Playbooks** are read when a prompt names one (`Follow playbooks/chat.md.`) or when the brief

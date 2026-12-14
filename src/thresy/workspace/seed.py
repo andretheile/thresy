@@ -43,7 +43,7 @@ AGENT_OWNED: tuple[str, ...] = ("memory", "scripts", "out", "inbox")
 """Paths seeded once (or created empty, :data:`CREATED_DIRS`) and never touched again."""
 CREATED_DIRS: tuple[str, ...] = ("out", "inbox", "scripts")
 """Directories created (empty) whenever they are missing; their content is never written."""
-RETIRED: dict[str, str] = {}
+RETIRED: dict[str, str] = {"playbooks/post-run.md": "playbooks/post-session.md"}
 """Files earlier templates had and this one has not, with what replaced them. A later run removes
 them from the workspace: they were template-owned, so every run overwrote them anyway (an edit
 of the agent's never lasted), and a stale copy would still look like a playbook to follow."""

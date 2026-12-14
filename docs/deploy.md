@@ -297,15 +297,16 @@ and `coach route plan` says what to set.
    `COACH_TELEGRAM_CHAT_IDS=0`, send the bot a message and look for "dropped an update from chat
    <id>" in `docker compose logs bridge`.
 4. Put it into `COACH_TELEGRAM_CHAT_IDS`. Several ids are comma-separated; **the first one
-   receives the proactive messages** (morning briefing, run debriefs, warnings).
+   receives the proactive messages** (morning briefing, debriefs, warnings).
 
 ## 11. The coach workspace and the athlete's memory
 
 The bridge's start script runs `coach workspace init` before the chat loop: on the first start it
 copies the template from the image (`AGENTS.md`, `CLAUDE.md`, `playbooks/`, a `memory/` skeleton,
 `out/`, `inbox/`, an empty `scripts/`) into the `workspace` volume; on later starts it updates
-only `AGENTS.md`, `CLAUDE.md` and `playbooks/` and never touches `memory/`, `scripts/` or
-anything else the agent created.
+only `AGENTS.md`, `CLAUDE.md` and `playbooks/`, removes playbooks the template has retired
+(0.3.0: `playbooks/post-run.md`, now `playbooks/post-session.md`), and never touches `memory/`,
+`scripts/` or anything else the agent created.
 
 The athlete's own memory files (profile, physiology and paces, preferences, goals; written for
 this athlete, never committed) go into `memory/`. Keep them on the server outside git, for

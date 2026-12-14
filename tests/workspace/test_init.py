@@ -383,3 +383,22 @@ def test_retired_template_files_are_removed(tmp_path, monkeypatch):
     monkeypatch.setitem(seed.RETIRED, "playbooks/chat.md", "playbooks/new.md")
     assert init_workspace(workspace, template).removed == []
     assert (workspace / "playbooks" / "chat.md").is_file()
+
+
+def test_the_packaged_template_has_what_the_bridge_and_the_brief_name() -> None:
+    """The bridge's prompts name playbooks of the template, the brief one per sport; a retired
+    file is gone from the template and its replacement is there."""
+    from thresy.bridge import prompts
+    from thresy.workspace import seed
+
+    playbooks = seed.TEMPLATE_DIR / "playbooks"
+    for name in (prompts.CHAT_PLAYBOOK, prompts.BRIEFING_PLAYBOOK, prompts.DEBRIEF_PLAYBOOK):
+        assert (playbooks / name).is_file(), name
+    brief = (seed.TEMPLATE_DIR / "AGENTS.md").read_text("utf-8")
+    debrief = (playbooks / prompts.DEBRIEF_PLAYBOOK).read_text("utf-8")
+    assert "`playbooks/sports/run.md`" in brief and "`playbooks/sports/run.md`" in debrief
+    for sport in ("run", "ride", "swim", "strength"):
+        assert (playbooks / "sports" / f"{sport}.md").is_file(), sport
+        assert f"{sport}.md`" in brief and f"{sport}.md`" in debrief, sport
+    for old, new in seed.RETIRED.items():
+        assert not (seed.TEMPLATE_DIR / old).exists() and (seed.TEMPLATE_DIR / new).is_file()
