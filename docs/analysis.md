@@ -38,6 +38,12 @@ Conventions shared by every command:
 - **Times.** Timer time (watch pauses excluded) unless a field says `elapsed`. A gap of more
   than 10 s between two records counts as a pause. Standing still means speed below 0.5 m/s;
   averages of cadence and power use samples at 1 m/s or faster.
+- **Sports.** Commands over a period take `--sport` as families separated by commas
+  (`run,ride`) or `all`, and count every sport by default; `weeks` and `list` keep runs as
+  their default, as they always had. A bad family exits with code 2; JSON `sport` is `"all"`
+  or the list of families. Evaluations that work on one family at a time (`bests`, `records`,
+  `efficiency`, `heat`, `terrain`, `fitness`) take one family, run by default, and say which
+  they cover; `thresholds-estimate` covers run, ride and swim unless `--sport` names one.
 - **Hard sessions** are judged by one rule set everywhere (`hrv`, `readiness`, `quality`,
   `load`): [Hard sessions](#hard-sessions).
 

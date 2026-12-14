@@ -230,7 +230,7 @@ def period_zones(
     *,
     days: int,
     end: date,
-    sports: Sequence[str] | None = ("run",),
+    sports: Sequence[str] | None = None,
     own: bool = False,
     limit: int = OWN_LIMIT,
     hr_model: str | None = None,

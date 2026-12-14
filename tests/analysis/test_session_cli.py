@@ -134,6 +134,7 @@ def test_zones(env, conn, data) -> None:
     assert "HR zones" in run_text("zones", "602")
     period = run_json("zones", "--days", "14")
     assert period["source"] == "garmin" and period["activities"] == 0
+    assert period["sport"] == "all"  # every sport by default, like every period
     own = run_json("zones", "--days", "14", "--own", "--sport", "all")
     assert own["source"] == "own" and own["activities"] == 0
     assert runner.invoke(app, ["zones", "602", "--days", "7"]).exit_code == 2
@@ -149,6 +150,8 @@ def test_effort(env, data) -> None:
     assert "TRIMP" in run_text("effort", "604")
     period = run_json("effort", "--days", "7", "--sport", "all")
     assert period["totals"]["n"] == 0 and period["sessions"] == []
+    assert run_json("effort", "--days", "7")["sport"] == "all"
+    assert run_json("effort", "--days", "7", "--sport", "run")["sport"] == ["run"]
     assert runner.invoke(app, ["effort", "604", "--sex", "x"]).exit_code == 2
     assert runner.invoke(app, ["effort", "604", "--days", "7"]).exit_code == 2
     assert runner.invoke(app, ["effort", "--days", "7", "--sport", "run,swimrun"]).exit_code == 2

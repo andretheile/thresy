@@ -1332,13 +1332,8 @@ DaysOption = Annotated[
 ]
 SportOption = Annotated[
     str | None,
-    typer.Option("--sport", help="With --days: families, comma-separated, or all (default run)."),
+    typer.Option("--sport", help="With --days: families, comma-separated, or all (default: all)."),
 ]
-
-
-def _period_sports(sport: str | None, json_out: bool) -> list[str] | None:
-    """The families of --sport with --days (None: every family); runs without the option."""
-    return c.sports(sport, json_out) if sport is not None else ["run"]
 
 
 @catalog.evaluation(
@@ -1394,7 +1389,7 @@ def zones(
         raise fail("--days must be at least 1", as_json=json_out, code=2)
     if limit < 1:
         raise fail("--limit must be at least 1", as_json=json_out, code=2)
-    families = _period_sports(sport, json_out)
+    families = c.sports(sport, json_out)
     if days is not None:
         with c.session(json_out) as conn:
             result = sz.period_zones(
@@ -1522,7 +1517,7 @@ def effort(
         raise fail("--sport goes with --days", as_json=json_out, code=2)
     if days is not None and days < 1:
         raise fail("--days must be at least 1", as_json=json_out, code=2)
-    families = _period_sports(sport, json_out)
+    families = c.sports(sport, json_out)
     if days is not None:
         with c.session(json_out) as conn:
             result = ef.period_effort(conn, days=days, end=c.today(), sports=families, sex=sex)

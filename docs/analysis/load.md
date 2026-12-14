@@ -28,7 +28,7 @@ Common to the group:
   training load (no heart rate, some sports, old imports) counts as 0; every total says how
   many such activities it holds (`without_load`).
 - **Sports.** `--sport` takes families separated by commas (`run,ride`) or `all`; the default
-  is every family (`weeks` keeps runs as its default). Totals come with a per-sport breakdown
+  is every family, except `weeks`, which keeps runs ([conventions](../analysis.md)). Totals come with a per-sport breakdown
   (`per_sport`, the sport with the most time first).
 - **Totals** have the same keys everywhere: `activities`, `distance_km`, `time_s`, `ascent_m`,
   `training_load`, `without_load`.

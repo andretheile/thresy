@@ -220,7 +220,7 @@ def period_effort(
     *,
     days: int,
     end: date,
-    sports: Sequence[str] | None = ("run",),
+    sports: Sequence[str] | None = None,
     sex: str = "m",
 ) -> dict[str, Any]:
     """Every session of the ``days`` days up to ``end`` of the families ``sports`` (None: every

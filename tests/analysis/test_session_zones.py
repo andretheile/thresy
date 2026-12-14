@@ -80,13 +80,13 @@ def test_period_from_garmin_summaries(conn) -> None:
         1010, type_key="road_biking", start_local=f"{D} 10:00:00", start_gmt=f"{D} 09:00:00"
     )
     store.upsert_activity(conn, ride | {"hrTimeInZone_1": 999.0}, source="test")
-    out = sz.period_zones(conn, days=7, end=D)
+    out = sz.period_zones(conn, days=7, end=D, sports=["run"])
     assert out["source"] == "garmin" and out["activities"] == 2
     assert [z["time_s"] for z in out["hr"]["zones"]] == [200, 400, 600, 800, 1000]
     assert out["hr"]["activities"] == 2 and out["hr"]["total_s"] == 3000
     assert out["hr"]["zones"][4]["share"] == pytest.approx(1000 / 3000, abs=0.001)
     assert out["power"]["activities"] == 1 and out["power"]["total_s"] == 300
-    every = sz.period_zones(conn, days=7, end=D, sports=None)
+    every = sz.period_zones(conn, days=7, end=D)  # every sport by default
     assert every["activities"] == 3 and every["hr"]["zones"][0]["time_s"] == 200 + 999
     assert out["sport"] == ["run"] and every["sport"] == "all"
 
