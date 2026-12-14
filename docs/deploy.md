@@ -425,6 +425,9 @@ docker compose exec bridge coach runner check --isolation
 docker image prune                    # removes only dangling images
 ```
 
+Steps a release needs once beyond these (0.3.0: `coach sync scrub`) are in CHANGELOG.md, under
+that version's "Upgrade notes".
+
 To upgrade only the agent CLI, change `AGENT_CLI_VERSION` in `.env`, then
 `docker compose build bridge && docker compose up -d`. The `migrate`, `sync` and `backup`
 services use the same image and are recreated as well.

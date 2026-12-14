@@ -191,7 +191,7 @@ by applications that identify themselves, and forbids bulk downloading, offline 
 the use the policy permits ("Normal interactive viewing ... where the client requests only the
 tiles needed for the current viewport"), so it uses them by default and complies:
 
-- an identifying User-Agent, `Thresy/<version> (self-hosted running coach)`, with no personal data;
+- an identifying User-Agent, `Thresy/<version> (self-hosted endurance coach)`, with no personal data;
 - the exact URL the policy names, over HTTPS;
 - at most 16 tiles per picture (the zoom is lowered until the route fits), only the tiles the
   picture shows, fetched one after the other;

@@ -44,7 +44,7 @@ from thresy.tools.route import FOOT, RouteError, RouteSettings, Track
 log = logging.getLogger(__name__)
 
 TIMEOUT_S = 30.0
-USER_AGENT = f"Thresy/{__version__} (self-hosted running coach)"
+USER_AGENT = f"Thresy/{__version__} (self-hosted endurance coach)"
 ORS_ATTRIBUTION = "© openrouteservice.org by HeiGIT | Map data © OpenStreetMap contributors"
 ORS_MAX_WAYPOINTS = 50
 ORS_MAX_ROUND_TRIP_M = 100_000.0

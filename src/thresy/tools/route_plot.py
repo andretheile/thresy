@@ -50,7 +50,7 @@ MIN_ZOOM, MAX_ZOOM = 8, 17
 TILE_PX = 256
 TILE_TIMEOUT_S = 10.0
 DEFAULT_FRESH_S = 7 * 86400
-USER_AGENT = f"Thresy/{__version__} (self-hosted running coach)"
+USER_AGENT = f"Thresy/{__version__} (self-hosted endurance coach)"
 TILE_LIGHTEN = 0.35
 """Share of white blended into the tiles, so the route stands out."""
 REFUSED = (401, 403, 418, 429)
