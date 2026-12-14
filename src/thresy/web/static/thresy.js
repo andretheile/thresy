@@ -1,7 +1,7 @@
 // Comfort only: every page works without this script.
 //  * the theme switch (system -> light -> dark), remembered in this browser;
 //  * tooltips for chart marks (their <title> text, shown faster and on touch);
-//  * a crosshair across the three charts of a run, with the values under it.
+//  * a crosshair across the charts of one activity, with the values under it.
 (function () {
   "use strict";
   var root = document.documentElement;
@@ -65,7 +65,7 @@
   });
   window.addEventListener("scroll", function () { tip.hidden = true; }, { passive: true });
 
-  // -- crosshair over the charts of one run --------------------------------------------------
+  // -- crosshair over the charts of one activity ---------------------------------------------
   var dataEl = document.getElementById("profile-data");
   if (!dataEl) return;
   var data;
@@ -94,10 +94,12 @@
     });
     if (readout) {
       while (readout.firstChild) readout.removeChild(readout.firstChild);
-      var parts = [["km", (Math.round(km * 10) / 10).toString(), ""]];
-      for (var k = 0; k < 3; k++) {
-        var key = ["pace", "hr", "alt"][k];
-        parts.push([data.labels[k], data[key][i], data.units[k]]);
+      // x: kilometres on a run; other sports may name their axis and format it (a time)
+      var x = data.xs ? data.xs[i] : (Math.round(km * 10) / 10).toString();
+      var parts = [[data.x_label || "km", x, ""]];
+      var keys = data.keys || ["pace", "hr", "alt"];
+      for (var k = 0; k < keys.length; k++) {
+        parts.push([data.labels[k], data[keys[k]][i], data.units[k]]);
       }
       parts.forEach(function (p) {
         var span = document.createElement("span");

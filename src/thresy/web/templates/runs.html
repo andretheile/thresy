@@ -7,6 +7,7 @@
     {% if total %}<p class="sub">{{ total }}</p>{% endif %}
   </div>
 </div>
+{{ m.sport_tabs(filters) }}
 {% if years|length > 1 %}
 <nav class="year-tabs" aria-label="{{ L.t('nav_runs') }}">
   {% for y in years %}

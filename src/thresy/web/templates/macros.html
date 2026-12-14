@@ -106,3 +106,35 @@
   {% endfor %}
 </ul>
 {%- endmacro %}
+
+
+{# The sport tabs above an activities list: every sport, then each family (Runs is the runs page). #}
+{% macro sport_tabs(filters) -%}
+{% if filters %}
+<nav class="year-tabs sport-tabs" aria-label="{{ L.t('sport_filter') }}">
+  {% for f in filters %}
+  {% set href = url("activities", sport=f.sport) %}
+  {% if href %}<a href="{{ href }}"{% if f.current %} aria-current="page"{% endif %}>{{ f.label }}</a>{% else %}<span{% if f.current %} aria-current="page"{% endif %}>{{ f.label }}</span>{% endif %}
+  {% endfor %}
+</nav>
+{% endif %}
+{%- endmacro %}
+
+{# Sessions of any sport; a session logged in chat has no page of its own. #}
+{% macro activity_list(rows) -%}
+<ul class="runs">
+  {% for r in rows %}
+  <li>
+    {% call link(None if r.manual else url(r.kind, id=r.id), "row") %}
+      <span class="cal" aria-hidden="true"><span class="d">{{ r.day }}</span><span class="m">{{ r.month }}</span></span>
+      <span class="what">
+        <span class="name">{{ r.name }}</span><span class="sr-only">{{ r.date_text }}</span>
+        <span class="facts"><span class="when">{{ r.weekday }}{% if r.start %} {{ r.start }}{% endif %}</span>{% if r.sport_label %}<span>{{ r.sport_label }}</span>{% endif %}{% if r.manual %}<span title="{{ L.t('logged_session_long') }}">{{ L.t("logged_session") }}</span>{% endif %}{% for f in r.facts %}<span>{{ f }}</span>{% endfor %}</span>
+      </span>
+      <span class="km">{{ r.big }}{% if r.unit %}<span class="u">{{ r.unit }}</span>{% endif %}</span>
+      {% if not r.manual %}{{ icon("chevron", "chev") }}{% endif %}
+    {% endcall %}
+  </li>
+  {% endfor %}
+</ul>
+{%- endmacro %}

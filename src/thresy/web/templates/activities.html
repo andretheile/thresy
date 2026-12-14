@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block main_class %}narrow{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ title }}</h1>
+    {% if total %}<p class="sub">{{ total }}</p>{% endif %}
+  </div>
+  {% call m.link(url("gear"), "aside more") %}{{ L.t("gear_link") }}{{ m.icon("chevron") }}{% endcall %}
+</div>
+{{ m.sport_tabs(filters) }}
+{% if years|length > 1 %}
+<nav class="year-tabs" aria-label="{{ L.t('nav_activities') }}">
+  {% for y in years %}
+  {% set href = url("activities", sport=sport, year=y.year) %}
+  {% if href %}<a href="{{ href }}"{% if y.current %} aria-current="page"{% endif %}>{{ y.year }}</a>{% else %}<span>{{ y.year }}</span>{% endif %}
+  {% endfor %}
+</nav>
+{% endif %}
+{% if months %}
+<div class="panel">
+  {% for mo in months %}
+  <section class="month" aria-label="{{ mo.name }}">
+    <div class="month-head"><h2>{{ mo.name }}</h2><span>{{ mo.total }}</span></div>
+    {{ m.activity_list(mo.rows) }}
+  </section>
+  {% endfor %}
+</div>
+{% else %}
+<p class="empty">{{ empty }}</p>
+{% endif %}
+{% endblock %}

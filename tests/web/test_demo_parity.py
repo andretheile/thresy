@@ -9,14 +9,14 @@ demo honest and checks the database queries of the dashboard against realistic d
 from __future__ import annotations
 
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 
 import numpy as np
 import pytest
 
 from thresy import db
-from thresy.web import pages
+from thresy.web import activities, pages
 from thresy.web.demo import DEMO_NOW, DEMO_ZONE, DemoSource
 from thresy.web.i18n import Lang
 from thresy.web.render import Renderer
@@ -127,15 +127,100 @@ def test_records_of_one_run(sources: Any) -> None:
     assert len(dbs.laps(run.id, first)) == len(demo.laps(run.id, first))
 
 
+def sport_ids(demo: DemoSource) -> dict[str, int]:
+    """The demo athlete's latest session of each kind, by Garmin type (with per-second data
+    where the kind has any)."""
+    latest: dict[str, dict[str, Any]] = {}
+    for a in demo.data.activities:
+        if a["has_records"] or not latest.get(a["type"], {}).get("has_records"):
+            latest[a["type"]] = a
+    return {k: a["id"] for k, a in latest.items()}
+
+
+def test_sports(sources: Any) -> None:
+    dbs, demo = sources
+    today = demo.today()
+    assert dbs.sport_counts() == demo.sport_counts()
+    assert len(demo.sport_counts()) >= 5
+    assert normalise(dbs.sport_weeks(today, 12)) == normalise(demo.sport_weeks(today, 12))
+    for sport in (None, "run", "ride", "swim", "walk", "strength", "climb"):
+        assert normalise(dbs.activity_years(sport)) == normalise(demo.activity_years(sport))
+        since = date(today.year, 1, 1)
+        a, b = dbs.sessions(sport, since, today), demo.sessions(sport, since, today)
+        assert normalise(a) == normalise(b), sport
+    for activity_id in sport_ids(demo).values():
+        assert dbs.activity(activity_id) == demo.activity(activity_id)
+        assert normalise(dbs.sport_extras(activity_id)) == normalise(demo.sport_extras(activity_id))
+        assert normalise(dbs.activity_extra(activity_id)) == normalise(
+            demo.activity_extra(activity_id)
+        )
+    swim = demo.activity(sport_ids(demo)["lap_swimming"])
+    assert swim is not None
+    assert normalise(dbs.lengths(swim.id)) == normalise(demo.lengths(swim.id))
+    extras = demo.sport_extras(swim.id)
+    assert normalise(dbs.swim(swim, extras)) == normalise(demo.swim(swim, extras))
+    assert normalise(dbs.gear()) == normalise(demo.gear())
+
+
+def test_records_and_summary_of_a_ride(sources: Any) -> None:
+    dbs, demo = sources
+    ride = demo.activity(sport_ids(demo)["indoor_cycling"])
+    assert ride is not None and ride.has_records
+    a, b = dbs.records(ride.id), demo.records(ride.id)
+    for col in ("t", "dist", "speed", "hr", "power", "cad_rpm", "timer"):
+        assert np.allclose(a[col].to_numpy(float), b[col].to_numpy(float), atol=0.05), col
+    extras = demo.sport_extras(ride.id)
+    from_db, from_demo = dbs.sport_summary(ride, extras, a), demo.sport_summary(ride, extras, b)
+    assert normalise(from_db["power"]) == normalise(from_demo["power"])
+    assert from_db["power"]["if_tss_source"] == "garmin"
+    assert len(from_db["splits"]) == len(from_demo["splits"])
+
+
 def strip_volatile(html: str) -> str:
     return re.sub(r'name="token" value="[^"]+"', "", html)
 
 
-@pytest.mark.parametrize("page", ["today", "trends", "races", "segments", "data", "runs", "run"])
+SPORT_PAGES = {
+    "activities": None,
+    "rides": "ride",
+    "swims": "swim",
+    "strength": "strength",
+    "indoor_cycling": None,
+    "road_biking": None,
+    "lap_swimming": None,
+    "hiking": None,
+    "strength_training": None,
+    "gear": None,
+}
+
+
+@pytest.mark.parametrize(
+    "page", ["today", "trends", "races", "segments", "data", "runs", "run", *SPORT_PAGES]
+)
 def test_pages_are_the_same(sources: Any, page: str) -> None:
     dbs, demo = sources
     renderer = Renderer(EN)
     run_id = next(a.id for a in dbs.runs() if a.has_records)
+    ids = sport_ids(demo)
+
+    def sport_page(s: Any, kind: str) -> tuple[str, dict[str, Any]]:
+        if kind in ids:
+            context = activities.activity_page(s, EN, ids[kind])
+        elif kind == "gear":
+            context = activities.gear_page(s, EN)
+            context["template"] = "gear.html"
+        else:
+            context = activities.activities_page(s, EN, SPORT_PAGES[kind], None)
+        assert context is not None
+        return context.pop("template"), context
+
+    if page in SPORT_PAGES:
+        template, from_db_context = sport_page(dbs, page)
+        _, from_demo_context = sport_page(demo, page)
+        from_db = strip_volatile(renderer.render(template, from_db_context))
+        from_demo = strip_volatile(renderer.render(template, from_demo_context))
+        assert from_db == from_demo
+        return
     build = {
         "today": ("overview.html", lambda s: pages.overview_page(s, EN, coach_name="Thresy")),
         "trends": ("trends.html", lambda s: pages.trends_page(s, EN)),

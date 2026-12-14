@@ -102,6 +102,14 @@
       {% else %}
       <p class="empty">{{ L.t("week_empty") }}</p>
       {% endif %}
+      {% if sport and sport.this_week %}
+      <div class="week-sports">
+        <p class="small muted">{{ L.t("week_by_sport") }} · <b>{{ sport.this_week_total }} h</b></p>
+        <ul class="legend">
+          {% for s in sport.this_week %}<li><i class="sw sw-s-{{ s.key }}"></i>{{ s.name }} <b>{{ s.time }}</b></li>{% endfor %}
+        </ul>
+      </div>
+      {% endif %}
     </section>
   </div>
 
@@ -185,6 +193,28 @@
       <p class="empty">{{ L.t("trends_empty") }}</p>
       {% endif %}
     </section>
+
+    {# -- hours by sport (only with more than one sport in these weeks) --------------------- #}
+    {% if sport %}
+    <section class="panel o-7" aria-labelledby="h-sports">
+      <div class="panel-head">
+        <h2 id="h-sports">{{ L.t("sport_hours") }}</h2>
+        {% call m.link(url("activities"), "aside more") %}{{ L.t("nav_activities") }}{{ m.icon("chevron") }}{% endcall %}
+      </div>
+      <p class="muted">{{ L.t("sport_hours_sub", n=sport.table|length) }}</p>
+      {{ sport.chart }}
+      <ul class="legend">
+        {% for s in sport.legend %}<li><i class="sw sw-s-{{ s.key }}"></i>{{ s.name }}{% if s.inside %} <span class="faint">({{ s.inside }})</span>{% endif %}</li>{% endfor %}
+      </ul>
+      <details class="table-view">
+        <summary>{{ L.t("show_table") }}</summary>
+        <div class="table-wrap"><table>
+          <thead><tr><th class="l">{{ L.t("col_week") }}</th>{% for c in sport.columns %}<th>{{ c }}</th>{% endfor %}<th>{{ L.t("col_total") }}</th></tr></thead>
+          <tbody>{% for r in sport.table %}<tr><td class="l">{{ r.week }}</td>{% for c in r.cells %}<td>{{ c }}</td>{% endfor %}<td>{{ r.total }}</td></tr>{% endfor %}</tbody>
+        </table></div>
+      </details>
+    </section>
+    {% endif %}
 
     {# -- recent runs --------------------------------------------------------------------- #}
     <section class="panel o-5" aria-labelledby="h-recent">

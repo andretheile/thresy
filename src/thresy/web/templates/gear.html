@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block main_class %}narrow{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ L.t("gear_title") }}</h1>
+</div>
+{% if any %}
+<div class="section gear">
+  {% for g in groups %}
+  <section class="panel" aria-labelledby="h-{{ g.key }}">
+    <div class="panel-head"><h2 id="h-{{ g.key }}">{{ g.title }}</h2></div>
+    {% if g.entries %}
+    <ul class="gear-list">
+      {% for it in g.entries %}
+      <li class="{% if it.retired %}is-retired{% endif %}">
+        <div class="what">
+          <span class="name">{{ it.name }}</span>{% if it.retired %} <span class="badge">{{ L.t("retired") }}</span>{% endif %}
+          <span class="facts">{% if it.model %}<span>{{ it.model }}</span>{% endif %}{% if it.uses %}<span>{{ it.uses }}</span>{% endif %}{% if it.since %}<span>{{ it.since }}</span>{% endif %}</span>
+        </div>
+        <div class="dist">
+          <span class="km">{{ it.km }}<span class="u">km</span></span>
+          {% if it.of_max %}<span class="of{% if it.over %} is-over{% endif %}">{{ it.of_max }}</span>{% endif %}
+        </div>
+        {% if it.meter %}<div class="gear-meter{% if it.over %} is-over{% endif %}">{{ it.meter }}</div>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="empty plain">{{ L.t(g.key + "_none") }}</p>
+    {% endif %}
+  </section>
+  {% endfor %}
+</div>
+{% else %}
+<p class="empty">{{ L.t("gear_none") }}</p>
+{% endif %}
+{% endblock %}

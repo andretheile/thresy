@@ -39,6 +39,9 @@ ROUTES = {
     ("/", "GET"): False,
     ("/runs", "GET"): False,
     ("/runs/{activity_id:int}", "GET"): False,
+    ("/activities", "GET"): False,
+    ("/activities/{activity_id:int}", "GET"): False,
+    ("/gear", "GET"): False,
     ("/trends", "GET"): False,
     ("/races", "GET"): False,
     ("/segments", "GET"): False,
@@ -70,6 +73,22 @@ def app_routes(app: Any) -> set[tuple[str, str]]:
                 if method != "HEAD":
                     out.add((route.path, method))
     return out
+
+
+SPORT_URLS = (
+    "/activities",
+    "/activities?sport=ride&year=2030",
+    "/activities?sport=run",
+    "/activities/7200031",  # the demo athlete's last pool swim
+    "/activities/7200032",  # a ride on the trainer, with power
+    "/activities/7200029",  # a ride outdoors
+    "/activities/7200026",  # a hike
+    "/activities/7200030",  # strength work
+    "/activities/7000577",  # a run: the run page
+    "/runs/7200032",  # a ride under the runs path: the ride page
+    "/gear",
+)
+"""The pages of every sport (the demo athlete's ids)."""
 
 
 def concrete(path: str) -> str:
@@ -698,6 +717,9 @@ def test_headers_on_every_response(make_app: Any) -> None:
         "/runs",
         "/runs/7000577",
         "/runs/1",
+        *SPORT_URLS,
+        "/activities/1",
+        "/activities?sport=nothing",
         "/trends",
         "/races",
         "/segments",
@@ -747,7 +769,8 @@ def test_pages_obey_the_content_security_policy(make_app: Any) -> None:
     _, app = make_app()
     c = client(app)
     login(c)
-    for url in ("/", "/runs", "/runs/7000577", "/trends", "/races", "/segments", "/data", "/login"):
+    urls = ("/", "/runs", "/runs/7000577", *SPORT_URLS, "/trends", "/races", "/segments", "/data")
+    for url in (*urls, "/login"):
         html = c.get(url).text
         assert not re.search(r"\sstyle=", html), url
         assert not re.search(r"\son[a-z]+=", html), url

@@ -22,6 +22,7 @@ from typing import Any
 
 from markupsafe import Markup, escape
 
+from thresy.sports import SPORTS as _FAMILIES
 from thresy.web.i18n import Lang
 
 FONT_W = 0.56
@@ -220,6 +221,85 @@ def weekly_volume(
         )
         if wk.get("longest_km"):
             tip += f", {lang.t('legend_long').lower()} {lang.num(wk['longest_km'], 1)} km"
+        svg.hit(left + i * band, top, band, ph, tip)
+    return svg.render()
+
+
+# -- hours by sport --------------------------------------------------------------------------------
+
+SPORT_HUES = ("run", "ride", "swim")
+"""Families with a colour of their own, fixed per family (``.s-run`` ...); every other family
+shares one neutral segment (``.s-other``). Run, ride and swim are told apart in both themes and
+under the common colour-vision deficiencies; no fourth hue is (see ``docs/web.md``)."""
+
+
+def sport_key(sport: str) -> str:
+    """The colour class of a family: its own for run, ride and swim, else ``other``."""
+    return sport if sport in SPORT_HUES else "other"
+
+
+def sport_hours(
+    weeks: list[dict[str, Any]], lang: Lang, *, w: float, h: float = 190, today: date
+) -> Markup:
+    """Stacked columns per week: the hours of each sport (from ``weeks`` with ``by_sport``),
+    run at the bottom, then ride, swim and the other families together on top, with a 2 px gap
+    between segments and a rounded top; the week in progress is drawn lighter. Labels: the
+    latest week and the biggest one."""
+    svg = Svg(w, h, label=lang.t("sport_hours"), cls="c-sports")
+    if not weeks:
+        return svg.render()
+    left, right, top, bottom = 30, 8, 18, 24
+    pw, ph = w - left - right, h - top - bottom
+    order = (*SPORT_HUES, "other")
+
+    def stack(wk: dict[str, Any]) -> list[tuple[str, float]]:
+        hours = dict.fromkeys(order, 0.0)
+        for p in wk["per_sport"]:
+            hours[sport_key(p["sport"])] += (p["time_s"] or 0) / 3600
+        return [(k, hours[k]) for k in order if hours[k] > 0]
+
+    stacks = [stack(wk) for wk in weeks]
+    totals = [sum(v for _, v in st) for st in stacks]
+    ticks = nice_ticks(0, max(max(totals), 4.0), 3)
+    ymax = ticks[-1]
+
+    def y(v: float) -> float:
+        return top + ph - v / ymax * ph
+
+    for t in ticks:
+        svg.line(left, y(t), w - right, y(t), "gridline" if t else "base")
+        svg.text(left - 6, y(t) + 4, lang.int(t), "tick", "end")
+    n = len(weeks)
+    band = pw / n
+    bw = min(24.0, band * 0.68)
+    biggest = max(range(n), key=lambda i: totals[i])
+    every = max(1, math.ceil(46 / band))
+    for i, (wk, st) in enumerate(zip(weeks, stacks, strict=True)):
+        x = left + i * band + (band - bw) / 2
+        current = i == n - 1 and wk["to"] >= today and (wk["to"] - wk["from"]).days < 6
+        partial = " is-partial" if current else ""
+        below = 0.0
+        for k, (key, hours) in enumerate(st):
+            cls = f"bar-sport s-{key}{partial}"
+            y_base = y(below) - (2 if k else 0)
+            y_top = y(below + hours)
+            if k == len(st) - 1:
+                svg.bar_up(x, y_top, bw, y_base, cls)
+            elif y_base - y_top > 0.5:
+                svg.rect(x, y_top, bw, y_base - y_top, cls)
+            below += hours
+        if (i == n - 1 or i == biggest) and totals[i] > 0:
+            svg.text(x + bw / 2, y(totals[i]) - 6, lang.hm_short(totals[i] * 3600), "val", "middle")
+        if (n - 1 - i) % every == 0:
+            svg.text(x + bw / 2, h - 6, lang.day_month(wk["from"]), "tick", "middle")
+        parts = [
+            f"{lang.t('sport_' + p['sport']) if p['sport'] in _FAMILIES else lang.t('sport_other')}"
+            f" {lang.hm_short(p['time_s'])}"
+            for p in wk["per_sport"]
+            if p["time_s"]
+        ]
+        tip = f"{lang.t('week_no', n=wk['week'])} · {lang.day_month(wk['from'])}: "
+        tip += f"{lang.hm_short(totals[i] * 3600)} h" + (f" ({', '.join(parts)})" if parts else "")
         svg.hit(left + i * band, top, band, ph, tip)
     return svg.render()
 
@@ -811,9 +891,11 @@ def profile(
     area: bool = False,
     domain: tuple[float, float] | None = None,
     chart_id: str,
+    x_fmt: Callable[[float], str] | None = None,
 ) -> Markup:
-    """One measure over the distance of a run (pace, heart rate or altitude); the three share
-    the distance axis and a crosshair (``data-profile``)."""
+    """One measure over the distance of a run (pace, heart rate or altitude); the charts of one
+    activity share the x axis and a crosshair (``data-profile``). ``x_fmt`` labels the x axis
+    (kilometres by default; minutes as a clock for an activity without distance)."""
     svg = Svg(w, h, label=label, cls=f"c-profile c-{kind}")
     pts = [(x, v) for x, v in zip(x_km, values, strict=True) if v is not None and not math.isnan(v)]
     if len(pts) < 2:
@@ -844,7 +926,8 @@ def profile(
     xt = nice_ticks(0, xmax, 4 if w < 500 else 8)
     for t in xt:
         if t <= xmax + 1e-9:
-            svg.text(X(t), h - 5, lang.num(t, 0 if t == int(t) else 1), "tick", "middle")
+            label = x_fmt(t) if x_fmt else lang.num(t, 0 if t == int(t) else 1)
+            svg.text(X(t), h - 5, label, "tick", "middle")
     line: list[tuple[float, float] | None] = []
     prev = None
     for x, v in zip(x_km, values, strict=True):

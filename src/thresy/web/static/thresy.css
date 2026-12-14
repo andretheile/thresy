@@ -39,6 +39,10 @@
   --attention-bg: #fbefd9;
   --attention-rule: #e7a33a;
   --good: #1f7a3d;
+  --sport-run: var(--accent);
+  --sport-ride: #257de0;
+  --sport-swim: #00b894;
+  --sport-other: #c9c5ba;
   --shadow: 0 1px 0 rgba(22, 22, 20, 0.04), 0 8px 24px -16px rgba(22, 22, 20, 0.18);
   --radius: 20px;
   --radius-s: 12px;
@@ -81,6 +85,9 @@
     --attention-bg: #2c2214;
     --attention-rule: #b8801f;
     --good: #4cc274;
+    --sport-ride: #338ced;
+    --sport-swim: #00a888;
+    --sport-other: #55534d;
     --shadow: 0 1px 0 rgba(0, 0, 0, 0.3);
   }
 }
@@ -115,6 +122,9 @@
   --attention-bg: #2c2214;
   --attention-rule: #b8801f;
   --good: #4cc274;
+  --sport-ride: #338ced;
+  --sport-swim: #00a888;
+  --sport-other: #55534d;
   --shadow: 0 1px 0 rgba(0, 0, 0, 0.3);
 }
 
@@ -511,6 +521,34 @@ main.narrow { max-width: 940px; }
 }
 .year-tabs a[aria-current="page"] { background: var(--ink); color: var(--bg); box-shadow: none; }
 .year-tabs a:hover { text-decoration: none; color: var(--ink); }
+.sport-tabs { margin-bottom: 10px; }
+.sport-tabs span { padding: 6px 14px; border-radius: 999px; font-weight: 600; color: var(--ink-2); }
+.sport-tabs span[aria-current="page"] { background: var(--ink); color: var(--bg); }
+.page-head .more { margin-left: auto; }
+.week-sports { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.week-sports .legend { margin-top: 6px; }
+
+.gear-list { list-style: none; margin: 0; padding: 0; }
+.gear-list li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: center;
+  padding: 12px 0; border-top: 1px solid var(--rule);
+}
+.gear-list li:first-child { border-top: 0; padding-top: 0; }
+.gear-list .name { font-weight: 600; }
+.gear-list .facts { display: block; font-size: 13px; color: var(--ink-2); }
+.gear-list .facts > * + *::before { content: "·"; margin: 0 6px; color: var(--ink-3); }
+.gear-list .dist { text-align: right; }
+.gear-list .km { display: block; font-size: 19px; font-weight: 680; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.gear-list .km .u { font-size: 12px; color: var(--ink-2); font-weight: 600; margin-left: 2px; }
+.gear-list .of { font-size: 12.5px; color: var(--ink-2); }
+.gear-list .of.is-over { color: var(--attention); font-weight: 600; }
+.gear-meter { grid-column: 1 / -1; }
+.gear-meter svg { width: 180px; height: 8px; }
+.gear-meter.is-over .meter-fill { fill: var(--attention-rule); }
+.gear-list li.is-retired .name, .gear-list li.is-retired .km { color: var(--ink-2); }
+.gear-list li.is-retired .gear-meter { opacity: 0.5; }
+.section.gear { display: grid; gap: 16px; }
+
 .month + .month { margin-top: 26px; }
 .month-head { display: flex; align-items: baseline; justify-content: space-between; margin: 0 4px 6px; }
 .month-head h2 { font-size: 17px; }
@@ -577,6 +615,17 @@ details.table-view .table-wrap { max-height: 360px; overflow-y: auto; }
 .bar-rest-soft { fill: var(--rest-soft); }
 .bar-accent-soft.rest { fill: var(--rest-soft); }
 .today-wash { fill: var(--accent-wash); }
+/* Sports: run, ride and swim have a colour each (fixed per family, validated together in both
+   themes and for colour-vision deficiencies); every other family shares the neutral one. */
+.bar-sport.s-run { fill: var(--sport-run); }
+.bar-sport.s-ride { fill: var(--sport-ride); }
+.bar-sport.s-swim { fill: var(--sport-swim); }
+.bar-sport.s-other { fill: var(--sport-other); }
+.bar-sport.is-partial { fill-opacity: 0.6; }
+.sw-s-run { background: var(--sport-run); }
+.sw-s-ride { background: var(--sport-ride); }
+.sw-s-swim { background: var(--sport-swim); }
+.sw-s-other { background: var(--sport-other); }
 .ln-accent { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .ln-rest { fill: none; stroke: var(--rest); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .ln-muted { fill: none; stroke: var(--ink-3); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
@@ -769,6 +818,7 @@ details.table-view .table-wrap { max-height: 360px; overflow-y: auto; }
   .o-4 { order: 4; }
   .o-5 { order: 5; }
   .o-6 { order: 6; }
+  .o-7 { order: 7; }
 }
 
 @media (min-width: 600px) {
