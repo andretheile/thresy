@@ -4,7 +4,7 @@ This document is the contract that every work package implements against. If you
 
 ## What we are building
 
-A self-hosted running coach, one athlete per deployment. It syncs Garmin data into Postgres, and an AI coding agent answers chat messages and sends proactive messages (morning briefing, debrief after a session) by working in a project directory with CLI tools.
+A self-hosted endurance coach, one athlete per deployment. It syncs Garmin data into Postgres, and an AI coding agent answers chat messages and sends proactive messages (morning briefing, debrief after a session) by working in a project directory with CLI tools.
 
 The code will be published as open source, so the repository must work for any athlete and contain nothing specific to one. The first deployment replaces a bot that ran on a Grok VM; that bot's export is in `legacy/` and is used only for import and for parity checks.
 

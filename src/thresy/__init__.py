@@ -1,3 +1,3 @@
-"""Thresy: a self-hosted running coach."""
+"""Thresy: a self-hosted endurance coach."""
 
 __version__ = "0.3.0"

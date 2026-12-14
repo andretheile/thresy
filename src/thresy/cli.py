@@ -127,7 +127,7 @@ def fail(
 
 app = typer.Typer(
     name="coach",
-    help="Thresy: a self-hosted running coach.",
+    help="Thresy: a self-hosted endurance coach.",
     no_args_is_help=True,
     add_completion=False,
     pretty_exceptions_enable=False,
