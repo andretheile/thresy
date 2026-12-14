@@ -1,0 +1,144 @@
+# Changelog
+
+All notable changes to Thresy are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html) (before 1.0, a minor version may
+change behaviour).
+
+## [Unreleased]
+
+## [0.2.0] - 2026-12-14
+
+Thresy stores and evaluates rides, swims, hikes and the other sports Garmin records, not only
+runs, and the coach looks up a tested evaluation before it writes SQL.
+
+### Added
+
+#### Sport model
+
+- Every activity has a sport family in `activities.sport` (run, ride, swim, walk, ski, row, paddle, climb, strength, cardio, mobility, multisport, other), from `thresy.sports` and its SQL twin `thresy_sport()` (migration 0006).
+- Ride, swim and strength columns from Garmin's summary: speed, normalized and 20-minute power, TSS, ride cadence, pool length, lengths, strokes, stroke rate, SWOLF, sets and reps.
+- FIT files: rpm cadence of rides, swims, rowing and paddling in `activity_records.cadence_rpm` and `activity_laps.avg_cadence_rpm`; pool lengths in `activity_lengths`.
+- Views `training_log` (every sport, no personal columns) and `bikes`.
+- `coach db reparse-fit [--sport S] [--since D] [--limit N]` re-reads stored FIT files into records, laps and lengths without contacting Garmin.
+- `coach analysis activity` reports rides (km/h, power, NP, IF), walks and hikes (vertical speed) and swims (lengths, pace per 100 m) in their own units; plots follow the sport.
+
+#### Garmin feeds
+
+- 62 further Garmin feeds (training readiness and status, VO2max, body battery, stress, SpO2, zones, splits, weather, scheduled workouts, ...) stored raw in `garmin_payloads` (migration 0007), identity fields removed.
+- A sync pass ends with the feeds that are due, at most `COACH_SYNC_FEEDS_PER_PASS` requests.
+- `coach sync backfill` also imports the feeds' history in 28-day chunks (`--no-feeds` skips it; `--activity-feeds` adds the per-activity feeds).
+- `coach sync feeds` lists every feed with its state, `coach sync feed NAME [--day D | --activity ID]` prints a stored payload, `coach sync forget FEED...` deletes one.
+- The sync caches the segment efforts of new FIT files (when the analysis extra is installed).
+
+#### Evaluation catalog
+
+- `coach analysis catalog [--group G] [--sport S] [--search WORDS]` lists the tested evaluations and helpers (63 entries) with the question each answers; it needs neither pandas nor a database.
+- Session group: `laps`, `timeline`, `stretch`, `drift`, `zones`, `effort` (Garmin load, TRIMP, hrTSS, NP/IF/TSS), `compare`, `similar`; `intervals --top-lap/--top-point` for hill reps.
+- Recovery group: `hrv`, `rhr`, `sleep`, `readiness` and `illness-watch` against the athlete's own baseline; `wellness --since/--until`.
+- Load group: `load` (7- and 28-day windows, acute:chronic ratio, monotony, strain), `months`, `distribution`, `consistency`, `adherence`, `quality`, `taper`; `weeks --sport`.
+- Fitness group: `bests`, `records`, `predict`, `efficiency`, `heat`, `terrain`, `fitness`, `thresholds-estimate`, `race-review`.
+- One rule for hard sessions (plan, races, Garmin's intensity signals), shared by recovery, load and quality (docs/analysis.md, "Hard sessions").
+- `coach analysis list --sport --min-km --max-km --min-gain-per-km --max-gain-per-km --sort`.
+- Methods, constants and sources in docs/analysis/session.md, recovery.md, load.md and fitness.md.
+
+#### Athlete thresholds and schema
+
+- `athlete_thresholds` (migration 0008) and `coach athlete thresholds show|set|history|delete`: dated max and resting HR, LTHR, threshold pace, FTP and CSS per sport.
+- Heart-rate, power and pace zones from the thresholds in force; a stored LTHR or HR reserve is preferred to an observed max HR.
+- `coach schema [TABLE]` lists the readable tables and views, or one table's columns.
+
+#### Cycle tracking (opt-in)
+
+- With `COACH_CYCLE_TRACKING=true`: Garmin's `menstrual` and `pregnancy_summary` feeds, and `cycle_log` (migration 0009) with `coach athlete cycle log|show|delete`.
+- `coach analysis cycle`: cycle day and phase, cycle lengths against FIGO limits, the athlete's own pattern by phase from 3 cycles, flags worth raising with a doctor.
+- `hrv`, `rhr`, `readiness` and `illness-watch` take the athlete's usual phase shift into account once that pattern exists.
+- `playbooks/cycle.md` for the coach.
+
+#### Lifestyle log (opt-in)
+
+- With `COACH_LIFESTYLE_TRACKING=true`: Garmin's `lifestyle_logging`, `nutrition_food_log`, `hydration` and `glucose` feeds.
+- `lifestyle_log` (migration 0010) and `coach athlete log add|show|delete` for what the athlete reports about an evening (alcohol, late meal, late caffeine, stress, travel, ...).
+- `coach analysis lifestyle`: the nights after each kind of evening against the other nights, as an association in the athlete's own data.
+
+#### Night context
+
+- `coach analysis night` and `readiness` carry `context`: the previous day's training and its strain, bedtime, evening stress, travel and illness signals (plus the cycle phase and logged evening when tracked), and whether training explains the night.
+- The morning briefing reads that context when a night is below normal.
+
+#### Fixes from the live deployment
+
+- `coach chat search "<words>"` finds earlier messages in the chat log (read-only).
+- `coach workspace check` shows the memory files' sizes against the 10 KB budget and the kept scripts' problems.
+- Today's resting heart rate is marked provisional in `night`, `wellness` and the numbers-only briefing.
+- `coach analysis sensor` flags heart-rate surges at a constant effort and a sensor that starts low and catches up.
+- `coach sql` gives a hint when `round()` fails on floating point, and `--help` describes the JSON shape.
+- Coaching lessons from real use in the playbooks (maximal efforts, early-night HRV, carbohydrate, race predictions).
+
+#### Settings
+
+- `COACH_ATHLETE_SEX` (`m` or `f`): the default of `coach analysis effort --sex`.
+- `COACH_CYCLE_TRACKING` and `COACH_LIFESTYLE_TRACKING`, both off by default.
+- `COACH_SYNC_FEEDS` (default `all`), `COACH_SYNC_FEEDS_EXCLUDE`, `COACH_SYNC_FEEDS_PER_PASS` (default 10).
+
+### Changed
+
+- **Breaking:** `is_run` is `sport = 'run'`, so `obstacle_run`, `wheelchair_push_run` and types 0.1.1 did not know but Garmin files under running now count as runs (`runs` view, `new_activity` events).
+- **Breaking:** FIT cadence of swims, rowing and paddling goes to `cadence_rpm` as strokes per minute; `cadence_spm` stays empty for them (0.1.1 stored the stroke rate doubled as steps). Applies to new files and to files re-read with `coach db reparse-fit`.
+- **Breaking:** `coach sql` suffixes a repeated column name (`id`, `id_2`); 0.1.1 let the second value overwrite the first.
+- **Breaking:** `coach analysis activity` on a ride, walk, hike or swim prints that sport's units, and `--split-m` defaults by sport (1 km; rides 5 km, rowing 500 m); a run's output is unchanged.
+- `coach analysis activity` leaves Pa:HR decoupling out for walks and hikes, and `--plot` on a swim says why there is no plot.
+- `coach analysis sensor` leaves surge samples out of `avg_hr_clean` and `max_hr_clean`, so a verdict can change from 0.1.1.
+- Each sync pass makes up to 10 more Garmin requests (about 140 a day with all feeds), and a backfill about 238 more per year of history; `COACH_SYNC_FEEDS_PER_PASS=0` and `--no-feeds` switch them off.
+- With the default `COACH_SYNC_FEEDS=all`, the sync also stores health feeds such as weight, blood pressure, SpO2 and health snapshots, which the agent can read; `COACH_SYNC_FEEDS_EXCLUDE` leaves them out.
+- The brief and playbooks use the new evaluations (morning: `readiness`, `hrv`, `rhr`, `illness-watch`; week plan: `load`, `quality`, `adherence`; race prep: `predict`, `bests`, `race-review`).
+- `COACH_SYNC_GEAR_REFRESH_H` set in `.env` now reaches the sync container (compose.yml did not pass it).
+- Pace labels of plots round to the second before splitting minutes (0.1.1 could print `4:60`).
+
+### Upgrade notes
+
+- `coach db migrate` applies 0006-0010 (0004-0010 from 0.1.0); in Docker, `docker compose up -d` runs it (docs/deploy.md, "Upgrading"). 0006 sets `sport` for every stored activity.
+- Then re-read stored FIT files for rpm cadence and pool lengths: `coach db reparse-fit --sport ride,swim` (add `row,paddle` if the athlete has them), in Docker `docker compose run --rm sync coach db reparse-fit --sport ride,swim`. It never contacts Garmin.
+- New optional settings: `COACH_ATHLETE_SEX`, `COACH_CYCLE_TRACKING`, `COACH_LIFESTYLE_TRACKING`, `COACH_SYNC_FEEDS`, `COACH_SYNC_FEEDS_EXCLUDE`, `COACH_SYNC_FEEDS_PER_PASS`, and `COACH_SYNC_GEAR_REFRESH_H` now in compose.yml; compare `.env.example` and `compose.yml` with your copies.
+- Privacy: cycle, pregnancy, intake and glucose data are neither fetched nor stored until `COACH_CYCLE_TRACKING` or `COACH_LIFESTYLE_TRACKING` is `true`; other health feeds are on with `COACH_SYNC_FEEDS=all` (docs/deploy.md, "Privacy"; docs/sync.md, "Privacy").
+- `contract.toml` changes are additive: new optional settings, tables `garmin_payloads`, `athlete_thresholds`, `cycle_log`, `lifestyle_log`, `activity_lengths`, views `training_log` and `bikes`; `schema_version` stays 1 and the hosts are unchanged.
+- The bridge updates the workspace's `AGENTS.md` and `playbooks/` (now with `cycle.md`) on its next start; `memory/` and `scripts/` are left alone.
+
+### Known limits
+
+- The coach persona and playbooks still speak to a runner; other sports get data and evaluations but no sport-specific coaching guidance.
+- Garmin's payload shapes for cycle and lifestyle data are partly unverified: no active pregnancy and no alcohol entry was seen in a real payload (docs/analysis/recovery.md, `cycle` and `lifestyle`, "seen in real payloads").
+- Every Garmin feed was verified offline only, against the pinned `garminconnect` 0.3.20 (docs/sync.md).
+- The Codex and Cursor runners are still unverified against the real CLIs (docs/runners.md).
+
+## [0.1.1] - 2026-12-10
+
+### Added
+
+- Garmin gear: `gear` and `activity_gear` tables, the `shoes` view (migration 0004); the sync refreshes gear and links it to activities.
+- The `wellness` view without raw payloads (migration 0005).
+- `coach sync once --budget-s N`: no item starts once less than a reserve is left; garminconnect's retries are off under a budget.
+- Two-step login for hosts without a terminal: `coach sync login --code -` reads the code from stdin.
+- `coach sync backfill --json` writes progress as NDJSON; `contract.toml` lists exit codes per command.
+
+### Fixed
+
+- `coach sync once` also refuses to run while a backfill holds its lock (exit 5, busy).
+- A backfill stopped by SIGTERM before it finished exits 3, not 0; a finished backfill makes the next pass link gear to the imported activities.
+- An unexpected error while reading gear is a warning of the pass, not a failed pass.
+
+## [0.1.0] - 2026-12-08
+
+First release on PyPI.
+
+### Added
+
+- Garmin sync into Postgres: activities with per-second FIT records and laps, sleep, HRV, daily stats, personal records; `coach sync once|poll|backfill|login|request|status`.
+- `coach db migrate|status` with migrations 0001-0003, shipped in the wheel with `contract.toml`, the runtime contract for hosting the sync.
+- The bridge (Telegram transport, Claude Code runner, adapters for Codex and Cursor), the coach workspace template, `coach analysis`, `coach plan`, `coach races`, `coach route`, `coach weather`, `coach backup` and the `coach web` dashboard.
+- Optional extras `analysis`, `bridge`, `web`, `backup`, `tools` and `all`; the core install covers `coach db` and `coach sync`.
+
+[Unreleased]: https://github.com/andretheile/thresy/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/andretheile/thresy/compare/v0.1.1...v0.2.0
+[0.1.1]: https://github.com/andretheile/thresy/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/andretheile/thresy/releases/tag/v0.1.0
