@@ -280,7 +280,12 @@ class DbSource:
         nights = self.conn.execute(
             "SELECT count(*) AS n FROM wellness_daily WHERE sleep_s > 0"
         ).fetchone()
-        return {**dict(row), "nights": int(nights["n"]) if nights else 0}
+        logged = self.conn.execute("SELECT count(*) AS n FROM manual_sessions").fetchone()
+        return {
+            **dict(row),
+            "nights": int(nights["n"]) if nights else 0,
+            "logged": int(logged["n"]) if logged else 0,
+        }
 
     # every sport ---------------------------------------------------------------------------------
 
@@ -315,23 +320,23 @@ class DbSource:
         ]
 
     def sessions(self, sport: str | None, since: date, until: date) -> list[dict[str, Any]]:
-        # Sessions logged in chat (source 'manual', from the manual sessions package) have no
-        # row in activities, so no name and no page of their own.
-        # TODO(manual sessions): show their RPE and note in the list once the manual_sessions
-        # table exists. If training_log carries them, add the columns to SESSION_COLUMNS;
-        # otherwise read them with
-        #   SELECT t.id, m.kind, m.rpe, m.note FROM training_log t
-        #   JOIN manual_sessions m ON m.id = t.id
-        #   WHERE t.source = 'manual' AND t.local_date BETWEEN %(since)s AND %(until)s
-        # (assuming training_log.id is manual_sessions.id for those rows) and do the same in
-        # DemoSource.sessions.
+        # Sessions logged in chat (source 'manual', coach manual) have no id and no row in
+        # activities: their kind and note come from manual_sessions through manual_id. A pool
+        # swim's speed over its active lengths is the one its page shows (swim_summary).
         rows = self.conn.execute(
-            f"SELECT {', '.join('t.' + c for c in SESSION_COLUMNS)}, a.name"
+            f"SELECT {', '.join('t.' + c for c in SESSION_COLUMNS)}, a.name,"
+            " m.kind AS logged_kind, m.note, a.pool_length_m, l.active, l.active_s"
             " FROM training_log t"
-            " LEFT JOIN activities a ON a.id = t.id AND t.source IS DISTINCT FROM 'manual'"
+            " LEFT JOIN activities a ON a.id = t.id"
+            " LEFT JOIN manual_sessions m ON m.id = t.manual_id"
+            " LEFT JOIN LATERAL ("
+            "  SELECT count(*) FILTER (WHERE length_type = 'active') AS active,"
+            "  sum(duration_s) FILTER (WHERE length_type = 'active') AS active_s"
+            "  FROM activity_lengths WHERE activity_id = t.id AND t.sport = 'swim'"
+            " ) l ON true"
             " WHERE t.local_date BETWEEN %(since)s AND %(until)s"
             " AND (%(sport)s::text IS NULL OR t.sport = %(sport)s)"
-            " ORDER BY t.local_date DESC, t.start_utc DESC NULLS LAST, t.id",
+            " ORDER BY t.local_date DESC, t.start_local DESC NULLS LAST, t.id, t.manual_id",
             {"since": since, "until": until, "sport": sport},
         ).fetchall()
         return [_session(dict(r)) for r in rows]
@@ -373,7 +378,8 @@ class DbSource:
 
 SESSION_COLUMNS = (
     "id", "start_utc", "start_local", "local_date", "sport", "type", "distance_km", "duration_s",
-    "moving_s", "avg_hr", "elev_gain_m", "avg_power_w", "has_records", "source",
+    "moving_s", "avg_hr", "elev_gain_m", "avg_power_w", "has_records", "source", "manual_id",
+    "rpe", "srpe_load",
 )  # fmt: skip
 """The ``training_log`` columns of an activities list (the view's contract keeps them)."""
 
@@ -388,14 +394,24 @@ GEAR_COLUMNS = (
 )  # fmt: skip
 
 
+def swim_speed(active: int, active_s: float, pool_m: float | None) -> float | None:
+    """A pool swim's speed over its active lengths, as ``session_activity.swim_summary``
+    computes it (None without lengths or pool length)."""
+    return active * pool_m / active_s if active and pool_m and active_s > 0 else None
+
+
 def _session(row: dict[str, Any]) -> dict[str, Any]:
-    """A list row with plain numbers: ``distance_m`` instead of ``distance_km``, and
-    ``manual`` for a session logged in chat."""
+    """A list row with plain numbers: ``distance_m`` instead of ``distance_km``, ``manual``
+    for a session logged in chat, and a pool swim's ``swim_speed_mps`` over its active
+    lengths."""
     km = row.pop("distance_km")
     row["distance_m"] = float(km) * 1000 if km is not None else None
-    for key in ("duration_s", "moving_s", "avg_hr", "elev_gain_m", "avg_power_w"):
+    for key in ("duration_s", "moving_s", "avg_hr", "elev_gain_m", "avg_power_w", "srpe_load"):
         if row.get(key) is not None:
             row[key] = float(row[key])
+    row["swim_speed_mps"] = swim_speed(
+        int(row.pop("active") or 0), float(row.pop("active_s") or 0), row.pop("pool_length_m")
+    )
     row["manual"] = row.get("source") == "manual"
     row["has_records"] = bool(row.get("has_records"))
     return row

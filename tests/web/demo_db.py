@@ -12,7 +12,10 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
+from thresy.tools.manual import COLUMNS as MANUAL_SELECT
 from thresy.web.demo import SPORT_COLUMNS, DemoData, DemoSource
+
+MANUAL_COLUMNS = tuple(c.strip() for c in MANUAL_SELECT.split(","))
 
 ACTIVITY_COLUMNS = (
     "id", "start_utc", "start_local", "local_date", "type", "is_run", "name", "distance_m",
@@ -109,6 +112,7 @@ def load(
     _insert(
         conn, "sleep_levels", ("start_utc", "end_utc", "wake_date", "level_raw", "stage"), levels
     )
+    _insert(conn, "manual_sessions", MANUAL_COLUMNS, data.manual)
     plan_rows = [
         {**w, "target": Jsonb(w["target"]) if w["target"] else None} for w in data.workouts
     ]
@@ -126,6 +130,8 @@ def load(
             "activity_id",
             "created_at",
             "updated_at",
+            "sport",
+            "manual_id",
         ),
         plan_rows,
     )
@@ -171,7 +177,7 @@ def load(
     for key, value in data.state.items():
         if value:
             conn.execute("INSERT INTO sync_state (key, value) VALUES (%s, %s)", (key, Jsonb(value)))
-    for table in ("planned_workouts", "races"):
+    for table in ("planned_workouts", "races", "manual_sessions"):
         conn.execute(
             f"SELECT setval(pg_get_serial_sequence('{table}', 'id'),"
             f" coalesce((SELECT max(id) FROM {table}), 1))"
