@@ -1,8 +1,9 @@
-"""``coach sync once|poll|backfill|login|request|status|feeds|feed|forget``.
+"""``coach sync once|poll|backfill|login|request|status|feeds|feed|forget|scrub``.
 
 Exit codes:
 * 0: success
-* 1: general failure (``feed``: no stored payload)
+* 1: general failure (``feed``: no stored payload; ``forget``, ``scrub``: a role that may not
+  write)
 * 2: invalid CLI arguments, or a settings error (``COACH_SYNC_FEEDS`` names an opt-in feed whose
   setting is off)
 * 3: not finished yet (login waiting for its verification code, including a rejected code while
@@ -649,3 +650,34 @@ def forget_command(
         as_json=json_out,
         text=f"{text}\n{total} stored payload{'' if total == 1 else 's'} deleted",
     )
+
+
+@app.command("scrub")
+def scrub_command(
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Only count what would change; write nothing.")
+    ] = False,
+    json_out: JsonOption = False,
+) -> None:
+    """Remove identity fields from the Garmin payloads already stored, with today's rules.
+
+    Payloads stored before 0.3.0 still hold the account number (userProfilePK, userId) and
+    device ids, also as map keys. This applies what the sync now does before storing: those
+    fields go, device ids used as map keys become `device`, `device_2`. Run it once after the
+    upgrade; it is idempotent and prints how many payloads changed. fetched_at and changed_at
+    stay. Needs the read/write role (the sync service's), except with --dry-run."""
+    import psycopg
+
+    from thresy.sync.feeds import scrub, scrub_text
+
+    config = _config(json_out)
+    try:
+        with _database(json_out) as conn:
+            report = scrub(conn, config, dry_run=dry_run)
+    except (psycopg.errors.InsufficientPrivilege, psycopg.errors.ReadOnlySqlTransaction) as exc:
+        raise fail(
+            "this database role may not change Garmin payloads: run it with the read/write"
+            " role, e.g. `docker compose run --rm sync coach sync scrub`",
+            as_json=json_out,
+        ) from exc
+    emit(report, as_json=json_out, text=scrub_text(report))
