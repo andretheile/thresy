@@ -132,13 +132,33 @@ def outputs(env: dict[str, str], tracking: str) -> list[tuple[str, str]]:
     return out
 
 
+def without_context(text: str, data: str) -> tuple[str, dict]:
+    """An output without the night context (readiness): its text lines and its JSON key."""
+    lines = text.splitlines()
+    if any(line.startswith("night context") for line in lines):
+        start = next(k for k, line in enumerate(lines) if line.startswith("night context"))
+        end = start + 1
+        while end < len(lines) and lines[end].startswith("  "):
+            end += 1
+        lines = lines[:start] + lines[end:]
+    parsed = json.loads(data)
+    parsed.pop("context", None)
+    return "\n".join(lines), parsed
+
+
 def test_outputs_are_unchanged_without_tracking_or_with_too_few_cycles(conn, env) -> None:
     cs.athlete(conn, cycles=2, shift=cs.STRONG)
     stats_final(conn, *[D - timedelta(days=k) for k in range(1, 200)])
     off = outputs(env, "false")
-    assert outputs(env, "true") == off  # 2 cycles: no pattern yet, so nothing changes
+    on = outputs(env, "true")
+    # 2 cycles: no pattern yet, so nothing is adjusted; only the night context names the phase
+    assert [without_context(*o) for o in on] == [without_context(*o) for o in off]
     for _, data in off:
         assert "cycle" not in json.loads(data)
+    ready_off, ready_on = json.loads(off[2][1])["context"], json.loads(on[2][1])["context"]
+    assert "cycle" not in ready_off
+    assert ready_on["cycle"]["adjusted"] is False and ready_on["cycle"]["phase"]
+    assert "  cycle day " in on[2][0] and "  cycle day " not in off[2][0]
 
 
 def test_the_commands_with_tracking_on(conn, env) -> None:

@@ -89,6 +89,7 @@ tables = [
     "personal_records", # Garmin personal records (key, label, value, date, activity_id)
     "athlete_thresholds", # dated reference values (sport, metric, value, valid_from, source, note): max_hr, resting_hr, lthr, threshold pace, ftp_w, ...; the value for a day is the newest valid_from <= day, the sport's own row before sport NULL (personal)
     "cycle_log",        # period starts and ends the athlete reports (date, kind: period_start | period_end | none, note); written only while COACH_CYCLE_TRACKING is on (personal, special-category)
+    "lifestyle_log",    # what the athlete reports about an evening (date = the evening, kind: alcohol | late_meal | heavy_meal | caffeine_late | stress | travel | short_night_planned | other, amount, time, note); written only while COACH_LIFESTYLE_TRACKING is on (personal)
     "garmin_payloads",  # raw Garmin feed payloads (feed, key, day, activity_id, raw jsonb, fetched_at, changed_at): training status, readiness, stress, ...; identity fields removed, shapes as Garmin sends them (personal)
     "sync_state",       # JSONB bookkeeping (sync_status, garmin_auth, backfill progress, garmin_feeds)
 ]

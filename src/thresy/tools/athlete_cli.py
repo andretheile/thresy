@@ -1,5 +1,6 @@
 """``coach athlete thresholds show|set|history|delete``: the athlete's dated reference values;
-``coach athlete cycle log|show|delete``: the period starts she reports (opt-in).
+``coach athlete cycle log|show|delete``: the period starts she reports (opt-in);
+``coach athlete log add|show|delete``: what the athlete reports about an evening (opt-in).
 
 Mounted at the top level of ``coach`` through :mod:`thresy.tools.cli`, next to ``coach plan``:
 like the plan, the thresholds are something the coach writes with its own role
@@ -8,7 +9,8 @@ like the plan, the thresholds are something the coach writes with its own role
 fallbacks) live in :mod:`thresy.analysis.thresholds`; the zones built on them in
 :mod:`thresy.analysis.zones`. Neither imports pandas.
 The cycle log is read by :mod:`thresy.analysis.cycle`, and only while ``COACH_CYCLE_TRACKING`` is
-on.
+on; the lifestyle log by :mod:`thresy.analysis.lifestyle`, only while
+``COACH_LIFESTYLE_TRACKING`` is on.
 """
 
 from __future__ import annotations
@@ -34,7 +36,8 @@ def _help(*paragraphs: str) -> str:
 app = typer.Typer()
 
 ATHLETE_HELP = _help(
-    "What the coach knows about the athlete as numbers: thresholds, and her cycle log.",
+    """What the coach knows about the athlete as numbers: thresholds, her cycle log, and what
+    the athlete reports about an evening (alcohol, late meals, ...).""",
 )
 THRESHOLDS_HELP = _help(
     """The athlete's thresholds with the day each applies from: maximum, resting and lactate
@@ -60,11 +63,26 @@ CYCLE_HELP = _help(
     that tracking is off, stores nothing and exits 0.""",
 )
 
+LOG_HELP = _help(
+    """What the athlete tells you about an evening, for the context of the night after it:
+    alcohol (--amount in standard drinks), late_meal, heavy_meal, caffeine_late (--amount in
+    servings), stress, travel, short_night_planned (a short night by choice), other (--note
+    says what). Log it only when the athlete agrees. --date is the evening's date (default
+    yesterday: the evening before last night). Garmin's own lifestyle logging is merged in: an
+    entry here replaces Garmin's of the same kind and date.""",
+    """coach analysis night and readiness list the evening's entries when a night is below
+    normal; coach analysis lifestyle compares the nights after each kind with the others.""",
+    """Only with COACH_LIFESTYLE_TRACKING on (the athlete's opt-in): otherwise every command
+    says that tracking is off, stores nothing and exits 0.""",
+)
+
 thresholds_app = typer.Typer(help=THRESHOLDS_HELP, no_args_is_help=True)
 cycle_app = typer.Typer(help=CYCLE_HELP, no_args_is_help=True)
+log_app = typer.Typer(help=LOG_HELP, no_args_is_help=True)
 athlete_app = typer.Typer(help=ATHLETE_HELP, no_args_is_help=True)
 athlete_app.add_typer(thresholds_app, name="thresholds")
 athlete_app.add_typer(cycle_app, name="cycle")
+athlete_app.add_typer(log_app, name="log")
 app.add_typer(athlete_app, name="athlete")
 
 SportOption = Annotated[
@@ -86,13 +104,14 @@ def _db(
 
     from thresy import db
     from thresy.analysis.cycle import CycleError
+    from thresy.analysis.lifestyle import LifestyleError
     from thresy.analysis.thresholds import ThresholdError
     from thresy.config import ConfigError
 
     try:
         with db.connect() as conn:
             yield conn
-    except (ThresholdError, CycleError, ConfigError) as exc:
+    except (ThresholdError, CycleError, LifestyleError, ConfigError) as exc:
         raise fail(str(exc), as_json=json_out) from exc
     except (psycopg.errors.InsufficientPrivilege, psycopg.errors.ReadOnlySqlTransaction) as exc:
         message = f"this database role may not change {what} (permission denied)"
@@ -443,3 +462,158 @@ def cycle_delete_command(
         gone = cy.delete(conn, entry_id)
     data = {"enabled": True, "deleted": gone.as_dict()}
     emit(data, as_json=json_out, text="deleted: " + _entry_line(gone))
+
+
+# The lifestyle log ---------------------------------------------------------------------------
+
+
+def _lifestyle_off(json_out: bool) -> bool:
+    """Whether lifestyle tracking is off; if so, say it (exit 0)."""
+    from thresy.analysis.lifestyle import OFF_NOTE
+    from thresy.config import get_settings
+
+    if get_settings().lifestyle_tracking:
+        return False
+    emit({"enabled": False, "note": OFF_NOTE}, as_json=json_out, text=OFF_NOTE)
+    return True
+
+
+def _log_line(e: Any) -> str:
+    ref = f"#{e.id:<5}" if e.id is not None else "garmin"
+    return f"{ref} {e.day}  {e.text()}"
+
+
+@log_app.command(
+    "add",
+    help=_help(
+        """Store what the athlete reported about an evening: coach athlete log add alcohol
+        --amount 3 --time 21:00 (the evening before last night), coach athlete log add
+        late_meal --date 2030-03-03, coach athlete log add other --note "neighbours' party".
+        The same date and kind twice is stored once (other: the same note); delete the entry
+        first to change it.""",
+        """--json: {enabled, stored: bool, entry: {id, date, wake_date, kind, amount, unit,
+        time_local, note, source, created_at}}.""",
+    ),
+)
+def log_add_command(
+    kind: Annotated[
+        str,
+        typer.Argument(
+            metavar="KIND",
+            help="alcohol, late_meal, heavy_meal, caffeine_late, stress, travel,"
+            " short_night_planned or other.",
+        ),
+    ],
+    day: Annotated[
+        str | None,
+        typer.Option(
+            "--date",
+            help=f"The evening: {DAY_HELP}. Default: yesterday.",
+            show_default=False,
+        ),
+    ] = None,
+    at: Annotated[
+        str | None,
+        typer.Option("--time", help="Local time of day, HH:MM.", show_default=False),
+    ] = None,
+    amount: Annotated[
+        float | None,
+        typer.Option(
+            "--amount",
+            help="alcohol: standard drinks; caffeine_late: servings.",
+            show_default=False,
+        ),
+    ] = None,
+    note: Annotated[
+        str | None,
+        typer.Option("--note", help="What the athlete said, briefly.", show_default=False),
+    ] = None,
+    json_out: JsonOption = False,
+) -> None:
+    from thresy.analysis import lifestyle as ls
+
+    if _lifestyle_off(json_out):
+        return
+    today = _day(None, json_out)
+    when = _day(day, json_out) if day is not None else ls.evening_of(today)
+    if when > today:
+        raise fail(f"{when} lies in the future; log what has happened", as_json=json_out, code=2)
+    try:
+        kind = ls.check_kind(kind)
+        ls.check_amount(kind, amount)
+        ls.check_note(kind, note)
+        clock = ls.check_time(at)
+    except ls.LifestyleError as exc:
+        raise fail(str(exc), as_json=json_out, code=2) from exc
+    with _db(json_out, "lifestyle_log", "the lifestyle log") as conn:
+        entry, new = ls.add(conn, when, kind, amount=amount, at=clock, note=note)
+    if new:
+        text = "stored: " + _log_line(entry)
+    else:
+        text = f"already stored: {_log_line(entry)} (delete #{entry.id} first to change it)"
+    data = {"enabled": True, "stored": new, "entry": entry.as_dict()}
+    emit(data, as_json=json_out, text=text)
+
+
+@log_app.command(
+    "show",
+    help=_help(
+        """The entries of the last --days evenings (today's included), oldest first: the log
+        (with ids for delete) and Garmin's lifestyle logging merged, each with its source
+        (manual or garmin). Garmin's other behaviours logged that evening (illness, screens
+        before bed, ...) are listed apart.""",
+        """--json: {enabled, from, to, entries: [{id, date, wake_date, kind, amount, unit,
+        time_local, note, source, created_at}], garmin_other: [{date, behaviour_id, name,
+        category, amount, sub_types}]}.""",
+    ),
+)
+def log_show_command(
+    days: Annotated[int, typer.Option("--days", help="Evenings shown, up to today.", min=1)] = 30,
+    json_out: JsonOption = False,
+) -> None:
+    from datetime import timedelta
+
+    from thresy.analysis import lifestyle as ls
+
+    if _lifestyle_off(json_out):
+        return
+    last = _day(None, json_out)
+    first = last - timedelta(days=days - 1)
+    with _db(json_out, "lifestyle_log", "the lifestyle log") as conn:
+        found = ls.evenings(conn, first, last)
+    entries = [e for ev in found.values() for e in ev.entries]
+    other = [(ev.day, b) for ev in found.values() for b in ev.garmin_other]
+    data = {
+        "enabled": True,
+        "from": first,
+        "to": last,
+        "entries": [e.as_dict() for e in entries],
+        "garmin_other": [{"date": d, **b.as_dict()} for d, b in other],
+    }
+    lines = [f"evenings {first} to {last}:"]
+    lines += [f"  {_log_line(e)}" for e in entries] or ["  nothing logged"]
+    if other:
+        lines.append("also logged in Garmin:")
+        lines += [f"  {d}  {b.name or b.behaviour_id}" for d, b in other]
+    emit(data, as_json=json_out, text="\n".join(lines))
+
+
+@log_app.command(
+    "delete",
+    help=_help(
+        "Remove one log entry by its id (from show), e.g. one entered by mistake.",
+        "--json: {enabled, deleted: {id, date, wake_date, kind, amount, ...}}.",
+    ),
+)
+def log_delete_command(
+    entry_id: Annotated[int, typer.Argument(metavar="ID", help="The id from show.")],
+    json_out: JsonOption = False,
+) -> None:
+    from thresy.analysis import lifestyle as ls
+
+    if _lifestyle_off(json_out):
+        return
+    with _db(json_out, "lifestyle_log", "the lifestyle log") as conn:
+        gone = ls.delete(conn, entry_id)
+    data = {"enabled": True, "deleted": gone.as_dict()}
+    emit(data, as_json=json_out, text="deleted: " + _log_line(gone))

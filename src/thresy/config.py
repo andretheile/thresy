@@ -121,8 +121,10 @@ class Settings(CoachSettings):
     lifestyle_tracking: bool = False
     """``COACH_LIFESTYLE_TRACKING``: opt in to what the athlete logs about intake (alcohol,
     caffeine and other lifestyle entries, food, water, blood glucose). Off (the default): the
-    sync neither fetches nor stores those feeds. The agent reads what is stored, so it reaches
-    the model provider. The bridge hands it to the agent."""
+    sync neither fetches nor stores those feeds, the lifestyle commands (``coach athlete log``,
+    ``coach analysis lifestyle``) say that tracking is off, and the night context of ``coach
+    analysis night`` and ``readiness`` leaves the logged entries out. The agent reads what is
+    stored, so it reaches the model provider. The bridge hands it to the agent."""
 
     runner: str = "claude"
     """Coding agent CLI: ``claude``, ``codex``, ``cursor`` or ``fake``. Everything else about

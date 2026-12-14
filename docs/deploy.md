@@ -88,14 +88,14 @@ by default:
 | Setting | What the sync fetches and stores |
 |---|---|
 | `COACH_CYCLE_TRACKING` | `menstrual` (the cycle day view and, in a backfill, the cycle calendar) and `pregnancy_summary` (whether a pregnancy is being tracked). Special-category health data under the GDPR. |
-| `COACH_LIFESTYLE_TRACKING` | `lifestyle_logging` (alcohol, caffeine and other entries), `nutrition_food_log`, `hydration` (water intake) and `glucose`. |
+| `COACH_LIFESTYLE_TRACKING` | `lifestyle_logging` (alcohol, caffeine and other entries), `nutrition_food_log`, `hydration` (water intake) and `glucose`. The coach may also log what the athlete tells it about an evening (alcohol, a late meal, ...) in `lifestyle_log`, with the athlete's agreement. |
 
 Garmin has the data only if the athlete logs it in Garmin Connect (or wears a glucose sensor).
 With a setting on, the agent reads what is stored to answer and to put her numbers into
 context, so it reaches the model provider like every other number in a run. With it off, none
 of it is fetched, the user settings are stored without their cycle-tracking part, the cycle
-commands say that tracking is off, and naming one of these feeds in `COACH_SYNC_FEEDS` stops
-the sync with an error.
+and lifestyle commands say that tracking is off and store nothing, and naming one of these
+feeds in `COACH_SYNC_FEEDS` stops the sync with an error.
 
 Switching a setting off does not delete what is already stored. Set it to `false` (or remove
 it), run `docker compose up -d sync bridge`, then delete the stored payloads; the command asks
@@ -105,6 +105,10 @@ no questions and prints how many it deleted:
 docker compose run --rm sync coach sync forget menstrual pregnancy_summary
 docker compose run --rm sync coach sync forget lifestyle_logging nutrition_food_log hydration glucose
 ```
+
+What the coach logged itself stays in `cycle_log` and `lifestyle_log`; delete it with
+`coach athlete cycle delete ID` and `coach athlete log delete ID` while tracking is still on,
+or all of it with SQL as the database owner (`DELETE FROM lifestyle_log`).
 
 Backups made before keep the data until the bucket's lifecycle rules delete them
 (docs/backup.md).

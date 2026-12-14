@@ -68,6 +68,9 @@ use the offset Garmin reports for the night, falling back to `COACH_TZ`. The res
 is followed by "(provisional …)" and `resting_hr_provisional: true` in JSON while Garmin can
 still change it (below).
 
+`context` (JSON, always; null when the night is not synced) is the [night
+context](#night-context); the text shows it only when the night is below normal.
+
 ## `wellness`
 
 ```sh
@@ -249,6 +252,75 @@ payloads have been inspected. When the night to the day has not been synced, `sy
 and `latest_synced` names the newest synced night; HRV and sleep then have no verdict. With
 cycle tracking, the HRV and resting-HR verdicts are taken after the usual shift of the phase
 ([cycle](#in-the-recovery-evaluations)).
+
+`context` (JSON, always; null when the night is not synced) is the [night
+context](#night-context) of the night to the day, judged with these components; the text shows
+it only when the night is below normal.
+
+## Night context
+
+**Why.** A poor night has many causes, and training is only one of them. Before the coach
+changes the plan, it should know whether training explains the night: if it does not, the
+cause lies elsewhere and an easier session will not fix it. The context gathers, for the night
+with wake date D (the evening is D − 1), the facts that separate the causes, each with the
+athlete's own normal. It is a context, not a diagnosis: it says what is consistent with the
+night and what was logged, never what caused it. `coach analysis night` and `readiness` add it
+as `context`; the methods are in `thresy.analysis.night_context`.
+
+**Below normal.** A night is below normal when readiness judges HRV low, resting HR high or
+sleep low (`judgements`, `below`, `below_normal`; with cycle tracking after the usual shift of
+the phase, as readiness). Only then does the text show the context. JSON always has it.
+
+| part | what | the own normal |
+| --- | --- | --- |
+| `training` | the sessions of the evening's date, and those of D that ended before sleep start (rare: a session after midnight), typed by the [hard-session rules](../analysis.md#hard-sessions): `type`, `strain` (`hard.strain`: why it strained the body), load, `end_local`, `hours_before_sleep`, `vigorous` (typed hard, or a Garmin intensity signal), `late` | `day_load`: the evening date's summed load (`training_log`) against the training days (load > 0) of the 365 days before: median and 90th percentile (at least 20 days, as the load rule of `hard`) |
+| `sleep_timing` | bedtime (sleep start, local) and sleep length | bedtime against the median of the 28 nights before (at least 7); `late` at 60 min or more after it. Sleep length is readiness' sleep component (`short` = low) |
+| `stress` | `source: evening`: the mean of Garmin's stress readings in the 3 h before sleep start (at least 10 readings) | the same window of the 60 evenings before (at least 14); `high` at or above their 90th percentile and above their median |
+| | `source: day`, without the time series: the evening date's average stress (`wellness_daily.stress_avg`) | the 60 days before |
+| `travel` | `change`: the night's UTC offset (Garmin's sleep payload) moved by 30 min or more between the nights D − 3 and D; `kind: clock_change` when `COACH_TZ` itself changed by as much (daylight saving), else `time_zone`. `jet_lag_adviser_days`: the days D − 1 and D with a stored `jetlag_status` payload holding anything | – |
+| `illness` | illness-watch's signals of the night (`fired`, `match`) | as [illness-watch](#illness-watch) |
+| `cycle` | only with `COACH_CYCLE_TRACKING`: cycle day and phase of D (none in a pregnancy); `adjusted` when the usual shift of the phase is already taken out of the judgements | as [cycle](#cycle) |
+| `lifestyle` | only with `COACH_LIFESTYLE_TRACKING`: the evening's entries from the athlete's log and Garmin's lifestyle logging, and Garmin's other behaviours of that evening | – |
+
+With a setting off, its part is left out without comment.
+
+**Verdict.** `training_explains` is true when one of `explained_by` held:
+
+- `strain_day`: a session of the evening strained the body (a hard or long session, a race, or
+  a Garmin intensity or top-decile-load signal whatever the plan said);
+- `load_p90`: the day's load was at or above the athlete's 90th percentile of training days;
+- `late_vigorous`: a vigorous session ended at most 1 h before sleep start
+  (`LATE_VIGOROUS_HOURS`).
+
+It is false when none held and there are training data (a session that evening, or training
+days in the year before), and null without any. `wording` says it plainly: "consistent with
+training", "not explained by training" or "no training data". Every vigorous session is also a
+strain session, so `late_vigorous` never decides alone; it says when the session ended.
+
+The 1-hour rule comes from Stutz et al. 2019, a meta-analysis of 23 studies on evening
+exercise: overall, evening exercise did not disturb sleep (slow-wave sleep rose by 1.3
+percentage points), but sleep-onset latency, total sleep time and sleep efficiency might be
+impaired after vigorous exercise ending one hour or less before bedtime. ETH Zurich's press
+release on the study (EurekAlert! 617842) quotes the senior author calling this a preliminary
+observation based on one study, and describes vigorous as too hard to talk through; here it is
+a session typed hard or with a Garmin intensity signal, and sleep start stands in for bedtime. Frimpong et al. 2021 (high-intensity evening exercise only) found no effect on sleep
+when it ended 2 to 4 hours before bedtime, and only a small decrease in REM sleep when it
+ended 0.5 to 4 hours before.
+
+**Other factors.** `factors` lists what else was present, in this order: `illness_pattern`
+(illness-watch matches), `time_zone_change`, `jet_lag_adviser`, `clock_change`, `stress_high`,
+`late_bedtime`, `short_sleep`, `cycle_luteal` (the luteal phase, when its usual shift was not
+taken out: HRV and resting HR shift in it, Schmalenberger et al. 2019), then each logged kind
+(`alcohol`, `late_meal`, ...). A logged entry is named as logged, never as the cause.
+
+### What is read from Garmin
+
+| payload | keys read | seen in real payloads |
+| --- | --- | --- |
+| stress (`garmin_payloads`, feed `stress`, `get_stress_data`) | `stressValueDescriptorsDTOList` (the indices of `timestamp` and `stressLevel`), `stressValuesArray` (`[epoch ms UTC, level]`, one per 3 minutes while worn; gaps left out); negative levels are no reading and are dropped, as is anything above 100 | yes: a day from the test cassettes of the garth library (`startTimestampGMT`, `avgStressLevel`, `maxStressLevel`, the descriptors and values; levels −1 and −2 for no reading) |
+| daily summary (`wellness_daily.stress_avg`, from `averageStressLevel`) | the fallback when the time series is not stored | yes |
+| sleep (`wellness_daily.raw_sleep`) | `dailySleepDTO.sleepStartTimestampGMT` and `sleepStartTimestampLocal`: their difference is the night's UTC offset | yes |
+| jet lag (`garmin_payloads`, feed `jetlag_status`, `get_jetlag_status`) | only whether a stored payload holds anything | only empty answers (`{}`, which are not stored): the shape during a trip is unknown, so nothing in it is read |
 
 ## `illness-watch`
 
@@ -443,8 +515,116 @@ are synthetic, in these shapes.
 | `pregnancy_summary` | `dueDate`, `pregnancyCycleStartDate`, `deliveryDate`, `endDate`, `stopTracking` | no: Garmin answers HTTP 204 without a pregnancy, and no example of an active one was found; the keys follow Garmin's Health API, so the day view's `pregnancyCycle` / `cycleType: PREGNANT` decides first |
 | sleep (`wellness_daily.raw_sleep`) | `skinTempDataExists`, `avgSkinTempDeviationC` (next to `dailySleepDTO`) | yes, on watches that measure skin temperature; only the flag without data |
 
+## `lifestyle`
+
+```sh
+coach athlete log add alcohol --amount 3 --time 21:30   # the evening before last night
+coach athlete log add late_meal --date 2030-03-03
+coach athlete log add other --note "neighbours' party"
+coach athlete log show --days 14 --json
+coach analysis lifestyle                                 # the last 365 wake dates
+coach analysis lifestyle --days 120 --end 2030-03-04 --json
+```
+
+**Why.** A poor night has causes outside training: alcohol, a late or heavy meal, late caffeine,
+stress, travel, a short night by choice, an illness starting. Athletes rarely log them in
+Garmin, so what they tell the coach in chat is often the only source. The coach logs it, with
+the athlete's agreement, so that the [night context](#night-context) can name it and
+`coach analysis lifestyle` can show what it does to this athlete's nights.
+
+**Opt-in.** Everything here runs only with `COACH_LIFESTYLE_TRACKING=true` (off by default;
+docs/deploy.md, "Privacy"). Off, every lifestyle command says that tracking is off, stores
+nothing and exits 0 (`{"enabled": false, "note": ...}` in JSON), and the night context leaves
+the logged entries out without comment. The methods are in `thresy.analysis.lifestyle`.
+
+### The log
+
+`lifestyle_log` holds one row per thing the athlete reported (`coach athlete log add KIND
+[--date D] [--time HH:MM] [--amount X] [--note TEXT]`). **`date` is the local date of the
+evening** the entry describes: an entry dated 2030-03-03 belongs to the night with wake date
+2030-03-04. `--date` defaults to yesterday, the evening before last night, because the coach
+asks in the morning. The kinds (`KINDS`):
+
+| kind | amount | for |
+| --- | --- | --- |
+| `alcohol` | standard drinks (as the athlete counts them; a standard drink is about 10 g of alcohol in most of Europe, 14 g in the USA) | any alcohol in the evening |
+| `late_meal` | – | a meal late in the evening |
+| `heavy_meal` | – | a large or rich meal |
+| `caffeine_late` | servings | coffee, tea, cola or an energy drink in the afternoon or evening |
+| `stress` | – | stress the athlete reports (work, family, an exam) |
+| `travel` | – | a journey, a night away |
+| `short_night_planned` | – | a short night by choice (an early flight, a night out) |
+| `other` | – | anything else; `--note` says what and is required |
+
+Only `alcohol` and `caffeine_late` take an amount; amounts above 30 drinks or 20 servings are
+refused as typing mistakes, as are dates in the future. The same date and kind is stored once
+(for `other`: with the same note); `show` lists the entries with their ids and `delete ID`
+removes one. The agent writes the table with its own role (as `cycle_log`).
+
+### Garmin's lifestyle logging
+
+With tracking on, the sync stores Garmin Connect's lifestyle logging per day (the
+`lifestyle_logging` feed). A behaviour logged `YES` that matches a kind becomes an entry with
+`source: garmin`, dated with Garmin's calendar date and taken as that evening (an assumption:
+Garmin files a behaviour under the day it was logged for, and no time of day is given). A
+manual entry of the same kind on the same date replaces it: the athlete said it to the coach,
+often with an amount or a time. Garmin's other behaviours logged `YES` are kept apart
+(`garmin_other`) and listed by `show`; the night context names those of the categories
+`LIFE_STATUS`, `SLEEP_RELATED` and `CUSTOM_SLEEP_RELATED` (illness, an infant at home, screens
+before bed, ...). They are not kinds and are not compared by `coach analysis lifestyle`.
+
+All knowledge of the payload is in one function, `parse_garmin(raw)`; anything missing or of an
+unexpected type gives an empty field, never an error. The test payloads
+(`tests/analysis/lifestyle_synth.py`) are synthetic, in these shapes.
+
+| key | read as | seen in real payloads |
+| --- | --- | --- |
+| `dailyLogsReport[]` | the behaviours the athlete tracks; null or empty on a day with nothing tracked | yes: a full day with 48 built-in and 4 custom behaviours (garmin-grafana issue #165 and its attachment); `null` on an empty day (garmin-grafana PR #306) |
+| `behaviourId`, `name`, `category`, `sleepRelated` | which behaviour; the id decides the kind (`GARMIN_KINDS`: 1 Alcohol, 42 Late Caffeine, 6 Late Meals, 5 Heavy Meals, 41 Traveling/Vacation), the English name when there is no id | yes; custom behaviours have 6-digit ids and the categories `CUSTOM` or `CUSTOM_SLEEP_RELATED` |
+| `logStatus` | `YES` logged, `NO` logged as not done, missing when not logged that day | yes, all three |
+| `details[].amount` | added up as the amount of a counted behaviour logged `YES` (`measurementType: QUANTITY`) | yes for Morning Caffeine (`subTypeName: COFFEE`) and custom behaviours; for Alcohol the shape is inferred from those, with sub-types per drink (beer, wine, ...) per the library's changelog |
+| `calendarDate` (top level and per entry) | not read: the stored payload's day decides | yes |
+
+No entry carries a time of day; the timing is in the name only (Morning or Late Caffeine, ...
+Before Bed), and names may be localised by the account's language, which is why the id
+decides.
+
+### The athlete's own effect
+
+`coach analysis lifestyle [--days N] [--end WAKE_DATE]` compares, for each kind except `other`,
+the nights after an evening with it against the other nights of the period (wake dates
+`end - N + 1` to `end`, 365 by default; only synced nights):
+
+| measure | in each group | difference |
+| --- | --- | --- |
+| `hrv` | median of Garmin's HRV night average | `diff_pct`: (median after / median other − 1) × 100 |
+| `resting_hr` | median of the final resting heart rates (provisional ones left out) | `diff` in bpm |
+| `sleep` | median sleep time | `diff` in s |
+| `sleep_score` | median sleep score | `diff` in points |
+
+Each measure carries `n_after` and `n_other`; each kind `evenings_logged` (the evenings with
+it in the period, whether or not a night followed), `nights_after` (the synced nights after
+them that are compared), `nights_other` and `wake_dates_after`. A kind with logged evenings is
+always listed, even when no night after it has data yet. **Nights after a strain day** (a hard or long session, a race, an intense or
+big one whatever the plan said: [hard sessions](../analysis.md#hard-sessions)) are left out of
+both groups (`excluded_after_strain`): otherwise a hard evening session would be counted as the
+evening's alcohol. A kind needs `MIN_NIGHTS` = 5 nights after it (and 5 others); with fewer,
+`enough` is false, the differences are null and `needed` says how many more nights are needed.
+Medians, because a single night of illness or a red-eye flight should not decide.
+
+What it shows is an **association in the athlete's own data, not proof**: what comes with an
+evening of alcohol (a late night, a weekend, a party) comes with its night too, and the athlete
+logs some evenings and not others. The text says so. The coach mentions a finding when it bears
+on the day, not every morning (workspace/playbooks/morning-briefing.md).
+
 ## Sources
 
+- Stutz J, Eiholzer R, Spengler CM. Effects of evening exercise on sleep in healthy
+  participants: a systematic review and meta-analysis. *Sports Med* 2019;49:269–287.
+  doi:10.1007/s40279-018-1015-0
+- Frimpong E, Mograss M, Zvionow T, Dang-Vu TT. The effects of evening high-intensity exercise
+  on sleep in healthy adults: a systematic review and meta-analysis. *Sleep Med Rev*
+  2021;60:101535. doi:10.1016/j.smrv.2021.101535
 - Kiviniemi AM, Hautala AJ, Kinnunen H, Tulppo MP. Endurance training guided individually by
   daily heart rate variability measurements. *Eur J Appl Physiol* 2007;101:743–751.
 - Plews DJ, Laursen PB, Kilding AE, Buchheit M. Heart rate variability in elite triathletes,
