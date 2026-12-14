@@ -347,7 +347,7 @@ class FeedStep:
     def stored(self, item: Item, raw: Any) -> None:
         feed = item.feed
         entry = _feed_state(self.state, feed.name)
-        payload = registry.strip_identity(raw, feed.drop_keys)
+        payload = registry.strip_identity(raw, self.config.drop_keys(feed))
         size = 0 if store.is_empty_payload(payload) else payload_size(payload)
         if size == 0:
             self.stats.empty += 1
@@ -474,7 +474,7 @@ def store_history(conn: Conn, config: SyncConfig, chunk: Chunk, raw: Any, now: d
     """Store one history chunk; returns the store outcome or ``too_large``."""
     name = chunk.feed.history_name
     assert name is not None
-    payload = registry.strip_identity(raw, chunk.feed.drop_keys)
+    payload = registry.strip_identity(raw, config.drop_keys(chunk.feed))
     if store.is_empty_payload(payload):
         return "empty"
     size = payload_size(payload)
@@ -489,7 +489,7 @@ def store_history(conn: Conn, config: SyncConfig, chunk: Chunk, raw: Any, now: d
 def store_activity_payload(
     conn: Conn, config: SyncConfig, feed: Feed, activity_id: int, raw: Any, now: datetime
 ) -> str:
-    payload = registry.strip_identity(raw, feed.drop_keys)
+    payload = registry.strip_identity(raw, config.drop_keys(feed))
     if store.is_empty_payload(payload):
         return "empty"
     if payload_size(payload) > config.feeds_max_bytes:
@@ -567,6 +567,7 @@ def feeds_report(conn: Conn, config: SyncConfig, *, now: datetime | None = None)
             "method": feed.method,
             "scope": feed.scope,
             "enabled": feed.name in enabled,
+            "opt_in": feed.opt_in,
             "refresh_h": feed.refresh_h if feed.scope != "activity" else None,
             "rows": int(row.get("rows") or 0),
             "last_fetch_at": state.iso(_max_time(row.get("fetched_at"), *fetched.values())),
@@ -597,7 +598,9 @@ def feeds_text(report: Mapping[str, Any]) -> str:
     lines = [f"{'feed':<27} {'scope':<8} {'on':<3} {'rows':>5}  last fetch            note"]
     for f in report["feeds"]:
         note = ""
-        if f["unavailable_until"]:
+        if f.get("opt_in") and not f["enabled"]:
+            note = f"opt-in: {f['opt_in']}"
+        elif f["unavailable_until"]:
             note = f"unavailable until {f['unavailable_until'][:16]}"
         elif f["last_error"] and (f["last_error_at"] or "") >= (f["last_fetch_at"] or ""):
             note = f"error: {f['last_error'][:60]}"
@@ -652,6 +655,30 @@ def get_payload(
         " LIMIT 1",
         (name,),
     ).fetchone()
+
+
+def stored_names(name: str) -> tuple[str, ...]:
+    """The ``garmin_payloads.feed`` values of a feed (itself and its history) or of a history
+    name alone; ``ValueError`` for an unknown name."""
+    if name in registry.HISTORY_FEEDS:
+        return (name,)
+    feed = registry.get(name)
+    return (feed.name, feed.history_name) if feed.history_name else (feed.name,)
+
+
+def forget(conn: Conn, names: Iterable[str]) -> dict[str, int]:
+    """Delete every stored payload of the feeds ``names`` (a feed's history included); returns
+    the rows deleted per stored name. Fetching is decided by the settings, not here: a feed
+    that is still enabled is fetched again."""
+    wanted = [n for name in names for n in stored_names(name)]
+    deleted = dict.fromkeys(wanted, 0)
+    with conn.transaction():
+        rows = conn.execute(
+            "DELETE FROM garmin_payloads WHERE feed = ANY(%s) RETURNING feed", (wanted,)
+        ).fetchall()
+    for row in rows:
+        deleted[row["feed"]] += 1
+    return deleted
 
 
 def history_cost(feeds: Iterable[Feed], since: date, until: date) -> int:

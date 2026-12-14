@@ -1,9 +1,10 @@
-"""``coach sync once|poll|backfill|login|request|status|feeds|feed``.
+"""``coach sync once|poll|backfill|login|request|status|feeds|feed|forget``.
 
 Exit codes:
 * 0: success
 * 1: general failure (``feed``: no stored payload)
-* 2: invalid CLI arguments
+* 2: invalid CLI arguments, or a settings error (``COACH_SYNC_FEEDS`` names an opt-in feed whose
+  setting is off)
 * 3: not finished yet (login waiting for its verification code, including a rejected code while
   the pending login is still valid; ``request --wait`` timing out; or a backfill stopped by
   SIGTERM before it finished: run the same command to continue)
@@ -54,6 +55,16 @@ def make_config() -> Any:
     from thresy.sync.config import SyncConfig
 
     return SyncConfig.load()
+
+
+def _config(json_out: bool = False, *, one_line: bool = False) -> Any:
+    """:func:`make_config`, with a settings error as a clean ``error: …`` exit (code 2)."""
+    from thresy.config import ConfigError
+
+    try:
+        return make_config()
+    except ConfigError as exc:
+        raise fail(str(exc), as_json=json_out, code=2, one_line=one_line) from exc
 
 
 def make_provider(config: Any, *, retries: bool = True) -> Any:
@@ -170,7 +181,7 @@ def once(
     if budget_s is not None and budget_s <= 0:
         raise fail("--budget-s must be positive", as_json=json_out, code=2)
 
-    config = make_config()
+    config = _config(json_out)
     with _database(json_out) as conn, holding_lock(conn) as locked:
         if not locked:
             raise fail(
@@ -230,7 +241,7 @@ def poll() -> None:
     from thresy import db
     from thresy.sync.poller import Poller
 
-    config = make_config()
+    config = _config()
     poller = Poller(config, connect=db.connect, provider=make_provider(config))
     raise typer.Exit(poller.run())
 
@@ -283,7 +294,7 @@ def backfill(
     first = _parse_date(since, "--since", json_out, one_line=json_out)
     last = _parse_date(until, "--until", json_out, one_line=json_out)
     assert first is not None
-    config = make_config()
+    config = _config(json_out, one_line=json_out)
 
     def emit_progress(progress: float, note: str) -> None:
         typer.echo(to_json_line({"progress": progress, "note": note}))
@@ -408,7 +419,7 @@ def login(
     if code == "-":
         code = sys.stdin.readline().rstrip("\r\n")
 
-    config = make_config()
+    config = _config(json_out)
     interactive = sys.stdin.isatty() and not json_out
     email = password = None
     if interactive and code is None and not config.has_credentials:
@@ -510,7 +521,7 @@ def status(json_out: JsonOption = False) -> None:
     """Last successful sync, last error, Garmin login and token state, pending requests."""
     from thresy.sync.status import status_report, status_text
 
-    config = make_config()
+    config = _config(json_out)
     with _database(json_out) as conn:
         report = status_report(conn, config)
     emit(report, as_json=json_out, text=status_text(report))
@@ -534,7 +545,7 @@ def feeds_command(json_out: JsonOption = False) -> None:
     Reads the database only (works with the agent's read-only role)."""
     from thresy.sync.feeds import feeds_report, feeds_text
 
-    config = make_config()
+    config = _config(json_out)
     with _database(json_out) as conn:
         report = feeds_report(conn, config)
     emit(report, as_json=json_out, text=feeds_text(report))
@@ -592,3 +603,49 @@ def feed_command(
     )
     typer.echo(header)
     typer.echo(to_json(data["raw"]))
+
+
+@app.command("forget")
+def forget_command(
+    names: Annotated[
+        list[str],
+        typer.Argument(
+            metavar="FEED...", help="Feed names (see `coach sync feeds`), or <feed>_history."
+        ),
+    ],
+    json_out: JsonOption = False,
+) -> None:
+    """Delete every stored payload of the named Garmin feeds, their history included.
+
+    For data the athlete no longer wants kept, e.g. after switching COACH_CYCLE_TRACKING off:
+    `coach sync forget menstrual pregnancy_summary`. Asks no questions and prints the rows
+    deleted. Needs the read/write role (the sync service's), not the agent's. Whether a feed is
+    fetched again is decided by the settings (COACH_SYNC_FEEDS, the opt-in settings)."""
+    import psycopg
+
+    from thresy.garmin import feeds as registry
+    from thresy.sync.feeds import forget
+
+    unknown = [n for n in names if not registry.is_known(n)]
+    if unknown:
+        raise fail(
+            f"unknown feed(s) {', '.join(unknown)}; `coach sync feeds` lists them",
+            as_json=json_out,
+            code=2,
+        )
+    try:
+        with _database(json_out) as conn:
+            deleted = forget(conn, names)
+    except (psycopg.errors.InsufficientPrivilege, psycopg.errors.ReadOnlySqlTransaction) as exc:
+        raise fail(
+            "this database role may not delete Garmin payloads: run it with the read/write role,"
+            " e.g. `docker compose run --rm sync coach sync forget ...`",
+            as_json=json_out,
+        ) from exc
+    total = sum(deleted.values())
+    text = "\n".join(f"{name}: {n} deleted" for name, n in deleted.items())
+    emit(
+        {"deleted": deleted, "total": total},
+        as_json=json_out,
+        text=f"{text}\n{total} stored payload{'' if total == 1 else 's'} deleted",
+    )

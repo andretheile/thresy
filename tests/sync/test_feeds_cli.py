@@ -158,3 +158,50 @@ def test_backfill_feed_options(env, conn) -> None:
     text = invoke(sync_cli.app, ["backfill", "--since", since, "--no-feeds", "--restart"])
     assert text.exit_code == 0 and fake.feed_calls() == []
     assert "0 feed history requests" in text.output
+
+
+def test_feeds_marks_opt_in_feeds_that_are_off(env, conn) -> None:
+    report = json.loads(invoke(sync_cli.app, ["feeds", "--json"]).output)
+    by_name = {f["name"]: f for f in report["feeds"]}
+    assert by_name["menstrual"]["opt_in"] == "COACH_CYCLE_TRACKING"
+    assert not by_name["menstrual"]["enabled"] and by_name["stress"]["opt_in"] is None
+    text = invoke(sync_cli.app, ["feeds"]).output
+    assert "opt-in: COACH_CYCLE_TRACKING" in text
+
+
+def test_a_settings_error_is_one_clean_line(env, monkeypatch) -> None:
+    from thresy.config import ConfigError
+
+    def refuse():
+        raise ConfigError("COACH_SYNC_FEEDS names opt-in feeds: menstrual is fetched only with")
+
+    monkeypatch.setattr(sync_cli, "make_config", refuse)
+    result = invoke(sync_cli.app, ["feeds", "--json"])
+    assert result.exit_code == 2 and "opt-in feeds" in json.loads(result.output)["error"]
+
+
+def test_forget_deletes_a_feeds_payloads_and_its_history(env, conn, monkeypatch) -> None:
+    put = store.upsert_garmin_payload
+    put(conn, "menstrual", "2030-01-01", {"daySummary": {"dayInCycle": 3}}, day=AT.date())
+    put(conn, "menstrual", "2030-01-02", {"daySummary": {"dayInCycle": 4}}, day=AT.date())
+    put(conn, "menstrual_history", "2029-12-01/2029-12-28", {"cycleSummaries": []},
+        day=datetime(2029, 12, 1).date())  # fmt: skip
+    put(conn, "pregnancy_summary", "current", {"x": 1})
+    put(conn, "stress", "2030-01-02", {"v": 1}, day=AT.date())
+    # The agent may not delete: only the read/write role.
+    as_agent(monkeypatch, env["db"])
+    refused = invoke(sync_cli.app, ["forget", "menstrual"])
+    assert refused.exit_code == 1 and "may not delete" in refused.output
+    monkeypatch.setenv("COACH_DATABASE_URL", env["db"].app_url)
+    get_settings.cache_clear()
+    result = invoke(sync_cli.app, ["forget", "menstrual", "pregnancy_summary", "--json"])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output) == {
+        "deleted": {"menstrual": 2, "menstrual_history": 1, "pregnancy_summary": 1},
+        "total": 4,
+    }
+    left = conn.execute("SELECT feed FROM garmin_payloads").fetchall()
+    assert [r["feed"] for r in left] == ["stress"]
+    again = invoke(sync_cli.app, ["forget", "menstrual"])
+    assert again.exit_code == 0 and "0 stored payloads deleted" in again.output
+    assert invoke(sync_cli.app, ["forget", "nope"]).exit_code == 2

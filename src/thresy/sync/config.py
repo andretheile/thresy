@@ -17,8 +17,24 @@ from zoneinfo import ZoneInfo
 from pydantic import Field, field_validator
 from pydantic_settings import NoDecode
 
-from thresy.config import CoachSettings, Settings, get_settings
+from thresy.config import CoachSettings, ConfigError, Settings, get_settings
 from thresy.garmin import feeds as garmin_feeds
+
+
+def setting_field(env: str) -> str:
+    """The :class:`thresy.config.Settings` field of an opt-in setting:
+    ``COACH_CYCLE_TRACKING`` -> ``cycle_tracking``."""
+    return env.removeprefix("COACH_").lower()
+
+
+def opted_in(settings: Settings) -> frozenset[str]:
+    """The opt-in settings of the Garmin feeds (:attr:`thresy.garmin.feeds.Feed.opt_in`) that
+    are on in ``settings``."""
+    return frozenset(
+        name
+        for name in garmin_feeds.opt_in_settings()
+        if getattr(settings, setting_field(name)) is True
+    )
 
 
 class SyncSettings(CoachSettings):
@@ -119,6 +135,9 @@ class SyncConfig:
     backfill_max_rate_limits: int = 5
     feeds_include: tuple[str, ...] | None = None
     """``COACH_SYNC_FEEDS``: the feed names to fetch, ``None`` for all."""
+    opt_ins: frozenset[str] = frozenset()
+    """The opt-in settings that are on (``COACH_CYCLE_TRACKING``, ...): feeds that need one
+    that is off are not fetched (:attr:`thresy.garmin.feeds.Feed.opt_in`)."""
     feeds_exclude: tuple[str, ...] = ()
     feeds_per_pass: int = 10
     feeds_max_bytes: int = 2_000_000
@@ -132,9 +151,16 @@ class SyncConfig:
 
     @classmethod
     def load(cls, settings: Settings | None = None, sync: SyncSettings | None = None) -> SyncConfig:
+        """The configuration from the environment; :class:`thresy.config.ConfigError` when
+        ``COACH_SYNC_FEEDS`` names a feed whose opt-in setting is off."""
         core = settings or get_settings()
         s = sync or SyncSettings()
         password = core.garmin_password.get_secret_value() if core.garmin_password else None
+        opt_ins = opted_in(core)
+        try:
+            garmin_feeds.check_opt_in(s.sync_feeds or (), opt_ins)
+        except garmin_feeds.OptInError as exc:
+            raise ConfigError(str(exc)) from None
         return cls(
             zone=core.zone,
             data_dir=core.data_dir,
@@ -161,6 +187,7 @@ class SyncConfig:
             fail_event_after=s.sync_fail_event_after,
             backfill_pause_s=s.sync_backfill_pause_s,
             feeds_include=s.sync_feeds,
+            opt_ins=opt_ins,
             feeds_exclude=s.sync_feeds_exclude,
             feeds_per_pass=s.sync_feeds_per_pass,
         )
@@ -171,5 +198,10 @@ class SyncConfig:
 
     @property
     def feeds(self) -> tuple[garmin_feeds.Feed, ...]:
-        """The enabled Garmin feeds, in priority order."""
-        return garmin_feeds.select(self.feeds_include, self.feeds_exclude)
+        """The enabled Garmin feeds, in priority order (opt-in feeds only with their setting
+        on)."""
+        return garmin_feeds.select(self.feeds_include, self.feeds_exclude, self.opt_ins)
+
+    def drop_keys(self, feed: garmin_feeds.Feed) -> frozenset[str]:
+        """The keys removed from ``feed``'s payloads before they are stored."""
+        return feed.drop_keys_for(self.opt_ins)

@@ -46,8 +46,9 @@ no_dotenv_env = "COACH_NO_DOTENV"
 optional = [
     { env = "COACH_TZ", default = "UTC", type = "iana_timezone", description = "Athlete IANA time zone (e.g. Europe/Berlin); determines local 'today' for sleep/wellness and activity lookback." },
     { env = "COACH_ATHLETE_SEX", default = "", type = "string", description = "The athlete's sex, m or f: the default of `coach analysis effort --sex` (Banister's TRIMP weighting); unset or empty means m." },
+    { env = "COACH_CYCLE_TRACKING", default = "false", type = "bool", description = "Opt in to menstrual-cycle and pregnancy data (special-category health data): off, the sync neither fetches nor stores the `menstrual` and `pregnancy_summary` feeds, and naming them in COACH_SYNC_FEEDS is a settings error (exit 2)." },
     { env = "COACH_NO_DOTENV", default = "0", type = "bool", description = "Set to 1/true to ignore any .env file in the working directory." },
-    { env = "COACH_SYNC_FEEDS", default = "all", type = "string", description = "Garmin feeds to fetch besides activities, wellness, records and gear: 'all' or a comma list of names from `coach sync feeds`; an unknown name is an error." },
+    { env = "COACH_SYNC_FEEDS", default = "all", type = "string", description = "Garmin feeds to fetch besides activities, wellness, records and gear: 'all' or a comma list of names from `coach sync feeds`; an unknown name is an error. Opt-in feeds (COACH_CYCLE_TRACKING) are part of 'all' only with their setting on." },
     { env = "COACH_SYNC_FEEDS_EXCLUDE", default = "", type = "string", description = "Comma list of Garmin feeds never to fetch (applied after COACH_SYNC_FEEDS)." },
     { env = "COACH_SYNC_FEEDS_PER_PASS", default = "10", type = "int", description = "Garmin feed requests per sync pass (`coach sync once` or the poller) at most; 0 switches the feeds off in passes (the backfill is unaffected; use --no-feeds there)." },
 ]

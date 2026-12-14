@@ -5,8 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from thresy.config import Settings
-from thresy.sync.config import SyncConfig, SyncSettings
+from thresy.config import ConfigError, Settings
+from thresy.garmin import feeds as garmin_feeds
+from thresy.sync.config import SyncConfig, SyncSettings, setting_field
 
 
 def test_defaults_and_core_settings(monkeypatch, tmp_path) -> None:
@@ -58,9 +59,48 @@ def test_every_sync_setting_reaches_the_container_and_the_example() -> None:
     names = [
         f"COACH_{field.upper()}" for field in SyncSettings.model_fields if field.startswith("sync_")
     ]
-    assert "COACH_SYNC_GEAR_REFRESH_H" in names
+    # The opt-in settings of the feeds decide what the sync fetches.
+    names += garmin_feeds.opt_in_settings()
+    assert "COACH_SYNC_GEAR_REFRESH_H" in names and "COACH_CYCLE_TRACKING" in names
     missing_compose = [n for n in names if f"\n      {n}:" not in sync_block]
     missing_example = [
         n for n in names if n not in example and n.removeprefix("COACH_SYNC") not in example
     ]
     assert missing_compose == [] and missing_example == []
+
+
+def test_opt_in_settings_are_core_settings_off_by_default(monkeypatch, tmp_path) -> None:
+    monkeypatch.chdir(tmp_path)
+    for name in garmin_feeds.opt_in_settings():
+        field = Settings.model_fields[setting_field(name)]
+        assert field.annotation is bool and field.default is False, name
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("COACH_SYNC_FEEDS", raising=False)
+    config = SyncConfig.load(Settings(), SyncSettings())
+    assert config.opt_ins == frozenset()
+    names = {f.name for f in config.feeds}
+    assert not names & {"menstrual", "pregnancy_summary"} and "stress" in names
+    assert "usermenstrualcyclesettings" in config.drop_keys(garmin_feeds.get("user_profile"))
+
+
+def test_cycle_tracking_switches_the_cycle_feeds_on(monkeypatch, tmp_path) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("COACH_CYCLE_TRACKING", "true")
+    monkeypatch.setenv("COACH_SYNC_FEEDS", "menstrual,stress")
+    config = SyncConfig.load(Settings(), SyncSettings())
+    assert config.opt_ins == {"COACH_CYCLE_TRACKING"}
+    assert [f.name for f in config.feeds] == ["stress", "menstrual"]
+    assert "usermenstrualcyclesettings" not in config.drop_keys(garmin_feeds.get("user_profile"))
+
+
+def test_naming_an_opt_in_feed_while_its_setting_is_off_is_a_settings_error(
+    monkeypatch, tmp_path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("COACH_CYCLE_TRACKING", raising=False)
+    monkeypatch.setenv("COACH_SYNC_FEEDS", "stress,menstrual,pregnancy_summary")
+    with pytest.raises(ConfigError, match="menstrual, pregnancy_summary are fetched only with"):
+        SyncConfig.load(Settings(), SyncSettings())
+    monkeypatch.setenv("COACH_SYNC_FEEDS", "stress")
+    monkeypatch.setenv("COACH_SYNC_FEEDS_EXCLUDE", "menstrual")  # excluding one is fine
+    assert [f.name for f in SyncConfig.load(Settings(), SyncSettings()).feeds] == ["stress"]

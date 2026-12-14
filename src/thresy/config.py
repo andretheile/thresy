@@ -111,6 +111,13 @@ class Settings(CoachSettings):
     (Banister's TRIMP weights heart rate differently for women and men). Unset or empty: the
     command's own default, ``m``. The bridge hands it to the agent."""
 
+    cycle_tracking: bool = False
+    """``COACH_CYCLE_TRACKING``: opt in to menstrual-cycle and pregnancy data. Off (the
+    default): the sync neither fetches nor stores Garmin's cycle and pregnancy feeds, and the
+    cycle commands (``coach analysis cycle``, ``coach athlete cycle``) say that tracking is off.
+    Cycle and pregnancy data are special-category health data under the GDPR, and the agent
+    reads what is stored, so it reaches the model provider. The bridge hands it to the agent."""
+
     runner: str = "claude"
     """Coding agent CLI: ``claude``, ``codex``, ``cursor`` or ``fake``. Everything else about
     the runners (``COACH_<NAME>_MODEL_FAST`` etc.) is read by :mod:`thresy.runner.config`."""
