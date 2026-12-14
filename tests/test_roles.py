@@ -2,7 +2,7 @@
 
 SELECT on everything; INSERT on outbox and agent_requests (on agent_requests only the request
 columns kind and payload); INSERT, UPDATE, DELETE on planned_workouts, races, segments,
-segment_efforts, athlete_thresholds, cycle_log and lifestyle_log; nothing else.
+segment_efforts, athlete_thresholds, cycle_log, lifestyle_log and manual_sessions; nothing else.
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ AGENT_WRITES = {
     "athlete_thresholds": {"INSERT", "UPDATE", "DELETE"},
     "cycle_log": {"INSERT", "UPDATE", "DELETE"},
     "lifestyle_log": {"INSERT", "UPDATE", "DELETE"},
+    "manual_sessions": {"INSERT", "UPDATE", "DELETE"},
 }
 # Tables where the agent's INSERT is limited to some columns (all others take their defaults).
 AGENT_INSERT_COLUMNS = {"agent_requests": {"kind", "payload"}}
@@ -39,6 +40,7 @@ AGENT_SEQUENCES = {
     "athlete_thresholds_id_seq",
     "cycle_log_id_seq",
     "lifestyle_log_id_seq",
+    "manual_sessions_id_seq",
 }
 TABLE_PRIVILEGES = ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER")
 # Privileges that can also be granted per column. They are checked with

@@ -17,9 +17,9 @@ def test_version_matches_the_package_metadata() -> None:
 
 def test_packaged_migrations_are_discoverable() -> None:
     migrations = migrate.discover()
-    assert [m.version for m in migrations] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    assert [m.version for m in migrations] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     assert migrations[0].filename == "0001_init.sql"
-    assert migrations[-1].filename == "0010_lifestyle_log.sql"
+    assert migrations[-1].filename == "0011_manual_sessions.sql"
     assert migrations[0].path.parent == migrate.default_migrations_dir()
 
 
@@ -77,6 +77,7 @@ def test_contract_toml_is_valid_and_complete() -> None:
         "athlete_thresholds",
         "cycle_log",
         "lifestyle_log",
+        "manual_sessions",
         "sync_state",
     } <= set(db["tables"])
     view_cols = db["view_columns"]

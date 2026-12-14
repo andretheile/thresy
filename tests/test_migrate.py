@@ -15,7 +15,7 @@ CONTRACT_TABLES = {
     "hrv_readings", "sleep_levels", "personal_records", "segments", "segment_efforts", "races",
     "planned_workouts", "agent_sessions", "agent_runs", "messages", "outbox", "events",
     "sync_state", "schema_migrations", "athlete_thresholds", "cycle_log",
-    "lifestyle_log",
+    "lifestyle_log", "manual_sessions",
 }  # fmt: skip
 
 
