@@ -13,7 +13,8 @@ catalog of all evaluations: [docs/analysis.md](../analysis.md).
 Common to the group:
 
 - **Summaries only.** Everything is aggregated in SQL over `activities` (summary columns and
-  keys of Garmin's summary in `raw`), `planned_workouts` and `races`. No command reads
+  keys of Garmin's summary in `raw`), `manual_sessions`, `planned_workouts` and `races`. No
+  command reads
   per-second samples, so each runs in one or a few queries however long the history is, and
   activities imported without a FIT file count like the others.
 - **Days** are the athlete's local dates (`local_date`). A window of N days ending on a date
@@ -31,12 +32,27 @@ Common to the group:
   is every family, except `weeks`, which keeps runs ([conventions](../analysis.md)). Totals come with a per-sport breakdown
   (`per_sport`, the sport with the most time first).
 - **Totals** have the same keys everywhere: `activities`, `distance_km`, `time_s`, `ascent_m`,
-  `training_load`, `without_load`.
+  `training_load`, `without_load`, and (0.3.0) `manual_sessions`, `srpe_load`, `without_rpe`.
+- **Logged sessions.** Sessions the watch did not record (bouldering, gym, yoga, a ride
+  without the watch) are stored by the coach as the athlete reports them (`coach manual add`,
+  table `manual_sessions`: date, start time if known, sport family, kind, duration, distance
+  if given, RPE 1-10 if rated). Every command of the group counts them as sessions of their
+  sport: in `activities`, `time_s`, `distance_km` (when given), on their day for
+  `consistency`, as a run in `weeks` when their sport is run, and in `without_load`, since
+  they have no Garmin load. Their **session RPE load** (sRPE: the athlete's rating of the
+  whole session on Foster's CR-10 scale × minutes; Foster et al. 2001, *A new approach to
+  monitoring exercise training*, J Strength Cond Res 15(1):109-115) is reported on its own
+  (`srpe_load`, `manual_sessions`, `without_rpe` for the unrated ones) and never added to
+  `training_load`: Garmin's EPOC-based load and sRPE are different units. The acute:chronic
+  ratio, monotony and strain, `distribution` and `taper` use Garmin's numbers only. Without
+  logged sessions every output is what 0.2.0 printed (`tests/analysis/test_unchanged_020.py`);
+  the text adds a column or a remark only when there are some.
 - **Hard sessions** follow the rules every group shares
   ([Hard sessions](../analysis.md#hard-sessions)): a race, the planned workout's kind, or for
   an unplanned activity Garmin's intensity signals (time in zones 4-5, anaerobic training
-  effect, Garmin's label); long runs (`long`, planned, or unplanned with a top-decile load)
-  are counted apart. The matching of workouts to activities follows [`adherence`](#adherence).
+  effect, Garmin's label), for an unplanned logged session an RPE of 7 or more; long runs
+  (`long`, planned, or unplanned with a top-decile load) are counted apart. The matching of
+  workouts to activities and logged sessions follows [`adherence`](#adherence).
 
 ## `load`
 
@@ -63,7 +79,8 @@ How high the load of the last days is, against what is usual for this athlete.
 - **Hard sessions** (`hard_sessions`) of each window of the selected sports
   ([the shared rules](../analysis.md#hard-sessions)), with the long runs apart: `count`,
   `long_runs`, and per session `date`, `kind`, `title`, `workout_id`, `activity_id`, `how`,
-  `source`, `reasons`, `garmin_reasons`, `sport` and `training_load`. `plan_first_date` is the first date in
+  `source`, `reasons`, `garmin_reasons`, `sport`, `training_load`, and for a logged session
+  `manual_id` and `rpe`. `plan_first_date` is the first date in
   `planned_workouts`; when it lies after the window's start, `plan_covers_window` is false and
   `note` says that the sessions before it are judged by Garmin's numbers.
 - **Acute:chronic workload ratio** (`acwr`), on the daily load with rest days as 0:
@@ -117,6 +134,10 @@ blocks add `activities` (the same number) and `per_sport` (`sport`, `activities`
 and the text adds a table of the hours per sport and week. Without `--sport` the output is the
 same as before.
 
+Logged sessions count like activities (a logged run as a run); each week and year-to-date
+block adds `manual_sessions` and `srpe_load`, and the text a column `logged · sRPE` when there
+are logged sessions in the table.
+
 ## `months`
 
 ```sh
@@ -131,7 +152,8 @@ same month a year earlier (`last_year`) with the change in percent of km, time a
 current month runs to today (`partial`) and is compared with the same days of last year's
 month (1st to the same day), not with the whole month. Then the totals per calendar year
 (`year_totals`, the current one partial), and the year to date against the same period last
-year (`ytd`, `ytd_last_year`, `ytd_change`; 29 February compares with 28 February).
+year (`ytd`, `ytd_last_year`, `ytd_change`; 29 February compares with 28 February). Logged
+sessions count in the totals; the text adds an `sRPE` column when a month has some.
 
 ## `distribution`
 
@@ -204,6 +226,9 @@ sport with the most activities first):
 - `time_of_day`: activities by local start hour (`TIME_OF_DAY`: morning 5-11, midday 11-14,
   afternoon 14-18, evening 18-22, night 22-5) and `median_start_local`.
 
+A logged session makes its day a training day and counts in `activities` and the weekday and
+time-of-day counts (when its start time is known); `manual_sessions` says how many there were.
+
 ## `adherence`
 
 ```sh
@@ -222,21 +247,25 @@ the same data):
    (as in `plan show`'s totals).
 2. A workout's activity is the one linked to it (`coach plan done`, `link`, `change
    --activity`).
+   A logged session linked to it (`coach plan done --manual ID`, `manual_id`) counts the same.
 3. A workout without a link whose day has come (still `planned`, or `done` without an
-   activity) takes the activity `coach plan done ID --activity auto` would link: the only run
-   of that day that is not linked to any workout. Workouts of one day are taken in id order,
-   so the second of two workouts on one day finds the run taken. With several free runs that
-   day nothing is linked, and the workout is `unclear`.
+   activity) takes the session `coach plan done ID --activity auto` would link: the only
+   activity or logged session of that day and of the workout's sport that is not linked to
+   any workout. Workouts of one day are taken in id order, so the second of two workouts on
+   one day finds the session taken. With several free sessions that day nothing is linked,
+   and the workout is `unclear`.
 
-Beyond `plan show`: a `strength` workout looks for a free activity of sport `strength`, a
-`cross` workout for one of another sport than run and strength (`--activity auto` only links
-runs). `rest` workouts are not sessions: they are not counted, and an activity on a planned
-rest day is an extra.
+**Sport.** Every workout has a sport (`planned_workouts.sport`; run unless the plan says
+otherwise). Its sessions are those of that sport, with one rule kept from 0.2.0: a workout of
+kind `cross` and sport `other` (what a `cross` workout of 0.2.0 became) takes any sport but run
+and strength. `rest` workouts are not sessions: they are not counted, and an activity on a
+planned rest day is an extra.
 
 **States** of a counted workout: `done` (status done, or an activity linked or found by rule
 3), `skipped`, `missed` (still planned, its day is over, no activity found), `unclear`
-(several candidate runs), `open` (today or later and not done yet). Activities of the period
-that are neither linked nor found are `extra` (count, km, time, per sport, ids).
+(several candidate sessions), `open` (today or later and not done yet). Activities and logged
+sessions of the period that are neither linked nor found are `extra` (count, km, time, per
+sport, `ids` of the activities, `manual_ids` of the logged sessions).
 
 Per week, per kind and in total: `planned` (counted workouts), the number per state,
 `done_without_activity`, `planned_km` and `planned_time_s`, `done_km` and `done_time_s`,
@@ -249,9 +278,11 @@ Per week, per kind and in total: `planned` (counted workouts), the number per st
 - `done_km` and `done_time_s` sum the activities of all done workouts, also those without a
   target, so they can exceed a planned value that covers only some workouts.
 
-Each week also lists its workouts with their state, how they were matched (`how`: `linked`,
-`auto` or null) and the candidate runs of an unclear one, and `plan_show`: the totals
-`coach plan show` prints for the same week (its `planned_km` is 0 without targets, as there).
+Each week also lists its workouts with their state, `sport`, how they were matched (`how`:
+`linked`, `auto` or null), the logged session (`manual_id`) and the candidates of an unclear
+one (`candidates`, `manual_candidates`), and `plan_show`: the totals `coach plan show` prints
+for the same week (its `planned_km` is 0 without targets, as there; `manual_sessions` and
+`manual_time_s` count the logged sessions).
 
 ## `quality`
 
@@ -277,7 +308,11 @@ first activity left out), judged by the same rules; `rank` 1 is the most.
   `load_top_decile` with the number of activities it was taken over; `rules` repeats the
   constants. Every session with an activity shows `garmin_reasons`, `z45_min`, `te_label` and
   `aerobic_te` (shown, no signal: it rises with duration).
-- **Harder than planned**: a planned easy session with an intensity signal stays easy here
+- **Logged sessions** are listed like activities: without a planned workout hard at RPE 7 or
+  more (`source: manual`, reason `rpe`), else easy (`source: manual` when rated, `none` when
+  not), with `manual_id`, `rpe` and `srpe_load`.
+- **Harder than planned**: a planned easy session with an intensity signal (Garmin's, or an
+  RPE of 7 or more) stays easy here
   (the plan says what it was for) and has `harder_than_planned: true`; the text lists it on its
   own line. `hrv` and `readiness` count it as a hard day.
 - `plan_first_date` and `plan_covers_period` say whether the plan reaches back over the whole

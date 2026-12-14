@@ -35,7 +35,7 @@ Code, comments and docs are in English. The language the coach speaks is a deplo
 | Runner | `thresy.runner` | One interface over Claude Code, Codex and Cursor CLIs |
 | Transport | `thresy.transport` | Telegram now, web later |
 | Bridge | `thresy.bridge` | Chat loop, sessions, event dispatcher, outbox delivery |
-| Tools | `thresy.tools` | Weather, calendar, routes, `coach send` |
+| Tools | `thresy.tools` | Weather, calendar, routes, `coach send`, the plan, sessions logged by hand (`coach manual`) |
 | Web | `thresy.web` | Read-only dashboard for the athlete in a browser, behind a login (optional service) |
 | Coach workspace | `workspace/` | Template of the directory the agent runs in: `AGENTS.md`, playbooks, memory skeleton |
 
@@ -71,7 +71,7 @@ All timestamps are `timestamptz` in UTC unless the column name ends in `_local`.
 | Role | Used by | Rights |
 |---|---|---|
 | `coach_app` | sync and bridge services, migrations | owns the schema, read/write |
-| `coach_agent` | `coach` commands run by the agent | SELECT on everything; INSERT on `outbox` and `agent_requests`; INSERT, UPDATE, DELETE on `planned_workouts`, `races`, `segments`, `segment_efforts`, `athlete_thresholds`, `cycle_log`, `lifestyle_log`; nothing else |
+| `coach_agent` | `coach` commands run by the agent | SELECT on everything; INSERT on `outbox` and `agent_requests`; INSERT, UPDATE, DELETE on `planned_workouts`, `races`, `segments`, `segment_efforts`, `athlete_thresholds`, `cycle_log`, `lifestyle_log`, `manual_sessions`; nothing else |
 | `coach_ro` | `coach sql` | SELECT only, read-only sessions, statement timeout |
 
 `coach_agent` may set only `kind` and `payload` when inserting into `agent_requests`, so it cannot forge a finished request. Only the owner can create objects, temporary tables included. `coach_agent` also has USAGE on the id sequences of the tables it may insert into.
@@ -135,11 +135,14 @@ CREATE TABLE activities (
 -- VIEW runs: activities WHERE is_run, plus distance_km, pace_s_per_km
 -- (coalesce(moving_s, duration_s) / km) and pace as 'M:SS/km'. Its columns are those of
 -- activities before 0006 (it was created with a.*) and stay so.
--- VIEW training_log: one row per activity of every sport, without personal columns:
--- id, start_utc, start_local, local_date, sport, type, distance_km, duration_s, moving_s,
--- avg_hr, max_hr, elev_gain_m, training_load, aerobic_te, anaerobic_te, avg_speed_mps,
--- avg_power_w, norm_power_w, tss, calories, has_records, source. Sessions that do not come
--- from Garmin will be added with a UNION that keeps these columns.
+-- VIEW training_log: one row per activity of every sport and per manual session, without
+-- personal columns: id, start_utc, start_local, local_date, sport, type, distance_km,
+-- duration_s, moving_s, avg_hr, max_hr, elev_gain_m, training_load, aerobic_te, anaerobic_te,
+-- avg_speed_mps, avg_power_w, norm_power_w, tss, calories, has_records, source, and since
+-- 0011 manual_id, rpe, srpe_load. A manual session (UNION ALL over manual_sessions) has
+-- source 'manual', id and start_utc NULL, type = its kind (else its sport), NULL Garmin
+-- measures and srpe_load = rpe x minutes; activities keep their source and have NULL in the
+-- three new columns. Never add srpe_load to training_load.
 -- VIEW bikes: gear whose type is BIKE, BICYCLE or BIKES, with the columns of VIEW shoes.
 
 CREATE TABLE activity_records (                -- per-second samples from the FIT file
@@ -271,7 +274,23 @@ CREATE TABLE planned_workouts (
   status text NOT NULL DEFAULT 'planned',      -- planned | done | skipped | moved
   activity_id bigint, calendar_event_id text,
   created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  sport text NOT NULL,                         -- family (0011); a trigger defaults it from
+                                               -- kind: strength -> strength, cross -> other,
+                                               -- else run
+  manual_id bigint REFERENCES manual_sessions(id) ON DELETE SET NULL
+                                               -- or activity_id, never both
+);
+CREATE TABLE manual_sessions (                  -- coach manual; sessions the watch did not record
+  id bigserial PRIMARY KEY,
+  date date NOT NULL,                          -- the athlete's local date
+  start_time time,                             -- local, when known
+  sport text NOT NULL,                         -- family of thresy.sports (CHECK)
+  kind text,                                   -- free text: bouldering, gym, yoga, ...
+  duration_s integer NOT NULL,                 -- > 0
+  distance_m double precision,                 -- when given
+  rpe smallint,                                -- session RPE 1-10 (Foster et al. 2001)
+  note text, created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE athlete_thresholds (               -- coach athlete thresholds; docs/analysis.md
   id bigserial PRIMARY KEY,
@@ -477,7 +496,7 @@ Only allow-listed chat ids are accepted; everything else is dropped.
 
 ## CLI contract
 
-`coach db migrate|status|reparse-fit [--sport ride,swim] [--since YYYY-MM-DD] [--limit N]` · `coach import legacy [--limit N]` · `coach sync once|poll|backfill|login|request|status` (backfill also `--feeds/--no-feeds`, `--activity-feeds`) · `coach sync feeds [--json]` · `coach sync feed NAME [--day DATE | --activity ID] [--json]` (stored Garmin feeds, read-only) · `coach sync forget FEED...` (deletes a feed's stored payloads; read/write role) · `coach analysis …` (see `docs/analysis.md`) · `coach analysis catalog [--group G] [--sport S] [--search WORDS]` (which evaluation answers a question; no database) · `coach athlete thresholds show|set|history|delete` (writes `athlete_thresholds`) · `coach athlete cycle log|show|delete` (writes `cycle_log`; only with `COACH_CYCLE_TRACKING`) · `coach athlete log add|show|delete` (writes `lifestyle_log`; only with `COACH_LIFESTYLE_TRACKING`) · `coach weather` · `coach route plan|show|export` (see `docs/routes.md`) · `coach web run|password|demo` (see `docs/web.md`) · `coach plan …` · `coach races …` · `coach backup run|restore-check|status|schedule` · `coach workspace init|scripts|check` · `coach chat search "<words>"` (read-only) · `coach runner check [--isolation]` · `coach sql "<select>"` (read-only role) · `coach schema [TABLE]` (readable tables and columns, read-only role) · `coach send text|photo|choice …` (writes `outbox`) · `coach bridge run`. Commands print human-readable text by default and JSON with `--json`.
+`coach db migrate|status|reparse-fit [--sport ride,swim] [--since YYYY-MM-DD] [--limit N]` · `coach import legacy [--limit N]` · `coach sync once|poll|backfill|login|request|status` (backfill also `--feeds/--no-feeds`, `--activity-feeds`) · `coach sync feeds [--json]` · `coach sync feed NAME [--day DATE | --activity ID] [--json]` (stored Garmin feeds, read-only) · `coach sync forget FEED...` (deletes a feed's stored payloads; read/write role) · `coach analysis …` (see `docs/analysis.md`) · `coach analysis catalog [--group G] [--sport S] [--search WORDS]` (which evaluation answers a question; no database) · `coach athlete thresholds show|set|history|delete` (writes `athlete_thresholds`) · `coach athlete cycle log|show|delete` (writes `cycle_log`; only with `COACH_CYCLE_TRACKING`) · `coach athlete log add|show|delete` (writes `lifestyle_log`; only with `COACH_LIFESTYLE_TRACKING`) · `coach weather` · `coach route plan|show|export` (see `docs/routes.md`) · `coach web run|password|demo` (see `docs/web.md`) · `coach plan …` (`--sport` on add and change, `done --manual ID`) · `coach manual add|list|change|delete` (writes `manual_sessions`: sessions the watch did not record) · `coach races …` · `coach backup run|restore-check|status|schedule` · `coach workspace init|scripts|check` · `coach chat search "<words>"` (read-only) · `coach runner check [--isolation]` · `coach sql "<select>"` (read-only role) · `coach schema [TABLE]` (readable tables and columns, read-only role) · `coach send text|photo|choice …` (writes `outbox`) · `coach bridge run`. Commands print human-readable text by default and JSON with `--json`.
 
 ## Configuration
 

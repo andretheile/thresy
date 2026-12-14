@@ -7,6 +7,23 @@ change behaviour).
 
 ## [Unreleased]
 
+### Added
+
+#### Every session counts
+
+- `coach manual add|list|change|delete`: sessions the watch did not record (bouldering, gym, yoga, a ride without the watch), stored with sport family, kind, duration, optional start time, distance, session RPE (1-10) and note in `manual_sessions` (migration 0011). The agent's role may write the table.
+- The load group (`load`, `weeks`, `months`, `consistency`, `adherence`, `quality`) counts logged sessions: their time always, their distance when given. Their session RPE load (RPE x minutes, Foster et al. 2001) is reported apart (`srpe_load`, `manual_sessions`, `without_rpe`) and never added to Garmin's training load.
+- Hard sessions: a logged session rated RPE 7 or more is hard (`source: manual`, reason `rpe`); `hrv`, `readiness` and the night context count it as a strain day. Unrated logged sessions are easy.
+- Planned workouts have a sport (`planned_workouts.sport`, `coach plan add|change --sport`, default run); matching (`coach plan done --activity auto`, `adherence`) looks for a session of that sport, an activity or a logged session. `coach plan done --manual ID` links a logged session (`planned_workouts.manual_id`). New kinds `endurance` and `technique` for every sport.
+- `training_log` has the logged sessions as rows (`source = 'manual'`) and three new columns at the end: `manual_id`, `rpe`, `srpe_load`.
+
+### Changed
+
+- `coach plan done --activity auto` links a strength session to a planned `strength` workout and a session of another sport than run and strength to a planned `cross` workout, as `adherence` already counted them; before it linked only runs.
+- Existing planned workouts get a sport from their kind: `strength` → strength, `cross` → other, everything else → run.
+
+Without logged sessions every evaluation prints what 0.2.0 printed; JSON outputs only gain the new keys.
+
 ## [0.2.0] - 2026-12-14
 
 Thresy stores and evaluates rides, swims, hikes and the other sports Garmin records, not only
