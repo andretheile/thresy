@@ -4,6 +4,7 @@
 Garmin's band and the own baseline), ``rhr`` (resting heart rate against its baselines),
 ``sleep`` (duration, stages, timing, debt), ``readiness`` (today in components),
 ``illness-watch`` (the early-warning pattern) and ``cycle`` (the menstrual cycle, opt-in).
+``night`` and ``readiness`` add the night's context (thresy.analysis.night_context).
 Definitions: docs/analysis/recovery.md.
 """
 
@@ -42,7 +43,15 @@ RHR_PROVISIONAL = " (provisional: Garmin recomputes it during the day, it can st
     ),
     group="recovery",
     sports="all",
-    outputs=("sleep", "hrv", "garmin_hrv", "resting_hr", "resting_hr_provisional", "awake_periods"),
+    outputs=(
+        "sleep",
+        "hrv",
+        "garmin_hrv",
+        "resting_hr",
+        "resting_hr_provisional",
+        "awake_periods",
+        "context",
+    ),
     doc="docs/analysis/recovery.md#night",
 )
 @app.command()
@@ -61,6 +70,12 @@ def night(
     minimum and maximum with times, and per stage. The resting heart rate is the wake date's;
     today's is provisional (Garmin recomputes it during the day) until the sync has read the
     day's stats again after the day ended.
+
+    context: whether training explains the night (the evening's sessions, their strain and
+    end before sleep, the day's load against your own) and what else was present (bedtime,
+    stress, travel, illness-watch; with tracking on the cycle phase and the evening's logged
+    lifestyle entries). Always in --json; in the text only when the night is below normal.
+    Definitions: docs/analysis/recovery.md (night context).
     """
     from thresy.analysis import fmt
     from thresy.analysis import night as nt
@@ -69,6 +84,7 @@ def night(
     day = c.parse_date(wake_date) or c.today()
     with c.session(json_out) as conn:
         result = nt.night(conn, day, settings.zone)
+        result["context"] = _context(conn, day, settings)
     path = None
     if plot and result.get("readings"):
         from thresy.analysis import plots
@@ -115,6 +131,7 @@ def night(
             )
         else:
             lines.append("awake: none recorded")
+        lines += _context_lines(r["context"])
         return "\n".join(lines) + c.plot_line(path)
 
     c.out(result, json_out, text)
@@ -368,6 +385,172 @@ def _cycle_today(cyc: dict[str, Any], what: str) -> str:
         f"; allowing for that, {what} is {t['adjusted_verdict']} (z {_signed(t['adjusted_z'])}"
         f" instead of {_signed(t['z'])})"
     )
+
+
+# The night context (thresy.analysis.night_context) -------------------------------------------
+
+NOT_LOADED = object()
+
+
+def _context(
+    conn: Any, day: date, settings: Any, *, cycle: Any = NOT_LOADED, comps: Any = None
+) -> dict[str, Any] | None:
+    """The context of the night to ``day``; the cycle and lifestyle parts only with their
+    tracking on."""
+    from thresy.analysis import night_context as nc
+
+    if cycle is NOT_LOADED:
+        cycle = _cycle_model(conn, day, settings)
+    return nc.context(
+        conn,
+        day,
+        zone=settings.zone,
+        comps=comps,
+        cycle=cycle,
+        cycle_tracking=settings.cycle_tracking,
+        lifestyle_tracking=settings.lifestyle_tracking,
+    )
+
+
+CONTEXT_REASONS = {
+    "zones_4_5": "zones 4-5",
+    "anaerobic_te": "anaerobic TE",
+    "garmin_label": "Garmin label",
+    "load_top_decile": "top-decile load",
+    "race": "race",
+}
+CONTEXT_FACTORS = {
+    "illness_pattern": "the illness-watch pattern",
+    "time_zone_change": "a time-zone change",
+    "jet_lag_adviser": "Garmin's jet lag adviser",
+    "clock_change": "a clock change",
+    "stress_high": "high stress",
+    "late_bedtime": "a late bedtime",
+    "short_sleep": "a short night",
+    "cycle_luteal": "the luteal phase",
+}
+JUDGEMENT_NAMES = {
+    "hrv low": "HRV low",
+    "resting_hr high": "resting HR high",
+    "sleep low": "sleep low",
+}
+
+
+def _reason(r: str) -> str:
+    if r.startswith("plan:"):
+        return f"planned {r[5:]}"
+    return CONTEXT_REASONS.get(r, r)
+
+
+def _session_text(s: dict[str, Any]) -> str:
+    from thresy.analysis import fmt
+
+    what = s["race"] or s["name"] or s["sport"] or s["kind"] or "session"
+    why = [_reason(r) for r in s["strain"]]
+    parts = [s["type"] + (f": {', '.join(why)}" if why else "")]
+    if s["training_load"] is not None:
+        parts.append(f"load {fmt.num(s['training_load'])}")
+    if s["end_local"] is not None:
+        end = f"ended {fmt.clock(s['end_local'])}"
+        if s["hours_before_sleep"] is not None:
+            end += f", {fmt.num(s['hours_before_sleep'], 1)} h before sleep"
+        parts.append(end)
+    return f"{what} ({'; '.join(parts)})"
+
+
+def _context_lines(ctx: dict[str, Any] | None) -> list[str]:
+    """The text of a night's context: only when the night is below normal."""
+    from thresy.analysis import fmt
+    from thresy.analysis import lifestyle as ls
+
+    if not ctx or not ctx["below_normal"]:
+        return []
+    t = ctx["training"]
+    why = []
+    if "strain_day" in ctx["explained_by"]:
+        why.append("a strain day (" + ", ".join(_reason(r) for r in t["strain_reasons"]) + ")")
+    if "load_p90" in ctx["explained_by"]:
+        why.append("the day's load at or above your 90th percentile")
+    if "late_vigorous" in ctx["explained_by"]:
+        late = min((s["hours_before_sleep"] for s in t["sessions"] if s["late"]), default=None)
+        why.append(f"a vigorous session ended {fmt.num(late, 1)} h before sleep")
+    below = ", ".join(JUDGEMENT_NAMES[b] for b in ctx["below"])
+    head = f"night context ({below}): {ctx['wording']}"
+    lines = [head + (": " + "; ".join(why) if why else "")]
+    dl = t["day_load"]
+    sessions = "; ".join(_session_text(s) for s in t["sessions"]) or "no training"
+    load = f"day load {fmt.num(dl['load'])}"
+    if dl["p90"] is not None:
+        load += f" (your training days: median {fmt.num(dl['median'])}, 90th percentile"
+        load += f" {fmt.num(dl['p90'])})"
+    lines.append(f"  training {t['evening']}: {sessions} · {load}")
+    tm = ctx["sleep_timing"]
+    sleep = f"  bedtime {tm['bedtime_local'] or '-'}"
+    if tm["median_bedtime_local"] is not None:
+        sleep += (
+            f" ({_signed(tm['diff_min'], 0)} min against the median {tm['median_bedtime_local']}"
+            f" of {tm['nights']} nights)"
+        )
+    if tm["sleep_pct_of_median"] is not None:
+        sleep += (
+            f" · sleep {_hours(tm['sleep_s'])}, {fmt.num(tm['sleep_pct_of_median'])} % of your"
+            " median"
+        )
+    lines.append(sleep)
+    st = ctx["stress"]
+    if st is not None and st["value"] is not None:
+        where = (
+            f"in the {st['hours_before_sleep']} h before sleep"
+            if st["source"] == "evening"
+            else f"on {st['date']} (day average)"
+        )
+        own = (
+            f" (yours: median {fmt.num(st['median'])}, 90th percentile {fmt.num(st['p90'])})"
+            f": {'high' if st['high'] else 'not high'}"
+            if st["p90"] is not None
+            else " (too few values to compare)"
+        )
+        lines.append(f"  stress {where}: {fmt.num(st['value'])}{own}")
+    tr = ctx["travel"]
+    if tr["change"] or tr["jet_lag_adviser_days"]:
+        parts = []
+        if tr["change"]:
+            ch = tr["change"]
+            kind = "a clock change" if ch["kind"] == "clock_change" else "a time-zone change"
+            parts.append(
+                f"UTC offset {ch['from_utc_offset']} -> {ch['to_utc_offset']} on the night to"
+                f" {ch['wake_date']} ({kind})"
+            )
+        if tr["jet_lag_adviser_days"]:
+            parts.append("Garmin's jet lag adviser holds data")
+        lines.append("  travel: " + "; ".join(parts))
+    ill = ctx["illness"]
+    if ill and (ill["match"] or set(ill["fired"]) - {"hrv"}):  # HRV low is in the head
+        names = (
+            ", ".join(ill["fired"])
+            .replace("resting_hr", "resting HR")
+            .replace("hrv", "HRV")
+            .replace("resp_rate", "breathing rate")
+        )
+        match = "the pattern matches" if ill["match"] else "one signal"
+        lines.append(f"  illness-watch: {names} ({match}; {NOT_A_DIAGNOSIS})")
+    cyc = ctx.get("cycle")
+    if cyc:
+        done = ", its usual shift already taken out" if cyc["adjusted"] else ""
+        lines.append(
+            f"  cycle day {cyc['day']}, {CYCLE_PHASE_NAMES[cyc['phase']]} (estimated){done}"
+        )
+    if "lifestyle" in ctx:
+        lf = ctx["lifestyle"]
+        logged = ", ".join(e.text() for e in lf["_entries"]) or "nothing"
+        extra = lf["garmin_other_shown"]
+        lines.append(
+            f"  logged for the evening of {lf['date']}: {logged}"
+            + (f" · also in Garmin: {', '.join(extra)}" if extra else "")
+        )
+    named = [CONTEXT_FACTORS.get(f) or f"{ls.KIND_TEXT[f]} (logged)" for f in ctx["factors"]]
+    lines.append("  other factors present: " + (", ".join(named) if named else "none found"))
+    return lines
 
 
 @catalog.evaluation(
@@ -807,6 +990,11 @@ READINESS_HELP = c.paragraphs(
     cycle tracking on and 3 cycles of data, the usual shift of the menstrual phase is taken out
     of HRV and resting HR before their verdicts. Definitions: docs/analysis/recovery.md
     (readiness).""",
+    """context: when last night is below normal (HRV low, resting HR high or sleep low), whether
+    training explains it ("consistent with training" or "not explained by training") and what
+    else was present: bedtime, stress, travel, illness-watch, and with tracking on the cycle
+    phase and the evening's logged lifestyle entries. Always in --json. Definitions:
+    docs/analysis/recovery.md (night context).""",
 )
 
 
@@ -819,7 +1007,7 @@ READINESS_HELP = c.paragraphs(
     ),
     group="recovery",
     sports="all",
-    outputs=("components", "deviations", "missing", "garmin", "cycle"),
+    outputs=("components", "deviations", "missing", "garmin", "cycle", "context"),
     doc="docs/analysis/recovery.md#readiness",
 )
 @app.command(help=READINESS_HELP)
@@ -838,6 +1026,7 @@ def readiness(
     with c.session(json_out) as conn:
         cycle = _cycle_model(conn, day, settings)
         result = rd.readiness(conn, day, zone=settings.zone, cycle=cycle)
+        result["context"] = _context(conn, day, settings, cycle=cycle, comps=result["components"])
 
     def unadjusted(comp: dict[str, Any]) -> str:
         """`` (without the usual luteal shift: low)`` when the cycle changed the verdict."""
@@ -926,6 +1115,7 @@ def readiness(
         lines.append(
             "away from normal: " + (", ".join(r["deviations"]) if r["deviations"] else "nothing")
         )
+        lines += _context_lines(r["context"])
         lines.append("Garmin training readiness: not read yet")
         return "\n".join(lines)
 
