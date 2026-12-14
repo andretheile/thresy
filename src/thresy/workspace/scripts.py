@@ -5,7 +5,7 @@ from the files, as a list the coach kept by hand would. A header is a Python scr
 docstring, or the comment block at the top of any other script (``#`` or ``--``, after an
 optional ``#!`` line). Its first line is the question the script answers; the lines starting
 with ``Usage:`` and ``Candidate:`` (and their indented continuation lines) are picked out. The
-convention is described for the coach in ``workspace/playbooks/scripts.md``.
+convention is described for the coach in the template's ``playbooks/scripts.md``.
 
 Files directly in ``scripts/`` are indexed; names starting with ``.`` or ``_`` (shared helper
 modules) and subdirectories are not. Nothing is executed: Python files are parsed, which also

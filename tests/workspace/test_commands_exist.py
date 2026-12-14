@@ -1,6 +1,6 @@
 """Every `coach …` command the workspace's instructions name exists.
 
-The coach learns its commands from workspace/AGENTS.md and the playbooks; a renamed or removed
+The coach learns its commands from the template's AGENTS.md and playbooks; a renamed or removed
 command left there sends it to an error (or to writing SQL instead). The test walks the typer
 apps of `coach` for each command named in backticks."""
 
@@ -15,9 +15,10 @@ import pytest
 import typer
 
 from thresy.cli import get_app
+from thresy.workspace.seed import TEMPLATE_DIR
 
 ROOT = Path(__file__).resolve().parents[2]
-WORKSPACE = ROOT / "workspace"
+WORKSPACE = TEMPLATE_DIR
 FILES = sorted(WORKSPACE.rglob("*.md"))
 SPAN = re.compile(r"`([^`\n]+)`")
 WORD = re.compile(r"[a-z][a-z0-9-]*")

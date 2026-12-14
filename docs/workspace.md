@@ -1,10 +1,15 @@
 # The coach workspace
 
 The coding agent runs in a workspace directory: a brief, playbooks, memory files, and two
-folders for files. `workspace/` in the repository is the generic template; a deployment's
+folders for files. `src/thresy/workspace/template/` is the generic template; a deployment's
 workspace volume is seeded from it once (`coach workspace init`) and then belongs to the agent.
 Nothing in the template names an athlete; what belongs to one athlete is seeded from `private/`
 or learned in chat.
+
+The template is package data: it is in the wheel (`pip install thresy`, then `coach workspace
+init` works without a checkout), in an editable install and in the image. `COACH_WORKSPACE_TEMPLATE`
+(or `coach workspace init --template DIR`) points the command at another template, for example a
+copy you adapted.
 
 ```
 AGENTS.md            the brief, loaded into every session (CLAUDE.md contains only @AGENTS.md)
@@ -216,8 +221,8 @@ Real runs use the model subscription, so make each one count and read the transc
 critically: language and register, right night, real numbers, tools used rather than guessed,
 phone length, padding or announcements, and whether memory and the plan were updated correctly.
 
-1. **Scratch workspace outside the repository and not under `/tmp`**: copy `workspace/`, then
-   the seed memory. Claude Code 2.1.327 does not load `CLAUDE.md` from a working directory under
+1. **Scratch workspace outside the repository and not under `/tmp`**: `coach workspace init
+   --workspace <dir>`, then the seed memory. Claude Code 2.1.327 does not load `CLAUDE.md` from a working directory under
    `/tmp` (verified), so a trial there runs without the brief.
 2. **Seed the database** with the seed script and the agent's role; remove the rows afterwards
    with `coach plan delete` / `coach races delete`.

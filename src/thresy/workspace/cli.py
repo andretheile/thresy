@@ -33,8 +33,8 @@ def init(
         Path | None,
         typer.Option(
             "--template",
-            help="Template directory (default: COACH_WORKSPACE_TEMPLATE, else the repository's "
-            "workspace/).",
+            help="Template directory (default: COACH_WORKSPACE_TEMPLATE, else the template "
+            "shipped with the package).",
         ),
     ] = None,
     workspace: WorkspaceOption = None,

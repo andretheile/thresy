@@ -615,7 +615,7 @@ Medians, because a single night of illness or a red-eye flight should not decide
 What it shows is an **association in the athlete's own data, not proof**: what comes with an
 evening of alcohol (a late night, a weekend, a party) comes with its night too, and the athlete
 logs some evenings and not others. The text says so. The coach mentions a finding when it bears
-on the day, not every morning (workspace/playbooks/morning-briefing.md).
+on the day, not every morning (the workspace template's playbooks/morning-briefing.md).
 
 ## Sources
 

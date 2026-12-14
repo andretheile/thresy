@@ -337,11 +337,49 @@ def test_cli_init_and_memory(tmp_path, monkeypatch):
     get_settings.cache_clear()
 
 
-def test_default_template_is_the_repository_workspace(monkeypatch):
+def test_default_template_is_package_data(monkeypatch):
+    """The template ships inside the package (thresy/workspace/template), so a wheel has it."""
+    import thresy
     from thresy.workspace import default_template
 
     monkeypatch.delenv("COACH_WORKSPACE_TEMPLATE", raising=False)
-    assert default_template() == Path(__file__).resolve().parents[2] / "workspace"
+    package = Path(thresy.__file__).resolve().parent
+    assert default_template() == package / "workspace" / "template"
+    assert (default_template() / "AGENTS.md").is_file()
+    assert (default_template() / "CLAUDE.md").read_text() == "@AGENTS.md\n"
     monkeypatch.setenv("COACH_WORKSPACE_TEMPLATE", "/somewhere/else")
     assert default_template() == Path("/somewhere/else")
     assert os.sep == "/"
+
+
+def test_retired_template_files_are_removed(tmp_path, monkeypatch):
+    """A playbook the template renamed is removed from the workspace on the next run (it was
+    template-owned), so the coach does not follow a stale copy; other stale files are kept."""
+    from thresy.workspace import seed
+
+    template = make_template(tmp_path)
+    (template / "playbooks" / "old.md").write_text("old playbook\n")
+    workspace = tmp_path / "ws"
+    init_workspace(workspace, template)
+    (workspace / "playbooks" / "agent-written.md").write_text("mine\n")
+    (template / "playbooks" / "old.md").rename(template / "playbooks" / "new.md")
+    monkeypatch.setitem(seed.RETIRED, "playbooks/old.md", "playbooks/new.md")
+    monkeypatch.setitem(seed.RETIRED, "playbooks/never-there.md", "playbooks/new.md")
+    result = init_workspace(workspace, template)
+    assert result.removed == ["playbooks/old.md"] and result.added == ["playbooks/new.md"]
+    assert result.stale == ["playbooks/agent-written.md"]
+    assert not (workspace / "playbooks" / "old.md").exists()
+    assert "removed  playbooks/old.md (retired from the template; now playbooks/new.md)" in (
+        result.text()
+    )
+    assert result.as_dict()["removed"] == ["playbooks/old.md"]
+    # A link at a retired path goes (the link, not its target); a template that still has the
+    # file keeps it.
+    target = tmp_path / "elsewhere.md"
+    target.write_text("not the workspace's\n")
+    (workspace / "playbooks" / "old.md").symlink_to(target)
+    assert init_workspace(workspace, template).removed == ["playbooks/old.md"]
+    assert target.read_text() == "not the workspace's\n"
+    monkeypatch.setitem(seed.RETIRED, "playbooks/chat.md", "playbooks/new.md")
+    assert init_workspace(workspace, template).removed == []
+    assert (workspace / "playbooks" / "chat.md").is_file()

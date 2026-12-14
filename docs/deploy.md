@@ -142,8 +142,8 @@ docker compose build
 
 The first build takes several minutes. It compiles the small user-switch helper, installs the
 PostgreSQL 16 client (for backups, from the PostgreSQL project's repository after checking its
-key), the agent CLI (likewise), the Python dependencies from `uv.lock`, and copies the coach
-workspace template (`workspace/`). Check the result:
+key), the agent CLI (likewise), the Python dependencies from `uv.lock`, and the package with the
+coach workspace template (`src/thresy/workspace/template/`). Check the result:
 
 ```sh
 docker compose run --rm --no-deps bridge claude --version     # or codex --version

@@ -60,7 +60,7 @@ coach analysis catalog --sport ride --json
 
 Which tested command answers a question: one line per evaluation, the command with its main
 options, then the question. The coach looks here before it writes SQL or a script
-(workspace/AGENTS.md). `--search` keeps the entries in which every word occurs in the command,
+(the workspace template's `AGENTS.md`). `--search` keeps the entries in which every word occurs in the command,
 the question or the output keys (case does not matter, `_` and `-` count as spaces, a word
 ending in `s` also matches without it); `--group` keeps one group; `--sport` keeps the entries
 for that family and those for every sport (`--sport all`: only those for every sport). The

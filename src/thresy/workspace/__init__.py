@@ -1,5 +1,5 @@
-"""Seeding and refreshing the coach workspace from the template in the repository's
-``workspace/`` directory (``coach workspace init``).
+"""Seeding and refreshing the coach workspace from the template shipped with the package,
+``thresy/workspace/template/`` (``coach workspace init``).
 
 The workspace volume belongs to the agent once it is seeded. The template only keeps the files
 it owns up to date: ``AGENTS.md``, ``CLAUDE.md`` and ``playbooks/``. Everything else (above

@@ -37,16 +37,16 @@ Code, comments and docs are in English. The language the coach speaks is a deplo
 | Bridge | `thresy.bridge` | Chat loop, sessions, event dispatcher, outbox delivery |
 | Tools | `thresy.tools` | Weather, calendar, routes, `coach send` |
 | Web | `thresy.web` | Read-only dashboard for the athlete in a browser, behind a login (optional service) |
-| Coach workspace | `workspace/` | Template of the directory the agent runs in: `AGENTS.md`, playbooks, memory skeleton |
+| Coach workspace | `thresy.workspace` (template in `src/thresy/workspace/template/`) | Template of the directory the agent runs in (`AGENTS.md`, playbooks, memory skeleton), shipped as package data; `coach workspace init` |
 
 ## Repository layout
 
 ```
 AGENTS.md  CLAUDE.md  README.md  pyproject.toml  uv.lock
 docs/            architecture and per-package notes
-src/thresy/      the Python package (see Components; includes migrations/ and contract.toml)
+src/thresy/      the Python package (see Components; includes migrations/, contract.toml and the
+                 coach workspace template in workspace/template/)
 tests/           pytest; tests/<package>/ mirrors src
-workspace/       coach workspace template
 docker/          Dockerfile(s)
 compose.yml      production stack (db + app), no published ports
 compose.dev.yml  local dev database only
@@ -520,7 +520,7 @@ An environment allow-list alone does not isolate the agent: a process can read t
 
 ## Coach workspace contract
 
-`workspace/` in the repository is a generic template; a deployment's workspace volume is seeded from it once and then belongs to the agent. Athlete-specific content never comes from the template.
+`src/thresy/workspace/template/` is a generic template, shipped in the package (wheel and image alike; `COACH_WORKSPACE_TEMPLATE` points `coach workspace init` at another one); a deployment's workspace volume is seeded from it once and then belongs to the agent. Athlete-specific content never comes from the template.
 
 - `AGENTS.md` (with `CLAUDE.md` containing only `@AGENTS.md`): who the coach is, how to behave, which commands exist, where memory lives. It names no athlete.
 - `playbooks/chat.md`, `playbooks/morning-briefing.md`, `playbooks/post-run.md`, plus further playbooks the coach reads on demand (week planning, race preparation). The bridge names the first three in its prompts.
