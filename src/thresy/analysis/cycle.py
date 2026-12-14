@@ -436,6 +436,7 @@ class CycleModel:
         self.day_views: dict[date, GarminCycle] = {}
         self.predicted: list[date] = []
         self.pregnancies: list[tuple[date | None, date | None]] = []
+        reports: dict[date, dict[str, Any]] = {}  # pregnancy start -> what Garmin last said
         self.snapshot: tuple[GarminCycle, datetime | None] | None = None
         for p in payloads:
             feed = p["feed"]
@@ -450,10 +451,18 @@ class CycleModel:
             self.predicted += list(g.predicted_starts)
             if g.pregnant and g.pregnancy_start:
                 self.pregnancies.append((g.pregnancy_start, g.due_date))
+                seen = reports.get(g.pregnancy_start)
+                if seen is None or reported >= seen["seen"]:
+                    source = "garmin_day_view" if feed == "menstrual" else "garmin_calendar"
+                    reports[g.pregnancy_start] = {
+                        "seen": reported, "due": g.due_date, "week": g.pregnancy_week,
+                        "source": source,
+                    }  # fmt: skip
             if feed == "menstrual" and p.get("day") is not None:
                 self.day_views[p["day"]] = g
         self.starts = merge_starts(garmin, self.log)
         self.cycles = self._cycles()
+        self.pregnancy_spans = [self._span(start, r) for start, r in sorted(reports.items())]
         self.wellness = wellness or {}
         self.pending = pending or set()
         self.skin = dict(skin or {})
@@ -464,6 +473,18 @@ class CycleModel:
     def _in(self, first: date, last: date) -> bool:
         """Whether a ``none`` entry of the log lies in ``first`` .. ``last``."""
         return any(first <= e.day <= last for e in self.log if e.kind == "none")
+
+    def _span(self, start: date, report: Mapping[str, Any]) -> dict[str, Any]:
+        """The days a pregnancy Garmin reported covers: from its start until Garmin last said
+        so (plus :data:`GARMIN_DAYS`, as for a day view), and not past the next period start
+        or a later day view without the pregnancy."""
+        until = report["seen"] + timedelta(days=GARMIN_DAYS)
+        after = [s.day for s in self.starts if s.day > start]
+        seen = report["seen"]
+        after += [d for d, v in self.day_views.items() if d > seen and v.pregnant is False]
+        if after:
+            until = min(until, min(after) - timedelta(days=1))
+        return {"start": start, "until": until, **report}
 
     def _pregnancy_in(self, first: date, last: date) -> bool:
         return any(s is not None and first <= s <= last for s, _ in self.pregnancies)
@@ -498,18 +519,15 @@ class CycleModel:
         return self.day_views[max(seen)] if seen else None
 
     def pregnancy(self, day: date) -> Pregnancy:
-        """Whether a pregnancy is tracked on ``day``: Garmin's day view says so (seen in real
-        payloads), else the pregnancy snapshot (an assumed shape, see :func:`parse_garmin`)."""
+        """Whether a pregnancy is tracked on ``day``: a pregnancy that Garmin's day views or
+        calendar report covers it (:meth:`_span`; seen in real payloads), else the pregnancy
+        snapshot (an assumed shape, see :func:`parse_garmin`) unless a day view of the last
+        :data:`GARMIN_DAYS` days shows a cycle without one."""
+        for span in self.pregnancy_spans:
+            if span["start"] <= day <= span["until"]:
+                return Pregnancy(True, span["source"], span["start"], span["due"], span["week"])
         view = self.garmin_view(day)
-        if view is not None and view.pregnant is not None:
-            if view.pregnant:
-                return Pregnancy(
-                    True,
-                    "garmin_day_view",
-                    view.pregnancy_start,
-                    view.due_date,
-                    view.pregnancy_week,
-                )
+        if view is not None and view.pregnant is False and view.cycle_start is not None:
             return Pregnancy(False)
         if self.snapshot is not None:
             snap, fetched = self.snapshot
@@ -708,6 +726,80 @@ class Adjustment:
 
     def label(self) -> str:
         return f"{self.phase.replace('_', ' ')} day {self.cycle_day}"
+
+
+# In the recovery evaluations ---------------------------------------------------------------
+
+
+def _today(z: float | None, z_adjusted: float | None, verdict: Any, day: date) -> dict[str, Any]:
+    return {
+        "wake_date": day,
+        "z": rc.rounded(z, 2),
+        "verdict": verdict(z),
+        "adjusted_z": rc.rounded(z_adjusted, 2),
+        "adjusted_verdict": verdict(z_adjusted),
+    }
+
+
+def hrv_context(adj: Adjustment, ln: Mapping[date, float], day: date) -> dict[str, Any]:
+    """The ``cycle`` object of ``hrv``: the phase, the usual shift, and the night's z against
+    the 60-night baseline before and after the usual shift is taken out (``today``; None
+    without HRV or baseline)."""
+    out = adj.as_dict()
+    value, base = ln.get(day), rc.baseline(ln, day)
+    out["today"] = None
+    if value is not None and base is not None and base.sd:
+        z = base.z(value)
+        adjusted = (value - base.mean - adj.hrv_ln) / base.sd
+        out["today"] = _today(z, adjusted, lambda x: rc.verdict(x, hv.NIGHT_Z_LIMIT), day)
+    return out
+
+
+def rhr_context(
+    adj: Adjustment, final: Mapping[date, float], value: float | None, day: date
+) -> dict[str, Any]:
+    """The ``cycle`` object of ``rhr``: as :func:`hrv_context`, for the resting heart rate."""
+    out = adj.as_dict()
+    base = rc.baseline(final, day)
+    out["today"] = None
+    if value is not None and base is not None and base.sd:
+        z = base.z(value)
+        adjusted = (value - base.mean - adj.resting_hr_bpm) / base.sd
+        out["today"] = _today(z, adjusted, rh.verdict, day)
+    return out
+
+
+def adjust_readiness(
+    components: dict[str, dict[str, Any]],
+    rows: Mapping[date, Mapping[str, Any]],
+    pending: set[date],
+    adj: Adjustment,
+    day: date,
+) -> list[str]:
+    """Take the usual shift of the phase out of the HRV and resting-HR components of
+    ``readiness`` before their thresholds: ``z`` stays the raw value, ``z_adjusted`` and the
+    ``verdict`` are after the shift, ``verdict_unadjusted`` before it. Returns the components
+    whose verdict changed."""
+    nights = hv.Nights(dict(rows))
+    rhr = rh.Days(dict(rows), pending)
+    checks = (
+        ("hrv", nights.ln.get(day), rc.baseline(nights.ln, day), adj.hrv_ln,
+         lambda x: rc.verdict(x, hv.NIGHT_Z_LIMIT)),
+        ("resting_hr", rhr.values.get(day), rc.baseline(rhr.final, day), adj.resting_hr_bpm,
+         rh.verdict),
+    )  # fmt: skip
+    changed = []
+    for name, value, base, shift, verdict in checks:
+        comp = components[name]
+        if value is None or base is None or not base.sd:
+            continue
+        z = (value - base.mean - shift) / base.sd
+        comp["z_adjusted"] = rc.rounded(z, 2)
+        comp["verdict_unadjusted"] = comp["verdict"]
+        comp["verdict"] = verdict(z)
+        if comp["verdict"] != comp["verdict_unadjusted"]:
+            changed.append(name)
+    return changed
 
 
 def load(

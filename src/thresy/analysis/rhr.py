@@ -97,9 +97,14 @@ def analyze(
     *,
     zone: ZoneInfo,
     now: datetime | None = None,
+    cycle: Any = None,
 ) -> dict[str, Any]:
     """Resting heart rate of the wake dates ``end - days + 1`` to ``end`` (see the module
-    docstring)."""
+    docstring).
+
+    ``cycle`` (a :class:`thresy.analysis.cycle.CycleModel` with a pattern, or None) adds the
+    ``cycle`` object when the phase of the latest day is known: context only, no verdict
+    changes."""
     start = end - timedelta(days=days - 1)
     history_start = end - timedelta(days=rc.OWN_HISTORY_DAYS)
     load_from = min(start - timedelta(days=rc.BASELINE_DAYS), history_start)
@@ -136,7 +141,7 @@ def analyze(
     elevated = rc.streaks(period, flags)
     current_days = rc.date_range(elevated["current_from"], end) if elevated["current"] else []
     elevated["current_includes_provisional"] = any(d in pending for d in current_days)
-    return {
+    result = {
         "from": start,
         "to": end,
         "days": days,
@@ -161,3 +166,9 @@ def analyze(
             "elevated_z": ELEVATED_Z,
         },
     }
+    adj = cycle.adjustment(latest_day) if cycle is not None and latest is not None else None
+    if adj is not None:
+        from thresy.analysis import cycle as cy
+
+        result["cycle"] = cy.rhr_context(adj, data.final, data.values.get(latest_day), latest_day)
+    return result

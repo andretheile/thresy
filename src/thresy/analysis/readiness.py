@@ -193,9 +193,14 @@ def days_since_hard(conn: Any, day: date) -> dict[str, Any]:
 
 
 def readiness(
-    conn: Any, day: date, *, zone: ZoneInfo, now: datetime | None = None
+    conn: Any, day: date, *, zone: ZoneInfo, now: datetime | None = None, cycle: Any = None
 ) -> dict[str, Any]:
-    """The components of ``day`` (see the module docstring)."""
+    """The components of ``day`` (see the module docstring).
+
+    ``cycle`` (a :class:`thresy.analysis.cycle.CycleModel` with a pattern, or None): when the
+    phase of ``day`` is known, the usual shift of the phase is taken out of HRV and resting
+    heart rate before their thresholds (:func:`thresy.analysis.cycle.adjust_readiness`), and
+    ``cycle`` says so."""
     load_from = day - timedelta(days=rc.BASELINE_DAYS + rc.ROLLING_DAYS)
     rows, pending = rh.days_with_pending(conn, load_from, day, zone, now)
     components = {
@@ -205,13 +210,19 @@ def readiness(
         "acute_load": acute_load(conn, day),
         "days_since_hard": days_since_hard(conn, day),
     }
+    adj = cycle.adjustment(day) if cycle is not None else None
+    changed: list[str] = []
+    if adj is not None:
+        from thresy.analysis import cycle as cy
+
+        changed = cy.adjust_readiness(components, rows, pending, adj, day)
     deviations = [
         f"{name} {c['verdict']}"
         for name, c in components.items()
         if c["verdict"] not in (None, "normal")
     ]
     row = rows.get(day, {})
-    return {
+    result = {
         "date": day,
         "synced": bool(row.get("sleep_s")),
         "latest_synced": max((d for d, r in rows.items() if r.get("sleep_s")), default=None),
@@ -234,3 +245,6 @@ def readiness(
             "gap_high_quantile": GAP_HIGH_Q,
         },
     }
+    if adj is not None:
+        result["cycle"] = {**adj.as_dict(), "changed": changed}
+    return result

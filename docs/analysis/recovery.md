@@ -159,7 +159,8 @@ JSON: `latest`, `latest_with_hrv`, `rolling7`, `baseline` (ln mean and SD, night
 date: `hrv_ms`, `ln_rmssd`, `band`, `z`, `verdict`, `below_baseline`, `rolling7_ms`,
 `rolling7_z`, `rolling7_verdict`, `normal_low_ms`, `normal_high_ms`, `cv_pct`, `first_3h_ms`,
 the baseline), `constants`. `--plot` draws the nights, the 7-night mean, Garmin's range and the
-own normal range.
+own normal range. With cycle tracking, `cycle` names the phase and the usual shift
+([cycle](#in-the-recovery-evaluations)).
 
 ## `rhr`
 
@@ -184,6 +185,8 @@ left out of every baseline and of the 7-day trend.
   whether the current run counts today's provisional value. A day without a value ends a run.
 - `latest`: the newest day with a value, with `own_history` against the final values of the
   year before (rank 1 = the lowest).
+- `cycle` (with cycle tracking): the phase of the latest day and the usual shift
+  ([cycle](#in-the-recovery-evaluations)).
 
 ## `sleep`
 
@@ -243,7 +246,9 @@ The acute load is computed here from `training_log` (every sport); the full load
 are in [load.md](load.md). `garmin` is null and `garmin_note` says why: Garmin's own training
 readiness will come from a typed view over the stored `training_readiness` feed once real
 payloads have been inspected. When the night to the day has not been synced, `synced` is false
-and `latest_synced` names the newest synced night; HRV and sleep then have no verdict.
+and `latest_synced` names the newest synced night; HRV and sleep then have no verdict. With
+cycle tracking, the HRV and resting-HR verdicts are taken after the usual shift of the phase
+([cycle](#in-the-recovery-evaluations)).
 
 ## `illness-watch`
 
@@ -280,7 +285,9 @@ values, baselines, deltas, `resting_hr_up_days`, `fired`, `match`, `provisional`
 
 The text lists every match, but of the days with a single signal only the count and the
 newest, at most 5 from the last 14 days of the period: over a long period one signal alone is
-common and the full list would not fit a chat message. JSON has every day.
+common and the full list would not fit a chat message. JSON has every day. With cycle
+tracking, each day's usual phase shift is taken out before the thresholds
+([cycle](#in-the-recovery-evaluations)).
 
 ## `cycle`
 
@@ -401,6 +408,22 @@ evaluations are not adjusted.
 
 JSON: `enabled`, `date`, `pregnancy`, `now`, `starts`, `cycles`, `pattern`, `flags`,
 `adjusts_recovery`, `constants`.
+
+### In the recovery evaluations
+
+`hrv`, `rhr`, `readiness` and `illness-watch` take the cycle into account only when tracking
+is on, the own pattern covers 3 cycles (`adjusts_recovery` above) and the day's phase is known;
+not in a pregnancy. Otherwise their output is exactly what it is without tracking. The shift
+used is the mean of the day's phase in the own pattern (`usual_shift`).
+
+| evaluation | what changes |
+| --- | --- |
+| `hrv`, `rhr` | context only: `cycle: {day, phase, usual_shift, n_cycles, today}`, where `today` holds the night's (the latest day's) z and verdict before and after the usual shift is taken out (`adjusted_z`, `adjusted_verdict`); one text line, e.g. "cycle day 22, luteal (estimated): your HRV in this phase is usually 8 % lower than your baseline; allowing for that, last night is normal". The verdicts of the nights do not change. |
+| `readiness` | the HRV and resting-HR verdicts are taken after the shift: `z` stays the raw value, `z_adjusted` and `verdict` are after it, `verdict_unadjusted` before it; `deviations` follow the adjusted verdicts; `cycle` lists the components whose verdict changed (`changed`), and the text says "(without your usual luteal shift: high)" there. |
+| `illness-watch` | per day with a known phase, the three deltas lose the usual shift before the thresholds: `fired` and `match` are after it, `fired_unadjusted` and `match_unadjusted` before it, the raw deltas stay and the adjusted ones (`resting_hr_delta_adjusted_bpm`, `resting_hr_up_days_adjusted`, `hrv_z_adjusted`, `resp_rate_delta_adjusted`) sit next to them; `cycle` names the phase of the newest adjusted day and the days whose match changed (`changed`), and the text lists them. |
+
+So a resting heart rate that rises in the luteal phase as it always does no longer reads as a
+coming illness, while a rise on top of the usual one still does.
 
 ### What is read from Garmin
 
