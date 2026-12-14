@@ -84,6 +84,7 @@ def test_the_nights_after_alcohol_against_the_others(env, data) -> None:
     r = json.loads(run("lifestyle", "--end", D.isoformat(), "--days", "120", "--json"))
     assert r["nights"] == 120 and r["excluded_after_strain"] == 2 and r["min_nights"] == 5
     alcohol = r["kinds"]["alcohol"]
+    assert alcohol["evenings_logged"] == 8  # one of them before a strain-day night
     assert alcohol["nights_after"] == 7 and alcohol["nights_other"] == 111  # 120 - 2 - 7
     assert alcohol["enough"] and alcohol["needed"] == 0
     assert alcohol["hrv"] == {
@@ -98,7 +99,8 @@ def test_the_nights_after_alcohol_against_the_others(env, data) -> None:
     assert STRAIN[0].isoformat() not in alcohol["wake_dates_after"]
 
     meal = r["kinds"]["late_meal"]
-    assert meal["nights_after"] == 3 and not meal["enough"] and meal["needed"] == 2
+    assert meal["evenings_logged"] == 3 and meal["nights_after"] == 3
+    assert not meal["enough"] and meal["needed"] == 2
     assert meal["hrv"]["diff_pct"] is None and meal["hrv"]["n_after"] == 3
     assert r["kinds"]["stress"]["nights_after"] == 0 and "other" not in r["kinds"]
     assert r["note"] == ls.ASSOCIATION_NOTE
@@ -106,10 +108,12 @@ def test_the_nights_after_alcohol_against_the_others(env, data) -> None:
     text = run("lifestyle", "--end", D.isoformat(), "--days", "120")
     assert "120 nights synced; 2 nights after a strain day left out of both" in text
     assert (
-        "alcohol: 7 nights after, 111 other · HRV -16.7 % (median 50 against 60 ms) · resting HR"
-        " +4.0 bpm · sleep -0:30 h · score -10"
+        "alcohol: 8 evenings logged, 7 nights after with data, 111 other · HRV -16.7 % (median 50"
+        " against 60 ms) · resting HR +4.0 bpm · sleep -0:30 h · score -10"
     ) in text
-    assert "late_meal: 3 nights after: 2 more needed (at least 5)" in text
+    assert (
+        "late_meal: 3 evenings logged, 3 nights after with data: 2 more needed (at least 5)" in text
+    )
     assert "nothing logged: heavy_meal, caffeine_late, stress, travel, short_night_planned" in text
     assert "an association in your own data, not proof" in text
 
@@ -120,3 +124,17 @@ def test_nothing_logged(env, conn) -> None:
     text = run("lifestyle", "--end", D.isoformat(), "--days", "10")
     assert "log what the athlete reports with coach athlete log add" in text
     assert "nothing logged: alcohol, late_meal" in text
+
+
+def test_a_logged_evening_without_a_synced_night_is_listed(env, conn) -> None:
+    """A fresh database: alcohol logged for yesterday, no night synced."""
+    ls_synth.log(conn, ls.evening_of(D), "alcohol", amount=2)
+    r = json.loads(run("lifestyle", "--end", D.isoformat(), "--json"))
+    alcohol = r["kinds"]["alcohol"]
+    assert r["nights"] == 0 and r["evenings_logged"] == 1
+    assert alcohol["evenings_logged"] == 1 and alcohol["nights_after"] == 0
+    assert alcohol["needed"] == 5 and not alcohol["enough"]
+    text = run("lifestyle", "--end", D.isoformat())
+    assert "alcohol: 1 evening logged, 0 nights after with data: 5 more needed (at least 5)" in text
+    assert "nothing logged: late_meal, heavy_meal" in text
+    assert "alcohol" not in text.split("nothing logged:")[1]

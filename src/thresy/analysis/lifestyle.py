@@ -479,7 +479,9 @@ def analyze(
 ) -> dict[str, Any]:
     """Per kind, the nights (wake dates ``end - days + 1`` to ``end``) after an evening with it
     against the other nights: HRV night average (median difference in %), resting heart rate
-    (final values, bpm), sleep time (s) and sleep score, with the nights of each group. Nights
+    (final values, bpm), sleep time (s) and sleep score, with the nights of each group.
+    ``evenings_logged`` counts the evenings with the kind (``end - days`` to ``end - 1``);
+    ``nights_after`` only the synced nights after them that are compared. Nights
     after a strain day (:func:`thresy.analysis.hard.hard_days`) are left out of both groups:
     a hard session in the evening would otherwise be counted as the evening's alcohol."""
     from thresy.analysis import hard
@@ -506,8 +508,10 @@ def analyze(
     for kind in ANALYSIS_KINDS:
         after = [d for d in kept if kind in (found.get(evening_of(d)) or Evening(d)).kinds]
         other = [d for d in kept if d not in set(after)]
+        logged = [e for e, ev in found.items() if kind in ev.kinds]
         enough = len(after) >= MIN_NIGHTS
         kinds[kind] = {
+            "evenings_logged": len(logged),
             "nights_after": len(after),
             "nights_other": len(other),
             "enough": enough and len(other) >= MIN_NIGHTS,

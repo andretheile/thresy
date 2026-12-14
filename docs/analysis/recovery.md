@@ -602,8 +602,10 @@ the nights after an evening with it against the other nights of the period (wake
 | `sleep` | median sleep time | `diff` in s |
 | `sleep_score` | median sleep score | `diff` in points |
 
-Each measure carries `n_after` and `n_other`; each kind `nights_after`, `nights_other` and
-`wake_dates_after`. **Nights after a strain day** (a hard or long session, a race, an intense or
+Each measure carries `n_after` and `n_other`; each kind `evenings_logged` (the evenings with
+it in the period, whether or not a night followed), `nights_after` (the synced nights after
+them that are compared), `nights_other` and `wake_dates_after`. A kind with logged evenings is
+always listed, even when no night after it has data yet. **Nights after a strain day** (a hard or long session, a race, an intense or
 big one whatever the plan said: [hard sessions](../analysis.md#hard-sessions)) are left out of
 both groups (`excluded_after_strain`): otherwise a hard evening session would be counted as the
 evening's alcohol. A kind needs `MIN_NIGHTS` = 5 nights after it (and 5 others); with fewer,

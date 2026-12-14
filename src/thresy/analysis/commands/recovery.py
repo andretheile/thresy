@@ -1498,10 +1498,13 @@ def lifestyle(
         ]
         quiet = []
         for kind, k in r["kinds"].items():
-            if not k["nights_after"]:
+            if not k["evenings_logged"]:
                 quiet.append(kind)
                 continue
-            head = f"{kind}: {c.quantity(k['nights_after'], 'night')} after"
+            head = (
+                f"{kind}: {c.quantity(k['evenings_logged'], 'evening')} logged,"
+                f" {c.quantity(k['nights_after'], 'night')} after with data"
+            )
             if not k["enough"]:
                 more = (
                     f"{k['needed']} more needed"
