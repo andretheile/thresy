@@ -7,6 +7,20 @@ change behaviour).
 
 ## [Unreleased]
 
+### Added
+
+#### Web dashboard
+
+- Activities page (`/activities?sport=&year=`): every session of a year, or one sport family, in that sport's units (pace per km, km/h and watts, pace per 100 m, or time); the runs page is its run tab. Sessions logged in chat appear as "logged".
+- A page for every session that is not a run (`/activities/<id>`): rides with speed, power (NP, IF, TSS), cadence in rpm, heart rate, altitude and the track; pool swims with sets, every length and pace per 100 m; hikes with climbing rate; other sports by time.
+- Shoes and bikes (`/gear`): distance against the planned maximum, activities, first use; retired gear marked.
+- Today: hours per sport per week over the last 12 weeks and this week's hours per sport, shown when the athlete did more than one sport.
+- The demo athlete also swims, rides indoors with power and outdoors, does strength work, went on a hike and keeps shoes and bikes.
+
+### Changed
+
+- Web dashboard: with more than one sport the navigation shows "Activities" instead of "Runs", and the runs page carries the sport tabs; an athlete who only runs sees the pages as before. `/runs/<id>` of a session that is not a run shows that session's page in its own units instead of the run page. Every page links to shoes and bikes in its footer.
+
 ## [0.2.0] - 2026-12-14
 
 Thresy stores and evaluates rides, swims, hikes and the other sports Garmin records, not only

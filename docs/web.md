@@ -2,8 +2,10 @@
 
 `coach web` serves a private dashboard for the athlete: last night, today's session and what
 the coach said this morning, the week's plan next to what was run, recent runs with a page
-for each, trends over weeks and years, races, segments and the state of the data. It is a
-read-only window on the database, behind a login, made to be opened on a phone in the morning.
+for each, the sessions of every other sport (rides, swims, hikes, strength work, ...) with a
+page of their own, hours per sport, shoes and bikes, trends over weeks and years, races,
+segments and the state of the data. It is a read-only window on the database, behind a login,
+made to be opened on a phone in the morning.
 
 It is optional: without the Compose profile `web` the service does not run. It never writes
 to the database, sends nothing to the chat and starts no agent run; chatting with the coach in
@@ -18,22 +20,39 @@ a browser would be a transport (`thresy.transport`), not part of the dashboard.
 
 | Page | Shows |
 |---|---|
-| Today (`/`) | Last night (duration, stages, the night's course, HRV against its usual range, resting heart rate), honest about a night that has not arrived yet; today's planned session; the coach's latest morning briefing or run debrief, shortened; this week's plan next to what was run, day by day, with the kilometres so far; the next race with a countdown; weekly volume of the last 12 weeks; the last five runs; notices when something needs attention |
-| Runs (`/runs?year=`) | Every run of a year by month: date, name, distance, pace, heart rate, ascent |
+| Today (`/`) | Last night (duration, stages, the night's course, HRV against its usual range, resting heart rate), honest about a night that has not arrived yet; today's planned session; the coach's latest morning briefing or run debrief, shortened; this week's plan next to what was run, day by day, with the kilometres so far; the next race with a countdown; weekly volume of the last 12 weeks; the last five runs; notices when something needs attention. With more than one sport in the last 12 weeks also: hours per sport per week (a stacked bar with a table view) and this week's hours per sport; for one sport both stay away, since a one-colour stack would repeat the weekly volume in another unit |
+| Runs (`/runs?year=`) | Every run of a year by month: date, name, distance, pace, heart rate, ascent. The run preset of the activities page: with more than one sport it carries the sport tabs |
+| Activities (`/activities?sport=&year=`) | Every session of a year by month, of every sport or of one family (`thresy.sports`): the distance for runs, rides, walks and the other distance sports (metres for swims), the time for the rest; below it the speed as the sport shows it (pace per km for runs and walks, km/h and average power for rides, pace per 100 m for swims, per 500 m for rowing), heart rate and ascent. `sport=run` is the runs page. Sessions logged in chat (manual sessions) are listed as "logged", without a page |
 | One run (`/runs/<id>`) | Distance, time, pace, heart rate, ascent, cadence; the planned session it fulfilled; the shape of the track; splits against the run's average pace; first and second half; heart-rate drift; pace, heart rate and altitude over the distance with a shared crosshair; reps of a structured session; climbs; segment efforts |
+| One session (`/activities/<id>`, also `/runs/<id>`) | A run gets the run page. A ride: distance, moving time, average speed; average, normalized and maximum power, IF and TSS (Garmin's, else from a stored FTP, and the page says which), cadence in rpm, heart rate, ascent, maximum speed; the track; 5 km splits; speed, power, cadence, heart rate and altitude over the distance with the crosshair; climbs. A walk or hike: pace, ascent and climbing rate, the track, splits, pace, heart rate and altitude. A pool swim: distance, swim time, pace per 100 m, pool, lengths, rest time, strokes per length, SWOLF, stroke rate, heart rate, the lengths per stroke; the sets (lengths of one stroke between rests) and every length. Every other sport (strength, climbing, yoga, ...): time, heart rate, sets and reps, calories, training load and effect, and heart rate over time when the watch recorded it |
+| Shoes and bikes (`/gear`) | Shoes and bikes as Garmin Connect keeps them (views `shoes` and `bikes`): distance against the planned maximum, activities, first use; retired gear last and marked |
 | Trends (`/trends`) | Weekly volume of half a year with the longest run of each week; the year to date against earlier years; HRV, resting heart rate and sleep over twelve weeks with their usual range and a 7-day average |
 | Races (`/races`) | The next race with a countdown, distance, ascent and goal; other races to come; results |
 | Segments (`/segments`) | Every stored segment with its best and latest effort and all efforts over time. These are the efforts in the cache that `coach analysis segments` fills; with its read-only role the dashboard does not match new runs itself |
-| Data (`/data`) | The last sync, the Garmin login, the last backup and restore check, how much the database holds, and the same notices as on Today |
+| Data (`/data`) | The last sync, the Garmin login, the last backup and restore check, how much the database holds (sessions of other sports per family), and the same notices as on Today |
+
+The navigation follows the athlete: with sessions of one sport only it says "Runs" and every
+page looks as before; once there is a session of another sport, "Activities" (every sport)
+takes its place and the runs page is one of its tabs. A link to `/runs/<id>` works for any
+session.
 
 Every number comes from the functions behind the `coach` commands: `thresy.analysis.night`,
-`.wellness`, `.weeks`, `.activity` (splits, halves, drift, climbs), `.intervals`, `.segments`,
-`thresy.tools.plan.week` and `thresy.tools.races.listing`. Where none exists the dashboard has
-a few small read helpers in `thresy.web.source` (runs per year, distance per day for the year
-chart, the latest briefing, the state of sync and backup). The overview reads summary tables
-only, never per-second samples; a run's page reads that one run's samples and draws about 240
-points from them. Pages are rendered on the server and work without JavaScript; a small script
-adds the theme switch, tooltips and the crosshair.
+`.wellness`, `.weeks` (runs, and `by_sport` for the hours per sport), `.activity` (splits,
+halves, drift, climbs), `.session_activity` (a ride's power block, a walk's vertical speed, a
+swim's lengths: what `coach analysis activity` reports for a session that is not a run),
+`.intervals`, `.segments`, `thresy.tools.plan.week` and `thresy.tools.races.listing`. Where
+none exists the dashboard has a few small read helpers in `thresy.web.source` (runs and
+sessions per year, the activities list from the `training_log` view, distance per day for the
+year chart, the pool lengths, shoes and bikes, the latest briefing, the state of sync and
+backup). The overview reads summary tables only, never per-second samples; a session's page
+reads that one session's samples and draws about 240 points from them. Pages are rendered on
+the server and work without JavaScript; a small script adds the theme switch, tooltips and the
+crosshair.
+
+Sessions logged in chat (`training_log` rows with `source = 'manual'`, from the manual
+sessions of 0.3.0) are read through `training_log`: they appear in the activities list, the
+sport tabs and the counts. Hours per sport come from `thresy.analysis.weeks`, so they include
+logged sessions once that function counts them.
 
 Notices: the Garmin login needs renewing; the sync failed three times in a row or has not
 succeeded for 12 hours; the last backup failed or the last good one is more than 8 days old;
@@ -211,8 +230,11 @@ at <https://andretheile.github.io/thresy/>).
 `coach web demo` renders the dashboard of a synthetic athlete, without a database and without
 real data: about two years of runs building towards a half marathon, nights with stages and
 HRV, a plan, two races, two segments, a morning briefing and the state of the sync, all
-invented and generated from a fixed seed, on a fixed date (Thursday, 18 April 2030). Every page
-carries a "Demo" bar.
+invented and generated from a fixed seed, on a fixed date (Thursday, 18 April 2030). In the
+last twelve weeks it also swims most Mondays, rides on a trainer with power most Wednesdays,
+rides outdoors every other Saturday, does some strength work and went on one hike, and it
+keeps three pairs of shoes (one retired) and two bikes, so every page of every sport has
+something to show. Every page carries a "Demo" bar.
 
 ```sh
 coach web demo --out site/                # every page as static files; open site/index.html
@@ -242,7 +264,12 @@ the image contains them because it installs the source tree.
 How the charts are drawn (`thresy.web.charts`): inline SVG made on the server, with colours
 from CSS classes so they follow the theme and need no inline styles. One accent colour
 (vermilion) for effort and for "now", one data hue (indigo) for recovery, greys for context;
-the sleep stages are one indigo ramp. Thin marks with rounded ends on a single baseline,
+the sleep stages are one indigo ramp. Sports have fixed colours: run in the accent, ride blue,
+swim aqua, and every other family one neutral grey ("Other", the legend names what it holds);
+these three hues and the grey are told apart in both themes and under the common colour-vision
+deficiencies (checked pair by pair, since any two can sit next to each other in a stack), and
+no fourth hue is, so walks, strength work and the rest share the grey and the table view lists
+each. Thin marks with rounded ends on a single baseline,
 hairline grids, a 2 px gap between stacked parts, labels only where they help (the latest and
 the largest value, line ends), round ticks (paces in whole minutes or 30 seconds), and a
 `<title>` on every hover target that the script turns into a tooltip. Every chart that carries
