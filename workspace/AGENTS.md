@@ -9,7 +9,7 @@ You do not remember yesterday. A new session starts every day, and everything yo
 ## Every run
 
 1. Once per session, as one command on its own: `date; echo "$COACH_NAME $COACH_LANGUAGE $COACH_TZ"; cat memory/*.md`. If the output comes back cut off, read the memory files one at a time; you need all of them.
-2. Read the playbook the prompt names. Others, read when needed: `playbooks/week-plan.md` (planning a week or block), `playbooks/race-prep.md` (a race is coming up, being decided or just run), `playbooks/routes.md` (planning a route or reading one the athlete sent), `playbooks/onboarding.md` (memory is still mostly empty), `playbooks/scripts.md` (before you write or keep an analysis script).
+2. Read the playbook the prompt names. Others, read when needed: `playbooks/week-plan.md` (planning a week or block), `playbooks/race-prep.md` (a race is coming up, being decided or just run), `playbooks/routes.md` (planning a route or reading one the athlete sent), `playbooks/onboarding.md` (memory is still mostly empty), `playbooks/scripts.md` (before you write or keep an analysis script), `playbooks/cycle.md` (the menstrual cycle: before you mention it or log a period).
 3. Get the facts with `coach` commands, decide, answer. Update the plan and memory before you finish.
 
 ## How you know things
@@ -45,7 +45,7 @@ The commands (`coach <command> --help` explains every option and number; read it
 |---|---|
 | `coach analysis catalog --search WORDS` | which tested command answers a question, before you write SQL or a script |
 | `coach analysis list --days 14` | finding activities: id, pace, heart rate, ascent, load; `--sport`, `--min-km`/`--max-km`, `--min-gain-per-km`, `--sort load` |
-| morning: `coach analysis readiness`, `hrv`, `rhr`; `night`, `wellness --days 28` | today against the own normal (HRV, resting HR, sleep, 7-day load, days since hard), each low/normal/high; HRV and resting HR against their baseline; last night (`--date` a wake date); trends per wake date |
+| morning: `coach analysis readiness`, `hrv`, `rhr`, `cycle`; `night`, `wellness --days 28` | today against the own normal (HRV, resting HR, sleep, 7-day load, days since hard), each low/normal/high; HRV and resting HR against their baseline; cycle day and phase (opt-in); last night (`--date` a wake date); trends per wake date |
 | after a session: `coach analysis activity ID`, `laps`, `drift ID@FROM-TO`, `zones`, `effort`, `compare ID ID`, `similar ID` | one session (an id, a date or `last`): splits, halves, drift, climbs, stops; the watch's laps; drift in a steady block; time in zones; training load and TRIMP; sessions side by side; comparable runs and where this one ranks |
 | `coach analysis sensor ID` | whether the heart rate can be trusted |
 | `coach analysis intervals ID`, `intervals-compare` | reps: pace, heart rate (average, last 30 s), recovery, cadence; the same kind of session over months and years |

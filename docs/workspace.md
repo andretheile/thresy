@@ -17,6 +17,7 @@ playbooks/
   routes.md          planning a route, reading one sent        read on demand
   onboarding.md      a new athlete with empty memory           read on demand
   scripts.md         writing and keeping analysis scripts      read on demand
+  cycle.md           the menstrual cycle (opt-in)              read on demand
 memory/              athlete.md, places.md, fitness.md, preferences.md, goals.md, journal.md
 scripts/             analysis scripts the coach keeps (see "Kept analysis scripts")
 out/                 files the agent makes (plots); `coach send` accepts files only from here
