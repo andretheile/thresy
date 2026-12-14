@@ -19,6 +19,7 @@ from tests.analysis.synth import (
     records,
 )
 from tests.analysis.test_intervals_top import hill_reps
+from tests.analysis.test_session_activity import length, put_swim
 from thresy.analysis.cli import app
 from thresy.config import get_settings
 
@@ -237,3 +238,16 @@ def test_activity_for_a_hike_has_no_pa_hr(env, conn) -> None:
     text = run_text("activity", "606")
     assert "-7.5 bpm" in text and "Pa:HR" not in text and "terrain sets the pace" in text
     assert "splits (1000 m)" in text and "m/h" in text
+
+
+@pytest.mark.db
+def test_a_swim_says_why_it_has_no_plot(env, conn) -> None:
+    put_swim(conn, 1801, [length(n, "active", 30.0) for n in range(1, 41)])
+    out = run_json("activity", "1801", "--plot")
+    assert out["plot"] is None and out["plot_note"].startswith("no plot for swims")
+    assert out["swim"]["lengths"]["active"] == 40
+    shown = run_text("activity", "1801", "--plot")
+    assert "no plot for swims: the summary has the lengths" in shown
+    assert "plot:" not in shown and not list(env.rglob("*.png"))
+    plain = run_json("activity", "1801")
+    assert "plot" not in plain and "plot_note" not in plain

@@ -111,7 +111,11 @@ above. Other families get the same sections with additions, and `sport` in the J
   beside it, SWOLF, stroke rate, strokes per length and heart rate. A swim given by id needs no
   per-second data.
 
-The plot is the run's plot for every family (pace over distance).
+The plot follows the family, over distance: pace per km for walks and hikes, km/h for rides,
+skiing and paddling, pace per 500 m for rowing (no speed panel for sports shown by time only),
+then heart rate, power where the records have it, altitude, and cadence in steps or in
+revolutions and strokes per minute. Swims have no plot: with `--plot`, `plot` is null and
+`plot_note` (also in the text) says that the summary has the lengths.
 
 ## `laps`
 

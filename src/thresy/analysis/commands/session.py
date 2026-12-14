@@ -30,6 +30,11 @@ app = typer.Typer()
 # activity -------------------------------------------------------------------------------------
 
 
+SWIM_PLOT_NOTE = "no plot for swims: the summary has the lengths"
+"""What ``activity --plot`` says for a swim: its records hold no pace or distance per second to
+plot, the lengths are in the summary."""
+
+
 @catalog.evaluation(
     "coach analysis activity [ACTIVITY] [--split-m M] [--all-types] [--plot]",
     question=(
@@ -114,7 +119,11 @@ def activity(
                 sa.add_sport(conn, result, sel.activity, sport, extras, df)
     result["selected"] = sel.how
     if sport == "swim":
-        c.out(result, json_out, lambda: _swim_text(sel, result))
+        if plot:
+            result["plot"] = None
+            result["plot_note"] = SWIM_PLOT_NOTE
+        note = f"\n{SWIM_PLOT_NOTE}" if plot else ""
+        c.out(result, json_out, lambda: _swim_text(sel, result) + note)
         return
     path = None
     if plot:
