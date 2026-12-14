@@ -171,8 +171,8 @@ class AgentService:
         ``coach_agent`` URL as its ``COACH_DATABASE_URL`` and the ``coach_ro`` URL. The set
         ``COACH_ROUTE_*`` values go along for ``coach route``, the routing key included: the
         one kind of key the agent may hold (docs/ARCHITECTURE.md, principle 7). The opt-in
-        settings (``COACH_CYCLE_TRACKING``) are always set, to ``true`` or ``false``, so that a
-        ``.env`` file in the workspace cannot switch one on.
+        settings (``COACH_CYCLE_TRACKING``, ``COACH_LIFESTYLE_TRACKING``) are always set, to
+        ``true`` or ``false``, so that a ``.env`` file in the workspace cannot switch one on.
         """
         from thresy.tools.route import agent_route_env
 
@@ -188,6 +188,7 @@ class AgentService:
             "COACH_RUN_ID": str(run_id),
             # Always explicit, so a .env file in the workspace cannot switch it on.
             "COACH_CYCLE_TRACKING": "true" if s.cycle_tracking else "false",
+            "COACH_LIFESTYLE_TRACKING": "true" if s.lifestyle_tracking else "false",
         }
         if s.database_url_ro:
             env["COACH_DATABASE_URL_RO"] = s.database_url_ro

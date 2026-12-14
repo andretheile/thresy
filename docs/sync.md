@@ -161,7 +161,7 @@ Day feeds (key: date):
 | `heart_rates` | `get_heart_rates` | 12 h | yes | |
 | `intensity_minutes` | `get_intensity_minutes_data` | 12 h | yes | |
 | `floors` | `get_floors` | 24 h | yes | |
-| `hydration` | `get_hydration_data` | 6 h | yes | |
+| `hydration` (opt-in) | `get_hydration_data` | 6 h | yes | |
 | `weigh_ins` | `get_daily_weigh_ins` | 6 h | yes | `get_weigh_ins` |
 | `blood_pressure` | `get_blood_pressure` | 12 h | yes | `get_blood_pressure` |
 | `race_predictions` | `get_race_predictions` | 24 h | yes | `get_race_predictions` |
@@ -175,12 +175,12 @@ Day feeds (key: date):
 | `critical_swim_speed` | `get_critical_swim_speed` | 24 h | yes | `get_critical_swim_speed_range` |
 | `naps` | `get_naps` | 12 h | yes | |
 | `all_day_events` | `get_all_day_events` | 12 h | yes | |
-| `lifestyle_logging` | `get_lifestyle_logging_data` | 6 h | yes | |
+| `lifestyle_logging` (opt-in) | `get_lifestyle_logging_data` | 6 h | yes | |
 | `menstrual` (opt-in) | `get_menstrual_data_for_date` | 24 h | yes | `get_menstrual_calendar_data` |
-| `nutrition_food_log` | `get_nutrition_daily_food_log` | 6 h | yes | |
+| `nutrition_food_log` (opt-in) | `get_nutrition_daily_food_log` | 6 h | yes | |
 | `health_snapshots` | `get_health_snapshots` | 12 h | yes | `get_health_snapshots_range` |
 | `jetlag_status` | `get_jetlag_status` | 24 h | no | |
-| `glucose` | `get_glucose_data` | 12 h | yes | `get_glucose_data_range` |
+| `glucose` (opt-in) | `get_glucose_data` | 12 h | yes | `get_glucose_data_range` |
 | `resting_hr` | `get_rhr_day` | 12 h | yes | |
 
 Activity feeds (key: activity id):
@@ -209,13 +209,14 @@ Not fetched because another feed already has the data: `get_morning_training_rea
 
 ### Privacy
 
-The feeds hold health data: menstrual cycle, pregnancy, blood pressure, glucose, weight, food log, lifestyle entries. `COACH_SYNC_FEEDS` and `COACH_SYNC_FEEDS_EXCLUDE` decide what is fetched (for instance `COACH_SYNC_FEEDS_EXCLUDE=glucose`); an unknown name stops the sync with an error rather than fetching everything.
+The feeds hold health data: menstrual cycle, pregnancy, blood pressure, glucose, weight, food and water intake, lifestyle entries (alcohol, caffeine). `COACH_SYNC_FEEDS` and `COACH_SYNC_FEEDS_EXCLUDE` decide what is fetched (for instance `COACH_SYNC_FEEDS_EXCLUDE=glucose`); an unknown name stops the sync with an error rather than fetching everything.
 
 **Opt-in feeds.** Some feeds are fetched only when the athlete has switched them on (`Feed.opt_in` names the setting):
 
 | Setting (default off) | Feeds | Also |
 |---|---|---|
 | `COACH_CYCLE_TRACKING` | `menstrual`, `pregnancy_summary` | `userMenstrualCycleSettings` is removed from every payload (the `user_profile` feed carries it) while the setting is off |
+| `COACH_LIFESTYLE_TRACKING` | `lifestyle_logging` (alcohol, caffeine and other entries), `nutrition_food_log`, `hydration`, `glucose` | |
 
 While its setting is off, an opt-in feed is not part of `all`, the backfill skips its history, and naming it in `COACH_SYNC_FEEDS` is a settings error (exit code 2) rather than a way round the setting. `coach sync feeds` marks such a feed `opt-in: <setting>`. Whatever the settings, the `menstrual` payloads never keep the day log's sexual activity and sex drive (`sexualActivity`, `sexDrive`): nothing needs them.
 
@@ -229,7 +230,7 @@ Not measured yet. A guess: 20-60 MB per year with all feeds on, most of it the p
 
 ## Settings
 
-From the core settings: `COACH_TZ` (the athlete's local date decides "today"), `COACH_DATA_DIR` (FIT files), `COACH_GARMIN_EMAIL`, `COACH_GARMIN_PASSWORD`, `COACH_GARMIN_TOKEN_DIR`, and the opt-in settings of the [feeds](#privacy) (`COACH_CYCLE_TRACKING`, default off). The sync's own, all optional:
+From the core settings: `COACH_TZ` (the athlete's local date decides "today"), `COACH_DATA_DIR` (FIT files), `COACH_GARMIN_EMAIL`, `COACH_GARMIN_PASSWORD`, `COACH_GARMIN_TOKEN_DIR`, and the opt-in settings of the [feeds](#privacy) (`COACH_CYCLE_TRACKING`, `COACH_LIFESTYLE_TRACKING`, default off). The sync's own, all optional:
 
 | Variable | Default | Meaning |
 |---|---|---|

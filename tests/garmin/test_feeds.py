@@ -99,7 +99,10 @@ def test_parse_names_and_select() -> None:
 def test_opt_in_feeds_are_left_out_of_all_and_refused_by_name() -> None:
     cycle = {f.name for f in feeds.opt_in_feeds(feeds.CYCLE_TRACKING)}
     assert cycle == {"menstrual", "pregnancy_summary"}
-    assert feeds.CYCLE_TRACKING in feeds.opt_in_settings()
+    assert set(feeds.opt_in_settings()) == {feeds.CYCLE_TRACKING, feeds.LIFESTYLE_TRACKING}
+    lifestyle = {f.name for f in feeds.opt_in_feeds(feeds.LIFESTYLE_TRACKING)}
+    assert lifestyle == {"lifestyle_logging", "nutrition_food_log", "hydration", "glucose"}
+    assert "health_snapshots" in {f.name for f in feeds.select()}
     assert not cycle & {f.name for f in feeds.select()}
     assert cycle <= {f.name for f in feeds.select(opted_in=(feeds.CYCLE_TRACKING,))}
     with pytest.raises(feeds.OptInError, match="menstrual is fetched only with COACH_CYCLE"):

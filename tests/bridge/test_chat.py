@@ -399,6 +399,7 @@ def test_agent_environment_is_exactly_what_it_needs(make_harness) -> None:
                 "COACH_NAME": "Thresy",
                 "COACH_RUN_ID": str(run_id),
                 "COACH_CYCLE_TRACKING": "false",
+                "COACH_LIFESTYLE_TRACKING": "false",
             }
             values = "\n".join(env.values())
             assert TOKEN not in values
@@ -408,12 +409,14 @@ def test_agent_environment_is_exactly_what_it_needs(make_harness) -> None:
     asyncio.run(scenario())
 
 
-def test_agent_gets_the_cycle_tracking_setting(make_harness) -> None:
+def test_agent_gets_the_opt_in_settings(make_harness) -> None:
     async def scenario() -> None:
-        async with make_harness(FakeRunner(reply="ok"), settings={"cycle_tracking": True}) as h:
+        on = {"cycle_tracking": True, "lifestyle_tracking": True}
+        async with make_harness(FakeRunner(reply="ok"), settings=on) as h:
             await h.say("hi")
             await h.settle()
-            assert h.runner.requests[0].env["COACH_CYCLE_TRACKING"] == "true"
+            env = h.runner.requests[0].env
+            assert env["COACH_CYCLE_TRACKING"] == env["COACH_LIFESTYLE_TRACKING"] == "true"
 
     asyncio.run(scenario())
 

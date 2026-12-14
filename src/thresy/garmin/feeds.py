@@ -166,6 +166,9 @@ _EMAIL_VALUE = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
 
 CYCLE_TRACKING = "COACH_CYCLE_TRACKING"
 """Menstrual cycle and pregnancy data (special-category health data under the GDPR)."""
+LIFESTYLE_TRACKING = "COACH_LIFESTYLE_TRACKING"
+"""What the athlete logs about intake: alcohol, caffeine and other lifestyle entries, food,
+water, and blood glucose."""
 OPT_IN_KEYS: dict[str, frozenset[str]] = {
     # The user settings (``user_profile``) carry the cycle-tracking settings; the library reads
     # them there (garminconnect 0.3.20, ``update_menstrual_settings``).
@@ -286,7 +289,8 @@ FEEDS: tuple[Feed, ...] = (
     _day("heart_rates", "get_heart_rates", 12),
     _day("intensity_minutes", "get_intensity_minutes_data", 12),
     _day("floors", "get_floors", 24),
-    _day("hydration", "get_hydration_data", 6),
+    _day("hydration", "get_hydration_data", 6, opt_in=LIFESTYLE_TRACKING,
+         note="logged water intake"),
     _day("weigh_ins", "get_daily_weigh_ins", 6, history=_range("get_weigh_ins")),
     _day("blood_pressure", "get_blood_pressure", 12, history=_range("get_blood_pressure")),
     _day("race_predictions", "get_race_predictions", 24, args=(DAY, DAY, "daily"),
@@ -307,17 +311,18 @@ FEEDS: tuple[Feed, ...] = (
     _day("naps", "get_naps", 12),
     _day("all_day_events", "get_all_day_events", 12,
          note="auto-detected activities, also those not recorded on the watch"),
-    _day("lifestyle_logging", "get_lifestyle_logging_data", 6,
+    _day("lifestyle_logging", "get_lifestyle_logging_data", 6, opt_in=LIFESTYLE_TRACKING,
          note="logged alcohol, caffeine and other lifestyle entries"),
     _day("menstrual", "get_menstrual_data_for_date", 24, kwargs=(("today_date", TODAY),),
          history=_range("get_menstrual_calendar_data"), opt_in=CYCLE_TRACKING,
          drop_keys=CYCLE_DROP_KEYS,
          note="the cycle day view; history: the cycles of each chunk"),
-    _day("nutrition_food_log", "get_nutrition_daily_food_log", 6),
+    _day("nutrition_food_log", "get_nutrition_daily_food_log", 6, opt_in=LIFESTYLE_TRACKING),
     _day("health_snapshots", "get_health_snapshots", 12,
          history=_range("get_health_snapshots_range")),
     _day("jetlag_status", "get_jetlag_status", 24, final_after_day=False),
-    _day("glucose", "get_glucose_data", 12, history=_range("get_glucose_data_range")),
+    _day("glucose", "get_glucose_data", 12, history=_range("get_glucose_data_range"),
+         opt_in=LIFESTYLE_TRACKING),
     _day("resting_hr", "get_rhr_day", 12),
     # Activity feeds ----------------------------------------------------------------------
     _activity("activity", "get_activity",

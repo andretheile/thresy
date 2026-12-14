@@ -72,8 +72,9 @@ They take effect when the database volume is created (step 6); changing them lat
 - `COACH_HOME_LOCATION` for `coach weather`, if you want weather in the briefings.
 - `COACH_ATHLETE_SEX` (`m` or `f`, optional) for the TRIMP weighting of `coach analysis effort`;
   without it the weighting for men is used.
-- `COACH_CYCLE_TRACKING=true` (optional, off by default) only if the athlete wants the coach to
-  know her menstrual cycle: read "Privacy" below first.
+- `COACH_CYCLE_TRACKING=true` and `COACH_LIFESTYLE_TRACKING=true` (optional, both off by
+  default) only if the athlete wants the coach to see her menstrual cycle, or what she logs
+  about alcohol, food and glucose: read "Privacy" below first.
 - Routes (optional, docs/routes.md): `COACH_ROUTE_API_KEY` for the hosted openrouteservice
   (step 9, "Routes", says where to get one) or `COACH_ROUTE_URL` for a self-hosted instance, and
   `COACH_ROUTE_TILE_URL=none` if the route pictures should fetch no OpenStreetMap tiles.
@@ -81,23 +82,32 @@ They take effect when the database volume is created (step 6); changing them lat
 
 ### Privacy
 
-Menstrual-cycle and pregnancy data are special-category health data under the GDPR, so the
-coach sees them only when the athlete opts in with `COACH_CYCLE_TRACKING=true` (default off).
-With it on, the sync fetches and stores Garmin's `menstrual` feed (the cycle day view and, in a
-backfill, the cycle calendar) and `pregnancy_summary` (whether a pregnancy is being tracked)
-whenever the athlete logs them in Garmin Connect. The agent reads them to answer and to put HRV
-and resting heart rate into context, so they reach the model provider like every other number in
-a run. Off, nothing of it is fetched, the user settings are stored without their
-cycle-tracking part, the cycle commands say that tracking is off, and naming one of these feeds
-in `COACH_SYNC_FEEDS` stops the sync with an error. Switching it off does not delete what is
-already stored: set `COACH_CYCLE_TRACKING=false` (or remove it), run `docker compose up -d sync
-bridge`, then delete the stored payloads:
+Two kinds of Garmin data reach the coach only when the athlete opts in; both settings are off
+by default:
+
+| Setting | What the sync fetches and stores |
+|---|---|
+| `COACH_CYCLE_TRACKING` | `menstrual` (the cycle day view and, in a backfill, the cycle calendar) and `pregnancy_summary` (whether a pregnancy is being tracked). Special-category health data under the GDPR. |
+| `COACH_LIFESTYLE_TRACKING` | `lifestyle_logging` (alcohol, caffeine and other entries), `nutrition_food_log`, `hydration` (water intake) and `glucose`. |
+
+Garmin has the data only if the athlete logs it in Garmin Connect (or wears a glucose sensor).
+With a setting on, the agent reads what is stored to answer and to put her numbers into
+context, so it reaches the model provider like every other number in a run. With it off, none
+of it is fetched, the user settings are stored without their cycle-tracking part, the cycle
+commands say that tracking is off, and naming one of these feeds in `COACH_SYNC_FEEDS` stops
+the sync with an error.
+
+Switching a setting off does not delete what is already stored. Set it to `false` (or remove
+it), run `docker compose up -d sync bridge`, then delete the stored payloads; the command asks
+no questions and prints how many it deleted:
 
 ```sh
 docker compose run --rm sync coach sync forget menstrual pregnancy_summary
+docker compose run --rm sync coach sync forget lifestyle_logging nutrition_food_log hydration glucose
 ```
 
-Backups made before keep the data until they expire under the bucket's lifecycle policy.
+Backups made before keep the data until the bucket's lifecycle rules delete them
+(docs/backup.md).
 
 ## 4. Choose and pin the agent CLI
 

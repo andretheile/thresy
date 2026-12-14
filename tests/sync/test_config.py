@@ -62,6 +62,7 @@ def test_every_sync_setting_reaches_the_container_and_the_example() -> None:
     # The opt-in settings of the feeds decide what the sync fetches.
     names += garmin_feeds.opt_in_settings()
     assert "COACH_SYNC_GEAR_REFRESH_H" in names and "COACH_CYCLE_TRACKING" in names
+    assert "COACH_LIFESTYLE_TRACKING" in names
     missing_compose = [n for n in names if f"\n      {n}:" not in sync_block]
     missing_example = [
         n for n in names if n not in example and n.removeprefix("COACH_SYNC") not in example
@@ -80,6 +81,7 @@ def test_opt_in_settings_are_core_settings_off_by_default(monkeypatch, tmp_path)
     assert config.opt_ins == frozenset()
     names = {f.name for f in config.feeds}
     assert not names & {"menstrual", "pregnancy_summary"} and "stress" in names
+    assert not names & {"lifestyle_logging", "nutrition_food_log", "hydration", "glucose"}
     assert "usermenstrualcyclesettings" in config.drop_keys(garmin_feeds.get("user_profile"))
 
 
@@ -91,6 +93,22 @@ def test_cycle_tracking_switches_the_cycle_feeds_on(monkeypatch, tmp_path) -> No
     assert config.opt_ins == {"COACH_CYCLE_TRACKING"}
     assert [f.name for f in config.feeds] == ["stress", "menstrual"]
     assert "usermenstrualcyclesettings" not in config.drop_keys(garmin_feeds.get("user_profile"))
+
+
+def test_lifestyle_tracking_switches_the_intake_feeds_on(monkeypatch, tmp_path) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("COACH_CYCLE_TRACKING", raising=False)
+    monkeypatch.setenv("COACH_SYNC_FEEDS", "glucose,lifestyle_logging")
+    with pytest.raises(ConfigError, match="are fetched only with COACH_LIFESTYLE_TRACKING=true"):
+        SyncConfig.load(Settings(), SyncSettings())
+    monkeypatch.setenv("COACH_LIFESTYLE_TRACKING", "true")
+    config = SyncConfig.load(Settings(), SyncSettings())
+    assert config.opt_ins == {"COACH_LIFESTYLE_TRACKING"}
+    assert [f.name for f in config.feeds] == ["lifestyle_logging", "glucose"]
+    monkeypatch.delenv("COACH_SYNC_FEEDS")
+    names = {f.name for f in SyncConfig.load(Settings(), SyncSettings()).feeds}
+    assert {"lifestyle_logging", "nutrition_food_log", "hydration", "glucose"} <= names
+    assert "menstrual" not in names  # each setting switches only its own feeds
 
 
 def test_naming_an_opt_in_feed_while_its_setting_is_off_is_a_settings_error(

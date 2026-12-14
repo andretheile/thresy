@@ -126,14 +126,16 @@ def test_athlete_sex_is_m_or_f(monkeypatch) -> None:
         Settings(_env_file=None)
 
 
-def test_cycle_tracking_is_an_opt_in(monkeypatch) -> None:
-    monkeypatch.delenv("COACH_CYCLE_TRACKING", raising=False)
-    assert Settings(_env_file=None).cycle_tracking is False
-    monkeypatch.setenv("COACH_CYCLE_TRACKING", "true")
-    assert Settings(_env_file=None).cycle_tracking is True
-    monkeypatch.setenv("COACH_CYCLE_TRACKING", "")  # as copied from .env.example: unset
-    assert Settings(_env_file=None).cycle_tracking is False
-    monkeypatch.setenv("COACH_CYCLE_TRACKING", "perhaps")
+@pytest.mark.parametrize("field", ["cycle_tracking", "lifestyle_tracking"])
+def test_opt_in_settings_are_off_unless_set(monkeypatch, field: str) -> None:
+    env = f"COACH_{field.upper()}"
+    monkeypatch.delenv(env, raising=False)
+    assert getattr(Settings(_env_file=None), field) is False
+    monkeypatch.setenv(env, "true")
+    assert getattr(Settings(_env_file=None), field) is True
+    monkeypatch.setenv(env, "")  # as copied from .env.example: unset
+    assert getattr(Settings(_env_file=None), field) is False
+    monkeypatch.setenv(env, "perhaps")
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
 

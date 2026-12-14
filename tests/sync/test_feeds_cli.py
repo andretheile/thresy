@@ -205,3 +205,11 @@ def test_forget_deletes_a_feeds_payloads_and_its_history(env, conn, monkeypatch)
     again = invoke(sync_cli.app, ["forget", "menstrual"])
     assert again.exit_code == 0 and "0 stored payloads deleted" in again.output
     assert invoke(sync_cli.app, ["forget", "nope"]).exit_code == 2
+    # The lifestyle feeds the same way.
+    put(conn, "glucose", "2030-01-02", {"v": 1}, day=AT.date())
+    put(conn, "glucose_history", "2029-12-01/2029-12-28", {"v": [1]},
+        day=datetime(2029, 12, 1).date())  # fmt: skip
+    put(conn, "lifestyle_logging", "2030-01-02", {"v": 1}, day=AT.date())
+    result = invoke(sync_cli.app, ["forget", "glucose", "lifestyle_logging", "--json"])
+    assert json.loads(result.output)["deleted"] == {"glucose": 1, "glucose_history": 1,
+                                                    "lifestyle_logging": 1}  # fmt: skip

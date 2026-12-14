@@ -118,6 +118,12 @@ class Settings(CoachSettings):
     Cycle and pregnancy data are special-category health data under the GDPR, and the agent
     reads what is stored, so it reaches the model provider. The bridge hands it to the agent."""
 
+    lifestyle_tracking: bool = False
+    """``COACH_LIFESTYLE_TRACKING``: opt in to what the athlete logs about intake (alcohol,
+    caffeine and other lifestyle entries, food, water, blood glucose). Off (the default): the
+    sync neither fetches nor stores those feeds. The agent reads what is stored, so it reaches
+    the model provider. The bridge hands it to the agent."""
+
     runner: str = "claude"
     """Coding agent CLI: ``claude``, ``codex``, ``cursor`` or ``fake``. Everything else about
     the runners (``COACH_<NAME>_MODEL_FAST`` etc.) is read by :mod:`thresy.runner.config`."""

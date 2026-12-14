@@ -55,6 +55,7 @@ def test_contract_toml_is_valid_and_complete() -> None:
         "COACH_TZ",
         "COACH_ATHLETE_SEX",
         "COACH_CYCLE_TRACKING",
+        "COACH_LIFESTYLE_TRACKING",
         "COACH_NO_DOTENV",
         "COACH_SYNC_FEEDS",
         "COACH_SYNC_FEEDS_EXCLUDE",
