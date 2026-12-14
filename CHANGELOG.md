@@ -42,6 +42,8 @@ change behaviour).
 - Shoes and bikes (`/gear`): distance against the planned maximum, activities, first use; retired gear marked.
 - Today: hours per sport per week over the last 12 weeks and this week's hours per sport, shown when the athlete did more than one sport. The coach's latest message may also be the debrief of another sport (`post_session`), labelled "Debrief"; a debrief of runs keeps "Run debrief".
 - The demo athlete also swims, rides indoors with power and outdoors, does strength work, went on a hike and keeps shoes and bikes.
+- Sessions logged in chat in the dashboard: the activities list shows them as "logged" with the athlete's word for them, time, RPE, session RPE load and a short note; hours by sport say how many hours were logged without a watch; a planned workout fulfilled by a logged session shows it; the Data page counts them. The demo athlete logs bouldering, a gym session and yoga.
+- A pool swim's pace in the activities list is the one its page shows (over the active lengths).
 
 ### Changed
 

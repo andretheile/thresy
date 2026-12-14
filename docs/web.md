@@ -20,16 +20,16 @@ a browser would be a transport (`thresy.transport`), not part of the dashboard.
 
 | Page | Shows |
 |---|---|
-| Today (`/`) | Last night (duration, stages, the night's course, HRV against its usual range, resting heart rate), honest about a night that has not arrived yet; today's planned session; the coach's latest morning briefing or debrief (of runs, or of another sport: agent run triggers `post_run` and `post_session`), shortened; this week's plan next to what was run, day by day, with the kilometres so far; the next race with a countdown; weekly volume of the last 12 weeks; the last five runs; notices when something needs attention. With more than one sport in the last 12 weeks also: hours per sport per week (a stacked bar with a table view) and this week's hours per sport; for one sport both stay away, since a one-colour stack would repeat the weekly volume in another unit |
+| Today (`/`) | Last night (duration, stages, the night's course, HRV against its usual range, resting heart rate), honest about a night that has not arrived yet; today's planned session; the coach's latest morning briefing or debrief (of runs, or of another sport: agent run triggers `post_run` and `post_session`), shortened; this week's plan next to what was run, day by day, with the kilometres so far (a workout fulfilled by a session logged in chat shows that session); the next race with a countdown; weekly volume of the last 12 weeks; the last five runs; notices when something needs attention. With more than one sport in the last 12 weeks also: hours per sport per week (a stacked bar with a table view; it counts sessions logged in chat, and says how many of the hours they are) and this week's hours per sport; for one sport both stay away, since a one-colour stack would repeat the weekly volume in another unit |
 | Runs (`/runs?year=`) | Every run of a year by month: date, name, distance, pace, heart rate, ascent. The run preset of the activities page: with more than one sport it carries the sport tabs |
-| Activities (`/activities?sport=&year=`) | Every session of a year by month, of every sport or of one family (`thresy.sports`): the distance for runs, rides, walks and the other distance sports (metres for swims), the time for the rest; below it the speed as the sport shows it (pace per km for runs and walks, km/h and average power for rides, pace per 100 m for swims, per 500 m for rowing), heart rate and ascent. `sport=run` is the runs page. Sessions logged in chat (manual sessions) are listed as "logged", without a page |
+| Activities (`/activities?sport=&year=`) | Every session of a year by month, of every sport or of one family (`thresy.sports`): the distance for runs, rides, walks and the other distance sports (metres for swims), the time for the rest; below it the speed as the sport shows it (pace per km for runs and walks, km/h and average power for rides, pace per 100 m for swims, per 500 m for rowing), heart rate and ascent. A swim's pace is the one its page shows: over the active lengths, else distance over moving time. `sport=run` is the runs page. Sessions logged in chat (`coach manual`) are listed as "logged", without a page: the athlete's word for them (bouldering, yoga, ...), the time, RPE and session RPE load when rated, and a short note |
 | One run (`/runs/<id>`) | Distance, time, pace, heart rate, ascent, cadence; the planned session it fulfilled; the shape of the track; splits against the run's average pace; first and second half; heart-rate drift; pace, heart rate and altitude over the distance with a shared crosshair; reps of a structured session; climbs; segment efforts |
 | One session (`/activities/<id>`, also `/runs/<id>`) | A run gets the run page. A ride: distance, moving time, average speed; average, normalized and maximum power, IF and TSS (Garmin's, else from a stored FTP, and the page says which), cadence in rpm, heart rate, ascent, maximum speed; the track; 5 km splits; speed, power, cadence, heart rate and altitude over the distance with the crosshair; climbs. A walk or hike: pace, ascent and climbing rate, the track, splits, pace, heart rate and altitude. A pool swim: distance, swim time, pace per 100 m, pool, lengths, rest time, strokes per length, SWOLF, stroke rate, heart rate, the lengths per stroke; the sets (lengths of one stroke between rests) and every length. Every other sport (strength, climbing, yoga, ...): time, heart rate, sets and reps, calories, training load and effect, and heart rate over time when the watch recorded it |
 | Shoes and bikes (`/gear`) | Shoes and bikes as Garmin Connect keeps them (views `shoes` and `bikes`): distance against the planned maximum, activities, first use; retired gear last and marked |
 | Trends (`/trends`) | Weekly volume of half a year with the longest run of each week; the year to date against earlier years; HRV, resting heart rate and sleep over twelve weeks with their usual range and a 7-day average |
 | Races (`/races`) | The next race with a countdown, distance, ascent and goal; other races to come; results |
 | Segments (`/segments`) | Every stored segment with its best and latest effort and all efforts over time. These are the efforts in the cache that `coach analysis segments` fills; with its read-only role the dashboard does not match new runs itself |
-| Data (`/data`) | The last sync, the Garmin login, the last backup and restore check, how much the database holds (sessions of other sports per family), and the same notices as on Today |
+| Data (`/data`) | The last sync, the Garmin login, the last backup and restore check, how much the database holds (sessions of other sports per family, sessions logged without a watch), and the same notices as on Today |
 
 The navigation follows the athlete: with sessions of one sport only it says "Runs" and every
 page looks as before; once there is a session of another sport, "Activities" (every sport)
@@ -49,10 +49,13 @@ reads that one session's samples and draws about 240 points from them. Pages are
 the server and work without JavaScript; a small script adds the theme switch, tooltips and the
 crosshair.
 
-Sessions logged in chat (`training_log` rows with `source = 'manual'`, from the manual
-sessions of 0.3.0) are read through `training_log`: they appear in the activities list, the
-sport tabs and the counts. Hours per sport come from `thresy.analysis.weeks`, so they include
-logged sessions once that function counts them.
+Sessions logged in chat (`coach manual`, table `manual_sessions`) are `training_log` rows with
+`source = 'manual'`, no id and their `manual_id`: the activities list reads them there and
+takes the kind and note from `manual_sessions`. They count in the sport tabs, the years, the
+hours per sport (`thresy.analysis.weeks` counts their time) and the Data page, and a planned
+workout linked to one (`planned_workouts.manual_id`, `coach plan done --manual`) is done. A
+note is shown only when it is short (60 characters), escaped like every text; the session RPE
+load (RPE × minutes) is shown as it is, never added to Garmin's load.
 
 Notices: the Garmin login needs renewing; the sync failed three times in a row or has not
 succeeded for 12 hours; the last backup failed or the last good one is more than 8 days old;
@@ -232,9 +235,10 @@ real data: about two years of runs building towards a half marathon, nights with
 HRV, a plan, two races, two segments, a morning briefing and the state of the sync, all
 invented and generated from a fixed seed, on a fixed date (Thursday, 18 April 2030). In the
 last twelve weeks it also swims most Mondays, rides on a trainer with power most Wednesdays,
-rides outdoors every other Saturday, does some strength work and went on one hike, and it
-keeps three pairs of shoes (one retired) and two bikes, so every page of every sport has
-something to show. Every page carries a "Demo" bar.
+rides outdoors every other Saturday, does some strength work and went on one hike; it logged
+bouldering in chat most Monday evenings (RPE 6-8, this week's fulfilled a planned workout), one
+gym session it did not rate and one yoga session; and it keeps three pairs of shoes (one
+retired) and two bikes, so every page of every sport has something to show. Every page carries a "Demo" bar.
 
 ```sh
 coach web demo --out site/                # every page as static files; open site/index.html
