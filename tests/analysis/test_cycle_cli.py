@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -14,7 +14,7 @@ from thresy.analysis import cycle as cy
 
 pytestmark = pytest.mark.db
 
-TODAY = date.today()  # the CLI's today (COACH_TZ=UTC); these tests do not depend on its value
+TODAY = datetime.now(UTC).date()  # the CLI's today (COACH_TZ=UTC)
 
 
 @pytest.fixture
