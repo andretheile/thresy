@@ -126,26 +126,58 @@ class History:
 
 # Identity fields: removed recursively before a payload is stored. Keys are compared
 # case-insensitively, exactly (IDENTITY_KEYS) or by pattern (IDENTITY_PATTERN).
-IDENTITY_KEYS = frozenset(
+ACCOUNT_ID_KEYS = frozenset(
     {
-        "displayname",
-        "fullname",
-        "username",
-        "firstname",
-        "lastname",
-        "nickname",
-        "birthdate",
-        "dateofbirth",
-        "location",
-        "locationname",
-        "address",
-        "postalcode",
-        "zipcode",
-        "phone",
-        "phonenumber",
-        "email",
-        "emailaddress",
+        "userprofilepk",  # training readiness, endurance and hill score, thresholds, FTP
+        "userprofileid",  # the activity detail
+        "userprofilenumber",
+        "userid",  # training status, load balance, max metrics, race predictions
+        "userpk",
+        "userguid",
+        "useruuid",
+        "ownerid",  # the activity detail, workouts, courses
+        "ownerprofilepk",
+        "ownerprofileid",
+        "creatorid",
+        "authorid",
+        "updaterid",
+        "customerid",
+        "profileid",
+        "profilepk",
+        "garminguid",
     }
+)
+"""Keys (lower case) holding the number of the athlete's Garmin account: removed from every
+payload since 0.3.0. They say nothing about training, and they link a payload to one person."""
+DEVICE_ID_KEYS = frozenset({"deviceid", "deviceids"})
+"""Keys (lower case) holding Garmin device ids, removed since 0.3.0 (also as the end of a longer
+key: ``primaryDeviceId``; :data:`IDENTITY_PATTERN`). Readers choose a device by
+``primaryTrainingDevice``, which is kept. Device ids used as map keys are replaced by
+:data:`DEVICE_PLACEHOLDER` (:func:`strip_identity`)."""
+IDENTITY_KEYS = (
+    frozenset(
+        {
+            "displayname",
+            "fullname",
+            "username",
+            "firstname",
+            "lastname",
+            "nickname",
+            "birthdate",
+            "dateofbirth",
+            "location",
+            "locationname",
+            "address",
+            "postalcode",
+            "zipcode",
+            "phone",
+            "phonenumber",
+            "email",
+            "emailaddress",
+        }
+    )
+    | ACCOUNT_ID_KEYS
+    | DEVICE_ID_KEYS
 )
 IDENTITY_PATTERN = re.compile(
     r"email"  # emailAddress, userEmail, ...
@@ -156,10 +188,21 @@ IDENTITY_PATTERN = re.compile(
     r"|profileimage"  # profileImageUrlLarge, ownerProfileImageUrlSmall, profileImageUuid
     r"|^(owner|user|creator|author|updater|updatedby|createdby)"
     r"(display|full|first|last|nick|user)?name$"  # ownerDisplayName, userFullName, ...
+    r"|deviceids?$"  # deviceId, primaryDeviceId, wearableDeviceIds
     # Credentials never belong in a payload; drop anything that looks like one.
     r"|password|passwd|secret|token|cookie|credential|apikey|api_key|authorization",
     re.IGNORECASE,
 )
+DEVICE_PLACEHOLDER = "device"
+"""What a device id used as a map key becomes: ``device`` for the primary training device (or,
+without that flag, the lowest id), ``device_2``, ``device_3`` ... for the others by id."""
+DEVICE_MAPS = frozenset(
+    {"latesttrainingstatusdata", "metricstrainingloadbalancedtomap", "reportdata"}
+)
+"""Keys (lower case) of maps keyed by device id in the payloads seen so far (training status,
+its history and the load balance). A map under another name counts as keyed by device id when
+every key is a number and every entry carries that number as its ``deviceId``."""
+_DIGITS = re.compile(r"^\d+$")
 _EMAIL_VALUE = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
 
 # Opt-in settings ------------------------------------------------------------------------------
@@ -495,22 +538,78 @@ def _is_email(value: Any) -> bool:
     return isinstance(value, str) and _EMAIL_VALUE.match(value.strip()) is not None
 
 
+def _carries_device(value: Any, key: str) -> bool:
+    """Whether a map entry (an object, or a list of objects) carries ``key`` as its
+    ``deviceId``."""
+    items = value if isinstance(value, list | tuple) else [value]
+    found = [i for i in items if isinstance(i, Mapping)]
+    return bool(found) and all(str(i.get("deviceId")) == key for i in found)
+
+
+def _device_keys(parent: str | None, payload: Mapping[str, Any]) -> list[str]:
+    """The keys of ``payload`` that are device ids (see :data:`DEVICE_MAPS`), or []."""
+    keys = [k for k in payload if isinstance(k, str) and _DIGITS.match(k)]
+    if not keys:
+        return []
+    if parent is not None and parent.lower() in DEVICE_MAPS:
+        return keys
+    if len(keys) == len(payload) and all(_carries_device(payload[k], k) for k in keys):
+        return keys
+    return []
+
+
+def _is_primary(value: Any) -> bool:
+    items = value if isinstance(value, list | tuple) else [value]
+    return any(isinstance(i, Mapping) and i.get("primaryTrainingDevice") is True for i in items)
+
+
+def device_labels(payload: Any) -> dict[str, str]:
+    """Device id (a map key) -> its placeholder, the same in every map of one payload: the
+    primary training device first, then by id (:data:`DEVICE_PLACEHOLDER`)."""
+    primary: dict[str, bool] = {}
+
+    def walk(value: Any, parent: str | None) -> None:
+        if isinstance(value, Mapping):
+            for key in _device_keys(parent, value):
+                primary[key] = primary.get(key, False) or _is_primary(value[key])
+            for key, item in value.items():
+                walk(item, key if isinstance(key, str) else None)
+        elif isinstance(value, list | tuple):
+            for item in value:
+                walk(item, parent)
+
+    walk(payload, None)
+    order = sorted(primary, key=lambda k: (not primary[k], int(k)))
+    return {
+        key: DEVICE_PLACEHOLDER if n == 0 else f"{DEVICE_PLACEHOLDER}_{n + 1}"
+        for n, key in enumerate(order)
+    }
+
+
 def strip_identity(payload: Any, drop_keys: frozenset[str] = IDENTITY_KEYS) -> Any:
     """A copy of ``payload`` without identity fields and credentials, recursively.
 
-    Removed: every key in ``drop_keys`` or matching :data:`IDENTITY_PATTERN` (compared
-    case-insensitively) with its whole value, and every string value that is an email
-    address. Everything else is kept unchanged.
+    Removed: every key in ``drop_keys`` (by default :data:`IDENTITY_KEYS`, which includes the
+    account and device ids of :data:`ACCOUNT_ID_KEYS` and :data:`DEVICE_ID_KEYS`) or matching
+    :data:`IDENTITY_PATTERN` (compared case-insensitively) with its whole value, and every
+    string value that is an email address. Device ids used as map keys
+    (:data:`DEVICE_MAPS`) become placeholders (:func:`device_labels`). Everything else is kept
+    unchanged. Idempotent: a stripped payload comes back unchanged.
     """
+    return _strip(payload, drop_keys, device_labels(payload), None)
+
+
+def _strip(payload: Any, drop_keys: frozenset[str], labels: dict[str, str], parent: Any) -> Any:
     if isinstance(payload, Mapping):
+        renamed = set(_device_keys(parent if isinstance(parent, str) else None, payload))
         return {
-            key: strip_identity(value, drop_keys)
+            (labels.get(key, key) if key in renamed else key): _strip(value, drop_keys, labels, key)
             for key, value in payload.items()
             if not (isinstance(key, str) and is_identity_key(key, drop_keys))
             and not _is_email(value)
         }
     if isinstance(payload, list | tuple):
-        return [strip_identity(item, drop_keys) for item in payload if not _is_email(item)]
+        return [_strip(item, drop_keys, labels, parent) for item in payload if not _is_email(item)]
     return payload
 
 
