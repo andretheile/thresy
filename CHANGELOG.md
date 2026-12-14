@@ -7,6 +7,23 @@ change behaviour).
 
 ## [Unreleased]
 
+### Added
+
+#### Sport-specific evaluations
+
+- `coach analysis power-curve [--days N | --since D --until D] [--compare-last-season]`: mean-maximal power from 5 s to 60 min from the ride records (Garmin's summary bests for rides without them), with ride, date, indoor or outdoor, W/kg with a stored `weight_kg`, the same dates last season, critical power (Monod & Scherrer) and the FTP estimate with its confidence.
+- `coach analysis ride-climbs [ACTIVITY]`: VAM, power, W/kg and heart rate per climb.
+- `coach analysis cadence [ACTIVITY | --days N]`: time in cadence bands, coasting, and cadence in each power zone.
+- `coach analysis indoor-outdoor [--days N]`: power per heartbeat of steady rides indoors against outdoors.
+- `coach analysis swim [ACTIVITY]`: a pool swim length by length (pace per 100 m, strokes, SWOLF, stroke), its sets and rests, and the drift of pace and SWOLF.
+- `coach analysis swim-trend [--days N] [--stroke S]`: pace, SWOLF, strokes per length and stroke rate of steady sets by month, with a trend.
+- `coach analysis css [--test400 ID --test200 ID | --t400 T --t200 T]`: critical swim speed from a test or from the bests (Wakayoshi et al. 1992).
+
+### Changed
+
+- `thresholds-estimate --sport ride` computes the FTP from the rides' per-second power instead of Garmin's `maxAvgPower_1200` (which it still uses for rides without power records), with the function `power-curve` uses; without a 20-minute best it suggests critical power with confidence `low`, and it marks a 20-minute best that was probably not all-out as `low`. New JSON keys `confidence_note`, `critical_power`, `max_effort_check`; text lines `confidence low: ...` and `alternative: critical power ...`.
+- `thresholds-estimate --sport swim` uses the function of `css`: confidence `low` for an implausible 400/200 pair; new JSON keys `source`, `css_mps`, `ratio_400_200`, `notes`, and `from_length`/`to_length` in the evidence.
+
 ## [0.2.0] - 2026-12-14
 
 Thresy stores and evaluates rides, swims, hikes and the other sports Garmin records, not only

@@ -388,14 +388,21 @@ them with notes on what each could not give.
   suggestion is the newest of these efforts (the faster of two on the same day), valid from its
   date, because a threshold should reflect current form; when it is more than 90 days old a note
   says so. The fastest of the window is shown as context (`fastest`, "fastest in the window").
-- **FTP** (rides): 95 % of the best 20-minute power in the window (Garmin's `maxAvgPower_1200`),
-  Coggan's 20-minute test. If no ride had an all-out 20 minutes, it is low.
+- **FTP** (rides): 95 % of the best 20-minute power in the window, Coggan's 20-minute test,
+  from the rides' per-second power (rides without power records count with Garmin's
+  `maxAvgPower_1200`); without a 20-minute best, critical power from the 3 to 20 min bests
+  (Monod & Scherrer). The confidence is `low` when the best 20 minutes fall clearly short of
+  what the shorter bests predict (not all-out), and for the critical-power value; the critical
+  power is shown as the alternative. The same function as
+  [`power-curve`](sport.md#power-curve), which describes it.
 - **CSS** (swims), critical swim speed (Wakayoshi et al. 1992, as swim coaches use it): from the
   fastest 200 m and 400 m of continuous freestyle in the pool swims of the window, read from
   `activity_lengths` (consecutive active lengths of freestyle or unknown stroke; a rest or
   another stroke ends a run; the pool length must divide the distance):
   `CSS per 100 m = (T400 - T200) / 2`. `same_session` says whether both came from one swim;
-  bests from two different days are less sound than a test of both in one session.
+  bests from two different days are less sound than a test of both in one session
+  (`confidence` `lower`), and a pair that does not look like two maximal efforts is `low`. The
+  same function as [`css`](sport.md#css), which also takes a test.
 
 `change` is the suggestion minus the value in force. A suggestion is evidence, not a verdict:
 one race on a hot day, a course with a long climb or a heart-rate strap that slipped all move it.
