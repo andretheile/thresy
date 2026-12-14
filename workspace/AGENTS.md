@@ -45,15 +45,14 @@ The commands (`coach <command> --help` explains every option and number; read it
 |---|---|
 | `coach analysis catalog --search WORDS` | which tested command answers a question, before you write SQL or a script |
 | `coach analysis list --days 14` | finding activities: id, pace, heart rate, ascent, load; `--sport`, `--min-km`/`--max-km`, `--min-gain-per-km`, `--sort load` |
-| `coach analysis activity ID` | one run (an id, a date or `last`): splits, halves, heart-rate drift, climbs, stops |
-| `coach analysis intervals ID` | reps: pace, heart rate (average, last 30 s), recovery, cadence, stride |
-| `coach analysis intervals-compare` | the same kind of session over months and years |
+| morning: `coach analysis readiness`, `hrv`, `rhr`; `night`, `wellness --days 28` | today against the own normal (HRV, resting HR, sleep, 7-day load, days since hard), each low/normal/high; HRV and resting HR against their baseline; last night (`--date` a wake date); trends per wake date |
+| after a session: `coach analysis activity ID`, `laps`, `drift ID@FROM-TO`, `zones`, `effort`, `compare ID ID`, `similar ID` | one session (an id, a date or `last`): splits, halves, drift, climbs, stops; the watch's laps; drift in a steady block; time in zones; training load and TRIMP; sessions side by side; comparable runs and where this one ranks |
 | `coach analysis sensor ID` | whether the heart rate can be trusted |
-| `coach analysis night` | last night, or `--date` a wake date: stages, awake periods, HRV while asleep and in the first 3 h |
-| `coach analysis wellness --days 28` | HRV against its range, resting heart rate, sleep, per wake date |
-| `coach analysis weeks --weeks 12` | weekly volume, longest run, year to date |
-| `coach analysis segments`, `coach analysis route` | fixed climbs over time; two runs on the same course |
-| `coach analysis grades A B` | hills and steep stretches of runs or GPX files (a race course), side by side |
+| `coach analysis intervals ID`, `intervals-compare` | reps: pace, heart rate (average, last 30 s), recovery, cadence; the same kind of session over months and years |
+| planning: `coach analysis load`, `weeks --weeks 12`, `adherence --weeks 4`, `quality` | load of 7 and 28 days against the own history, acute:chronic; weekly volume, year to date; the plan against what was done; hard sessions, days between, why hard |
+| races: `coach analysis predict 10k`, `bests`, `race-review DATE`, `thresholds-estimate` | a race time as a range (`--course`, `--temp`); season bests; a race afterwards; suggested thresholds with evidence (stores nothing) |
+| courses: `coach analysis segments`, `route`, `grades A B` | fixed climbs over time; two runs on the same course; hills of runs or GPX files side by side |
+| everything else | `coach analysis catalog`: timelines, stretches, months, intensity distribution, consistency, tapers, records, efficiency, heat, terrain, sleep, illness watch |
 | `coach plan show` | this week (or `next`, `last`, a date): plan next to what was run; also `add`, `change`, `move`, `done`, `skip`, `link` |
 | `coach races list` | races with goals and results; also `add`, `change`, `result` |
 | `coach weather` | forecast, daily and hourly, for the athlete's home or a named place; past days too |
