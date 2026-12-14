@@ -115,6 +115,17 @@ def test_rejects_unknown_time_zone(monkeypatch) -> None:
         Settings(_env_file=None)
 
 
+def test_athlete_sex_is_m_or_f(monkeypatch) -> None:
+    assert Settings(_env_file=None).athlete_sex is None
+    monkeypatch.setenv("COACH_ATHLETE_SEX", " F ")
+    assert Settings(_env_file=None).athlete_sex == "f"
+    monkeypatch.setenv("COACH_ATHLETE_SEX", "")
+    assert Settings(_env_file=None).athlete_sex is None
+    monkeypatch.setenv("COACH_ATHLETE_SEX", "x")
+    with pytest.raises(ValidationError, match="m or f"):
+        Settings(_env_file=None)
+
+
 def test_no_dotenv_switch_ignores_cwd_env_file(tmp_path: Path, monkeypatch) -> None:
     from thresy.sync.config import SyncSettings
 

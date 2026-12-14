@@ -143,7 +143,7 @@ def test_zones(env, conn, data) -> None:
 
 
 @pytest.mark.db
-def test_effort(env, data) -> None:
+def test_effort(env, data, monkeypatch) -> None:
     out = run_json("effort", "604")
     assert out["sport"] == "ride" and out["power"]["np_w"] == 200
     assert out["trimp"]["value"] is None  # no thresholds and too few activities to observe
@@ -151,6 +151,13 @@ def test_effort(env, data) -> None:
     period = run_json("effort", "--days", "7", "--sport", "all")
     assert period["totals"]["n"] == 0 and period["sessions"] == []
     assert run_json("effort", "--days", "7")["sport"] == "all"
+    monkeypatch.delenv("COACH_ATHLETE_SEX", raising=False)
+    get_settings.cache_clear()
+    assert run_json("effort", "--days", "7")["sex"] == "m"  # no COACH_ATHLETE_SEX: m
+    monkeypatch.setenv("COACH_ATHLETE_SEX", "f")
+    get_settings.cache_clear()
+    assert run_json("effort", "--days", "7")["sex"] == "f"
+    assert run_json("effort", "--days", "7", "--sex", "m")["sex"] == "m"
     assert run_json("effort", "--days", "7", "--sport", "run")["sport"] == ["run"]
     assert runner.invoke(app, ["effort", "604", "--sex", "x"]).exit_code == 2
     assert runner.invoke(app, ["effort", "604", "--days", "7"]).exit_code == 2

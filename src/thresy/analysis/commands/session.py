@@ -1467,8 +1467,13 @@ def _period_zones_text(result: dict[str, Any]) -> str:
 
 
 SexOption = Annotated[
-    str,
-    typer.Option("--sex", help="TRIMP weighting: m (0.64, 1.92) or f (0.86, 1.67)."),
+    str | None,
+    typer.Option(
+        "--sex",
+        help="TRIMP weighting: m (0.64, 1.92) or f (0.86, 1.67). Default: COACH_ATHLETE_SEX,"
+        " else m.",
+        show_default=False,
+    ),
 ]
 
 
@@ -1501,7 +1506,7 @@ def effort(
     on_date: DateOption = None,
     days: DaysOption = None,
     sport: SportOption = None,
-    sex: SexOption = "m",
+    sex: SexOption = None,
     all_types: AllTypesOption = False,
     json_out: JsonOption = False,
 ) -> None:
@@ -1509,6 +1514,8 @@ def effort(
     NP, IF and TSS (from FTP, or Garmin's). With --days: every session of the period."""
     from thresy.analysis import effort as ef
 
+    if sex is None:
+        sex = c.settings().athlete_sex or "m"
     if sex not in ef.TRIMP_COEFFICIENTS:
         raise fail("--sex is m or f", as_json=json_out, code=2)
     if days is not None and (ref is not None or last or on_date is not None):

@@ -274,8 +274,8 @@ How hard a session was, in the measures the coach meets elsewhere:
   of the 365 days before (rank 1 = the highest).
 - **Banister TRIMP** (`trimp`): with the heart-rate reserve fraction
   x = (HR − resting) / (max − resting), clipped to 0…1, TRIMP = Σ minutes × x × a × e^(b·x),
-  with a = 0.64, b = 1.92 for men and a = 0.86, b = 1.67 for women (`--sex`, default `m`;
-  the data do not record the athlete's sex). From the per-second heart rate when the activity
+  with a = 0.64, b = 1.92 for men and a = 0.86, b = 1.67 for women (`--sex`, default the
+  setting `COACH_ATHLETE_SEX`, else `m`; the data do not record the athlete's sex). From the per-second heart rate when the activity
   has records (`method: "samples"`, each sample standing for the timer time to the next), else
   from the average heart rate and the moving time (`method: "average_hr"`, Banister's original
   form). Resting and maximum heart rate are the values in force on the day for the sport; an

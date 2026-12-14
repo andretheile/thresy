@@ -70,6 +70,8 @@ They take effect when the database volume is created (step 6); changing them lat
   night" mean.
 - `COACH_LANGUAGE` (`en`, `de`, ...) and `COACH_NAME` (what the coach calls itself).
 - `COACH_HOME_LOCATION` for `coach weather`, if you want weather in the briefings.
+- `COACH_ATHLETE_SEX` (`m` or `f`, optional) for the TRIMP weighting of `coach analysis effort`;
+  without it the weighting for men is used.
 - Routes (optional, docs/routes.md): `COACH_ROUTE_API_KEY` for the hosted openrouteservice
   (step 9, "Routes", says where to get one) or `COACH_ROUTE_URL` for a self-hosted instance, and
   `COACH_ROUTE_TILE_URL=none` if the route pictures should fetch no OpenStreetMap tiles.

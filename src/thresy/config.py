@@ -106,6 +106,11 @@ class Settings(CoachSettings):
     name: str = "Thresy"
     """The name the coach uses for itself (``COACH_NAME``)."""
 
+    athlete_sex: str | None = None
+    """``COACH_ATHLETE_SEX``: ``m`` or ``f``, the default of ``coach analysis effort --sex``
+    (Banister's TRIMP weights heart rate differently for women and men). Unset or empty: the
+    command's own default, ``m``. The bridge hands it to the agent."""
+
     runner: str = "claude"
     """Coding agent CLI: ``claude``, ``codex``, ``cursor`` or ``fake``. Everything else about
     the runners (``COACH_<NAME>_MODEL_FAST`` etc.) is read by :mod:`thresy.runner.config`."""
@@ -139,6 +144,18 @@ class Settings(CoachSettings):
         if isinstance(value, int):
             return (str(value),)
         return value
+
+    @field_validator("athlete_sex", mode="before")
+    @classmethod
+    def _check_sex(cls, value: object) -> object:
+        if value is None:
+            return None
+        text = str(value).strip().lower()
+        if not text:
+            return None
+        if text not in ("m", "f"):
+            raise ValueError(f"COACH_ATHLETE_SEX must be m or f, not {value!r}")
+        return text
 
     @field_validator("tz")
     @classmethod
