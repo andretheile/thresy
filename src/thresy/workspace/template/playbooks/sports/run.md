@@ -8,7 +8,7 @@ Read this before you analyse, compare or plan a run. The general playbooks (`pos
 - **Pa:HR decoupling** (pace per heartbeat, first half against second): `coach analysis activity` gives it over a run after the warm-up, `coach analysis drift ID@HH:MM:SS-HH:MM:SS` for a steady block; under 5 % is stable.
 - **Heart rate only after `coach analysis sensor ID`.** Wrist sensors lock on to the step rate (cadence lock), above all on trails and in races. An implausible maximum on an easy run is a sensor artefact, not a finding.
 - **Cadence and stride** (`coach analysis intervals`, `timeline`) explain a change of pace; they are rarely a problem on their own.
-- **Over months:** `coach analysis efficiency --sport run` (speed per heartbeat of steady runs), `heat` (what warmth costs this athlete), `fitness`, `bests`.
+- **Over months:** `coach analysis efficiency --sport run` (speed per heartbeat of steady runs), `heat` (what warmth costs this athlete; the air temperature of Garmin's activity weather when the watch recorded none), `fitness` (with Garmin's VO2max, endurance and hill score), `bests`.
 
 ## Zones and thresholds
 
