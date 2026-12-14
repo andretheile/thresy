@@ -1,4 +1,4 @@
-"""``coach route plan|show|export``: running routes as GPX files (docs/routes.md).
+"""``coach route plan|show|export``: routes on foot and by bike as GPX files (docs/routes.md).
 
 Mounted at the top level of ``coach`` through :mod:`thresy.tools.cli`. The help texts are
 written for the agent, which learns the commands from ``--help``. Heavy imports (numpy,
@@ -26,7 +26,8 @@ def _help(*paragraphs: str) -> str:
 
 
 ROUTE_HELP = _help(
-    "Running routes as GPX files: plan new ones, read one the athlete sent, export a past run.",
+    """Running routes (and with --sport ride, gravel or mtb bike routes) as GPX files: plan new
+    ones, read one the athlete sent, export a past run.""",
     """coach route plan asks a routing service (openrouteservice, on OpenStreetMap data) for
     candidate routes and writes each as a GPX file to out/. coach route show reads a GPX file,
     for example one the athlete planned in komoot and sent (under inbox/). coach route export
@@ -52,6 +53,18 @@ class Prefer(StrEnum):
     familiar = "familiar"
     new = "new"
     none = "none"
+
+
+class Sport(StrEnum):
+    """``thresy.tools.route.SPORTS``."""
+
+    foot = "foot"
+    ride = "ride"
+    gravel = "gravel"
+    mtb = "mtb"
+
+
+BIKE_WORDS = {"ride": "a road ride", "gravel": "a gravel ride", "mtb": "a mountain-bike ride"}
 
 
 PlotOption = Annotated[
@@ -82,6 +95,11 @@ PLAN_HELP = _help(
     which prefers paths and trails over roads; --avoid-steps avoids stairs. Nothing else about
     terrain or surface is offered because the service would not honour it; the report says what
     surface each route has.""",
+    """--sport ride, gravel or mtb plans a bike route instead (default foot): openrouteservice's
+    road bike, general bike (it has no gravel profile; it allows unpaved roads) or mountain bike
+    profile. Then familiar ground and the usual start come from the athlete's recorded rides
+    ("ridden before"), activity:ID with last or a date means any activity, and --trails is not
+    available. Round trips stay within 100 km.""",
     """The words: shape "a loop" below 15 % retraced, "with out-and-back parts" from 15 %,
     "mostly out and back" from 50 %, "there and back" from 85 %; hills from ascent per km:
     "flat" below 5 m, "gently rolling" from 5, "hilly" from 12, "very hilly" from 25; ground:
@@ -132,32 +150,36 @@ def _need(conn: Any, what: str) -> Any:
     return conn
 
 
-def _activity_ref(conn: Any, ref: str, *, end: bool) -> Any:
+def _activity_ref(conn: Any, ref: str, *, end: bool, sport: str = "foot") -> Any:
     from thresy.analysis.data import resolve_activity
-    from thresy.tools.route import Point
+    from thresy.tools.route import Point, is_bike
     from thresy.tools.route_history import activity_point
 
-    # last and a date mean runs; an explicit id may be any activity with positions
-    sel = resolve_activity(_need(conn, "activity:ID"), ref, runs_only=True)
+    # On foot last and a date mean runs, for a bike any activity; an explicit id may be any
+    # activity with positions.
+    sel = resolve_activity(_need(conn, "activity:ID"), ref, runs_only=not is_bike(sport))
     lat, lon = activity_point(conn, sel.activity.id, last=end)
     where = "end" if end else "start"
     return Point(lat, lon, f"{where} of activity {sel.activity.id} ({sel.how})")
 
 
-def resolve_point(conn: Any, text: str, *, end: bool = False) -> tuple[Any, Any]:
-    """A start or end point; returns the point and the usual-start details (or ``None``)."""
-    from thresy.tools.route import Point, RouteError, parse_coordinates
+def resolve_point(
+    conn: Any, text: str, *, end: bool = False, sport: str = "foot"
+) -> tuple[Any, Any]:
+    """A start or end point; returns the point and the usual-start details (or ``None``).
+    ``sport`` decides whose usual start (runs or rides) and what last means in activity:ID."""
+    from thresy.tools.route import Point, RouteError, history_of, parse_coordinates
     from thresy.tools.route_history import usual_start
 
     value = (text or "usual").strip()
     if value.lower() == "usual":
-        usual = usual_start(_need(conn, "the usual start"), _today())
+        usual = usual_start(_need(conn, "the usual start"), _today(), of=history_of(sport))
         return Point(usual.lat, usual.lon, "the usual start"), usual
     coords = parse_coordinates(value)
     if coords:
         return Point(coords[0], coords[1], "given coordinates"), None
     if value.lower().startswith("activity:"):
-        return _activity_ref(conn, value.split(":", 1)[1].strip(), end=end), None
+        return _activity_ref(conn, value.split(":", 1)[1].strip(), end=end, sport=sport), None
     if value.lower().startswith("segment:"):
         raise RouteError(
             "segment:KEY is for --via; start and end take usual, LAT,LON, activity:ID or a place"
@@ -229,13 +251,18 @@ def _tiles(settings: Any, wanted: bool) -> Iterator[Any]:
         )
 
 
-def _history(conn: Any, box: tuple[float, float, float, float], exclude: int | None = None) -> Any:
+def _history(
+    conn: Any,
+    box: tuple[float, float, float, float],
+    exclude: int | None = None,
+    of: str = "runs",
+) -> Any:
     from thresy.analysis.segments import list_segments
     from thresy.tools.route_history import known_cells
 
     if conn is None:
         return None, []
-    return known_cells(conn, box, exclude_activity=exclude), list_segments(conn)
+    return known_cells(conn, box, exclude_activity=exclude, of=of), list_segments(conn)
 
 
 def _union_box(tracks: list[Any], *, plot: bool = False) -> tuple[float, float, float, float]:
@@ -332,6 +359,10 @@ def route_plan(
         bool, typer.Option("--trails", help="Prefer paths and trails (hiking profile).")
     ] = False,
     avoid_steps: Annotated[bool, typer.Option("--avoid-steps", help="Avoid stairs.")] = False,
+    sport: Annotated[
+        Sport,
+        typer.Option("--sport", help="foot (default), or a bike: ride (road), gravel, mtb."),
+    ] = Sport.foot,
     warmup: Annotated[
         float | None,
         typer.Option(
@@ -347,7 +378,14 @@ def route_plan(
     import logging
 
     from thresy.tools import route_planner as rp
-    from thresy.tools.route import RouteSettings, out_dir, simplify_to, write_gpx
+    from thresy.tools.route import (
+        RouteSettings,
+        history_of,
+        is_bike,
+        out_dir,
+        simplify_to,
+        write_gpx,
+    )
     from thresy.tools.route_provider import make_client, make_provider
     from thresy.tools.route_report import measure
 
@@ -356,11 +394,17 @@ def route_plan(
     problem = settings.planning_problem()
     if problem:
         raise fail(problem, as_json=json_out)
+    if trails and is_bike(sport.value):
+        raise fail(
+            "--trails is for routes on foot; for a bike, --sport gravel or mtb takes unpaved ways",
+            as_json=json_out,
+        )
     errors = _known_errors()
+    of = history_of(sport.value)
     with _maybe_db(json_out) as conn:
         try:
-            start_point, usual = resolve_point(conn, start)
-            end_point = resolve_point(conn, to, end=True)[0] if to else None
+            start_point, usual = resolve_point(conn, start, sport=sport.value)
+            end_point = resolve_point(conn, to, end=True, sport=sport.value)[0] if to else None
             if end_point is not None and _same(start_point, end_point):
                 end_point = None
             vias = [resolve_via(conn, v) for v in via or []]
@@ -372,13 +416,14 @@ def route_plan(
                 candidates=candidates,
                 trails=trails,
                 avoid_steps=avoid_steps,
+                sport=sport.value,
                 warmup_m=warmup * 1000 if warmup else None,
             )
             with make_client() as client:
                 provider = make_provider(settings, client)
                 planned = rp.plan(provider, request)
             tracks = [p.track for p in planned.paths]
-            known, segments = _history(conn, _union_box(tracks, plot=plot))
+            known, segments = _history(conn, _union_box(tracks, plot=plot), of=of)
         except errors as exc:
             raise fail(str(exc), as_json=json_out) from exc
     reports = []
@@ -424,7 +469,8 @@ def route_plan(
                 note = _tile_note(info)
                 if note and note not in notes:
                     notes.append(note)
-    data = {
+    data: dict[str, Any] = {} if sport is Sport.foot else {"sport": sport.value}
+    data |= {
         "start": {"lat": start_point.lat, "lon": start_point.lon, "how": start_point.label},
         "usual_start": None if usual is None else usual.describe(),
         "end": None
@@ -465,6 +511,8 @@ def _tag(request: Any, prefer: str) -> str:
         str(request.trails),
         str(request.avoid_steps),
     ]
+    if request.sport != "foot":
+        parts.append(f"sport {request.sport}")
     if request.warmup_m:
         parts.append(f"warmup {request.warmup_m}")
     digest = hashlib.sha256("|".join(parts).encode()).hexdigest()[:6]
@@ -528,8 +576,9 @@ def _plan_text(
     start = data["start"]
     kind = "a loop" if data["end"] is None else "a route"
     want = f" of about {data['target_km']:g} km" if data["target_km"] else ""
+    bike = f" for {BIKE_WORDS[data['sport']]}" if "sport" in data else ""
     lines = [
-        f"Route candidates: {kind}{want} from {start['how']} ({start['lat']:.5f},"
+        f"Route candidates{bike}: {kind}{want} from {start['how']} ({start['lat']:.5f},"
         f" {start['lon']:.5f})"
     ]
     if data["usual_start"]:
@@ -567,7 +616,7 @@ def _plan_text(
         lines.append(f"Pictures in {folder}: " + ", ".join(names))
     lines += [
         "Routes follow OpenStreetMap data: a path can be closed, private, unlit or impassable;"
-        " the athlete should look at a route before running it.",
+        f" the athlete should look at a route before {'riding' if bike else 'running'} it.",
         f"Route data: {provider.attribution}",
     ]
     return "\n".join(lines)
@@ -581,7 +630,8 @@ SHOW_HELP = _help(
     the chat lie under inbox/<date>/. Reads the first track of the file (or its first route).
     Works without a routing service. Ascent and descent come from the file's elevation; a file
     without elevation gets them reported as unknown, not estimated. Surface is not in GPX files
-    and is reported as unknown.""",
+    and is reported as unknown. --sport ride, gravel or mtb: a bike route, whose familiar ground
+    is the athlete's recorded rides.""",
     "Nothing is sent anywhere, except map tiles with --plot.",
 )
 
@@ -605,10 +655,14 @@ def _safe_stem(text: str) -> str:
 @route_app.command("show", help=SHOW_HELP)
 def route_show(
     file: Annotated[Path, typer.Argument(help="A GPX file, e.g. inbox/2030-03-04/route.gpx.")],
+    sport: Annotated[
+        Sport,
+        typer.Option("--sport", help="foot (default), or a bike: ride, gravel, mtb."),
+    ] = Sport.foot,
     plot: PlotOption = False,
     json_out: JsonOption = False,
 ) -> None:
-    from thresy.tools.route import RouteSettings, read_gpx
+    from thresy.tools.route import RouteSettings, history_of, read_gpx
     from thresy.tools.route_report import measure, single_text
 
     errors = _known_errors()
@@ -616,7 +670,9 @@ def route_show(
     with _maybe_db(json_out) as conn:
         try:
             track = read_gpx(path)
-            known, segments = _history(conn, _union_box([track], plot=plot))
+            known, segments = _history(
+                conn, _union_box([track], plot=plot), of=history_of(sport.value)
+            )
             report = measure(track, known=known, segments=segments, elevation_source="the file")
         except errors as exc:
             raise fail(str(exc), as_json=json_out) from exc

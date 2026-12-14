@@ -349,6 +349,21 @@ def test_request_shape_key_in_header_not_in_url(ors) -> None:
     assert fake.bodies[-1]["alternative_routes"]["target_count"] == 3
 
 
+@pytest.mark.parametrize(
+    ("sport", "profile"),
+    [("ride", "cycling-road"), ("gravel", "cycling-regular"), ("mtb", "cycling-mountain")],
+)
+def test_bike_routes_use_the_cycling_profiles(ors, sport: str, profile: str) -> None:
+    service, fake = ors
+    query = RouteQuery(points=((10.0, 20.0),), round_trip_m=40_000, sport=sport, avoid_steps=True)
+    service.route(query)
+    assert str(fake.requests[-1].url) == f"https://ors.example/ors/v2/directions/{profile}/geojson"
+    assert service.profile == profile
+    assert fake.bodies[-1]["options"]["round_trip"]["length"] == 40_000
+    with pytest.raises(RoutingError, match="limited to 100 km"):
+        service.route(RouteQuery(points=((10.0, 20.0),), round_trip_m=120_000, sport=sport))
+
+
 def test_self_hosted_without_key_sends_no_authorization() -> None:
     fake = FakeORS()
     service = OpenRouteService(mock_client(fake), "http://ors:8082/ors", None)
@@ -727,6 +742,32 @@ def test_familiar_ground_is_on_the_line_and_never_floods_the_map(
         if history == "dense":
             assert (alpha > 0).mean() < 0.45  # 30 m lines every 150 m, not a filled area
         assert "Earlier runs" in legend
+
+
+def test_a_bike_route_is_familiar_where_rides_went(tmp_path, drawn) -> None:
+    """Known ground of rides: the words and the legend say ridden, the numbers are the same."""
+    rides = Known(SPARSE.grid, SPARSE.box, SPARSE.cells, of="rides")
+    runs = rr.measure(hilly(PART_KNOWN), known=SPARSE, segments=[])
+    report = rr.measure(hilly(PART_KNOWN), known=rides, segments=[])
+    assert report["familiar_share"] == runs["familiar_share"] and "familiar_of" not in runs
+    assert report["familiar_of"] == "rides"
+    words = report["summary"]
+    assert "on ground ridden before (" in words and "run before" not in words
+    assert "on ground run before (" in runs["summary"]
+    assert any("ground recorded rides passed before" in line for line in rr.single_text(report))
+    empty = Known(SPARSE.grid, SPARSE.box, set(), of="rides")
+    assert (
+        "new ground (no recorded rides in this area)"
+        in (rr.measure(hilly(PART_KNOWN), known=empty, segments=[])["summary"])
+    )
+    for lang, familiar, earlier in (
+        ("en", "Route, ridden before", "Earlier rides"),
+        ("de", "Route, schon gefahren", "Frühere Fahrten"),
+    ):
+        rplot.plot_route("R", report, known=rides, lang=lang, name="r", out_dir=tmp_path)
+        legend = legend_texts(drawn[-1])
+        assert familiar in legend and earlier in legend
+        assert not any("run" in t.lower() or "gelaufen" in t for t in legend)
 
 
 def test_steady_drawing_ignores_short_stretches() -> None:

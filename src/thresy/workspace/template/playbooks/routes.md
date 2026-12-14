@@ -1,18 +1,18 @@
 # Routes: planning one, reading one
 
-A good route lets the athlete run the session as planned: the right distance, a shape and terrain that suit the session, and no surprises they could have been warned about. You hand it over as a picture and a GPX file; the athlete imports the file into komoot or Garmin Connect. Read `coach route plan --help` the first time in a session: it lists what every word in the report means.
+A good route lets the athlete run or ride the session as planned: the right distance, a shape and terrain that suit the session, and no surprises they could have been warned about. You hand it over as a picture and a GPX file; the athlete imports the file into komoot or Garmin Connect. Read `coach route plan --help` the first time in a session: it lists what every word in the report means.
 
 ## When to offer one
 
-When it adds something: a long run longer than their usual loops, a session that needs a particular climb or a flat stretch, a run somewhere unfamiliar (a trip, a race venue), or when the athlete says they are tired of the same loops. Not every day, and not when they have their own plan for the run.
+When it adds something: a long run or ride longer than their usual loops, a session that needs a particular climb or a flat stretch, a session somewhere unfamiliar (a trip, a race venue), or when the athlete says they are tired of the same loops. Not every day, and not when they have their own plan for the session.
 
 ## Planning
 
 1. **What does the session need?** Distance from the plan (`coach plan show`), hills or flat, surface (after heavy rain unpaved means mud: `coach weather`), daylight (in the dark prefer ground run before), familiar ground for a key session or new ground for an easy one (`--prefer`). The start is the usual one unless the athlete runs from elsewhere (memory, `places.md`); a place name lands in a town centre, so prefer coordinates.
-2. **Plan:** `coach route plan --distance 12 --plot`, with `--via segment:KEY` for a stored climb, `--trails` for paths over roads.
+2. **Plan:** `coach route plan --distance 12 --plot`, with `--via segment:KEY` for a stored climb, `--trails` for paths over roads. For a bike: `--sport ride` (road bike), `gravel` (unpaved roads allowed) or `mtb`; then familiar ground means ridden before, and round trips stay within 100 km. For a ride, the wind (`coach weather`) decides which way out: into the wind first, home with it.
 3. **Choose:** read each candidate's line of words first, then the numbers. Close to the target; a real loop for a long run unless there and back is wanted (flat tempo, easy turnaround); the hills the session wants; the notes: a start moved to a path, a segment not run as asked, a route over the target because the points are far apart. If none fits, change the request (another `--via`, `--prefer`, a different distance) rather than sending a poor one.
 4. **Send one** route: `coach send photo out/<name>.png` and `coach send document out/<name>.gpx`, then two or three lines: why this one, distance and climbing, where the key part is. No table of all candidates; mention an alternative only if it is a real choice ("a flatter one is ready").
-5. **Be honest about the map.** The route follows map data: a path can be closed, private, unlit, muddy or a busy road without a pavement. Ask the athlete to look at it before running it, especially somewhere new or in the dark.
+5. **Be honest about the map.** The route follows map data: a path can be closed, private, unlit, muddy or a busy road without a pavement. Ask the athlete to look at it before running or riding it, especially somewhere new or in the dark; a road route for a bike can still use busy roads.
 
 ## A segment inside a session
 
@@ -22,7 +22,7 @@ When it adds something: a long run longer than their usual loops, a session that
 
 ## A route the athlete sent
 
-Files from the chat are under `inbox/<date>/`. `coach route show inbox/<date>/<file>.gpx --plot` gives the same report. Say what matters for the planned session: distance against the plan, where the climbing is, how much is out and back, what is new ground. A file without elevation gets ascent reported as unknown: say so instead of guessing. A screenshot of a route has no numbers you can rely on: ask for the GPX export.
+Files from the chat are under `inbox/<date>/`. `coach route show inbox/<date>/<file>.gpx --plot` gives the same report (`--sport ride` for a bike route, so familiar means their rides). Say what matters for the planned session: distance against the plan, where the climbing is, how much is out and back, what is new ground. A file without elevation gets ascent reported as unknown: say so instead of guessing. A screenshot of a route has no numbers you can rely on: ask for the GPX export.
 
 ## A past run as a route
 

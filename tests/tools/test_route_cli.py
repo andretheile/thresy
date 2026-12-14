@@ -148,6 +148,24 @@ def test_known_ground_counts_runs_only(conn, history) -> None:
     assert not familiar[len(north) :].any()
 
 
+def test_rides_are_the_history_of_bike_routes(conn, history) -> None:
+    import numpy as np
+
+    north = [offset(ORIGIN, 0, d) for d in range(0, 3000, 50)]
+    ride = [offset(ORIGIN, 1500, d) for d in range(0, 3000, 50)]
+    lat = np.array([p[0] for p in north + ride])
+    lon = np.array([p[1] for p in north + ride])
+    known = known_cells(conn, (lat.min(), lat.max(), lon.min(), lon.max()), of="rides")
+    familiar = known.familiar(lat, lon)
+    assert known.of == "rides"
+    assert not familiar[: len(north)].any() and familiar[len(north) :].all()
+    usual = usual_start(conn, T0.date(), of="rides")
+    assert (usual.near, usual.runs) == (1, 1)
+    assert usual.describe().startswith("1 of 1 rides since")
+    with pytest.raises(ValueError, match="unknown history"):
+        known_cells(conn, (lat.min(), lat.max(), lon.min(), lon.max()), of="swims")
+
+
 # show ------------------------------------------------------------------------------------------
 
 
@@ -215,6 +233,30 @@ def test_plan_a_loop_from_the_usual_start(conn, history, workspace, env, ors) ->
     assert "1. route-10k-" in text and "close to the 10 km target" in text
     assert "Route data: © openrouteservice.org by HeiGIT" in text
     assert "look at a route before running it" in text
+
+
+def test_plan_a_bike_loop(conn, history, workspace, env, ors) -> None:
+    """--sport gravel: the cycling profile, rides as the history, the words say ridden; the files
+    differ from a run's with the same request."""
+    common = ["plan", "--start", f"{ORIGIN[0]},{ORIGIN[1]}", "--distance", "20"]
+    foot = json.loads(run([*common, "--json"], env).output)
+    args = [*common, "--sport", "gravel"]
+    data = json.loads(run([*args, "--json"], env).output)
+    assert "sport" not in foot and data["sport"] == "gravel"
+    assert data["provider"]["profile"] == "cycling-regular"
+    assert "/cycling-regular/" in str(ors.requests[-1].url)
+    assert all(c["familiar_of"] == "rides" for c in data["candidates"])
+    assert not any("familiar_of" in c for c in foot["candidates"])
+    assert {c["file_name"] for c in data["candidates"]}.isdisjoint(
+        c["file_name"] for c in foot["candidates"]
+    )
+    text = run(args, env).output
+    assert text.startswith("Route candidates for a gravel ride: a loop of about 20 km from given")
+    assert "look at a route before riding it" in text
+    usual = json.loads(run(["plan", "--sport", "ride", "--distance", "30", "--json"], env).output)
+    assert "1 of 1 rides since" in usual["usual_start"]
+    refused = coach(["route", "plan", "--sport", "mtb", "--trails"], env)
+    assert refused.exit_code == 1 and "--trails is for routes on foot" in refused.output
 
 
 def test_plan_through_a_segment_with_a_distance(conn, history, workspace, env, ors) -> None:

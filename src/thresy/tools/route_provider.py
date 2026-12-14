@@ -11,7 +11,9 @@ openrouteservice (https://giscience.github.io/openrouteservice/api-reference/): 
 ``https://api.heigit.org/openrouteservice``; a self-hosted instance is reached by its own base
 URL and needs no key. Used from the API:
 
-* profiles ``foot-walking`` (default) and ``foot-hiking`` (prefers paths and trails);
+* profiles ``foot-walking`` (default) and ``foot-hiking`` (prefers paths and trails) on foot;
+  for a bike (:data:`ORS_BIKE_PROFILES`) ``cycling-road``, ``cycling-regular`` (the general
+  bike profile, used for gravel: there is no gravel profile) and ``cycling-mountain``;
 * ``elevation: true``: coordinates come as ``[lon, lat, ele]``;
 * ``extra_info: ["surface", "waytype"]``: ``properties.extras.<name>.summary`` is a list of
   ``{value, distance, amount}`` with ``amount`` in percent of the route;
@@ -37,7 +39,7 @@ import httpx
 import numpy as np
 
 from thresy import __version__, logs
-from thresy.tools.route import RouteError, RouteSettings, Track
+from thresy.tools.route import FOOT, RouteError, RouteSettings, Track
 
 log = logging.getLogger(__name__)
 
@@ -48,6 +50,8 @@ ORS_MAX_WAYPOINTS = 50
 ORS_MAX_ROUND_TRIP_M = 100_000.0
 ORS_MAX_ALTERNATIVES = 3
 ORS_DEFAULT_RADIUS_M = 350.0
+ORS_BIKE_PROFILES = {"ride": "cycling-road", "gravel": "cycling-regular", "mtb": "cycling-mountain"}
+"""The openrouteservice profile of each bike sport (``thresy.tools.route.SPORTS``)."""
 
 SURFACE = {
     0: "unknown",
@@ -109,7 +113,10 @@ class RouteQuery:
     radiuses_m: tuple[float, ...] | None = None
     """Per point: how far it may be from the path network (``None``: the service default)."""
     trails: bool = False
+    """On foot: prefer paths and trails (the hiking profile)."""
     avoid_steps: bool = False
+    sport: str = FOOT
+    """``foot`` or a bike sport (``thresy.tools.route.SPORTS``)."""
 
 
 @dataclass
@@ -226,7 +233,9 @@ class OpenRouteService:
                 " openrouteservice",
                 "limit",
             )
-        profile = "foot-hiking" if query.trails else "foot-walking"
+        profile = ORS_BIKE_PROFILES.get(query.sport) or (
+            "foot-hiking" if query.trails else "foot-walking"
+        )
         self.profile = profile
         url = f"{self.base_url}/v2/directions/{profile}/geojson"
         headers = {"Accept": "application/geo+json, application/json", "User-Agent": USER_AGENT}
