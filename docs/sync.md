@@ -282,6 +282,8 @@ From the core settings: `COACH_TZ` (the athlete's local date decides "today"), `
 
 Verified by tests: everything above against the fake client and the test database; the login, token-file and error-handling code of the installed `garminconnect` 0.3.20 with only its HTTP methods replaced (`Client.connectapi`, `download`, `login`, `resume_login`); real payloads from the old bot's export pushed through the pass and compared with the old store.
 
+Run in one deployment: since the 0.2.0 deploy, the Garmin feeds have run against one account and one device. A backfill there stored a year of the day feeds and 90 days of the activity feeds, 546 payloads from 55 feeds, and the typed views of 0.3.0 were checked against those stored payloads ([garmin-views.md](garmin-views.md#what-is-not-verified) lists what still rests on few samples or on assumptions).
+
 Never run against the real Garmin service (watch these on the first deployment):
 
 - The password login and the verification-code flow (`Garmin.login(return_on_mfa=True)`, saving `client_state`, `Garmin.resume_login` in a second process). In particular, how long Garmin keeps a waiting login is unknown; one hour is a guess.
@@ -289,4 +291,4 @@ Never run against the real Garmin service (watch these on the first deployment):
 - The shape of `download_activity(..., ORIGINAL)` for every activity type (zip with one FIT file is assumed; bare FIT files are accepted too), and which activities answer 404.
 - Real rate limits: how many requests per hour Garmin tolerates, and whether the 20-minute and 5-minute intervals are acceptable.
 - HTTP 204 answers for days without HRV, and the step-interval endpoint's shape for days without a summary.
-- Every Garmin feed: payload shapes and sizes, which feeds answer 403 on which accounts and devices, the longest range each history method accepts (28 days is assumed to be safe for all), and whether the refresh intervals are worth their requests. Verified offline only: every registered method exists in `garminconnect` 0.3.20, accepts the arguments built for it, and makes exactly the registered number of requests, all to Connect API paths.
+- The Garmin feeds on other accounts and devices: which feeds answer 403 there, and how their payloads differ from the ones seen. Not settled either: whether the 28-day range holds for every history method (it is assumed to be safe for all), and whether the refresh intervals are worth their requests. Verified offline for every feed: every registered method exists in `garminconnect` 0.3.20, accepts the arguments built for it, and makes exactly the registered number of requests, all to Connect API paths.

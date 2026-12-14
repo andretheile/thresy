@@ -97,7 +97,7 @@ Without logged sessions every evaluation prints what 0.2.0 printed and JSON outp
 - No real Garmin weigh-in has been seen: `body_weight` assumes the entry `calendarDate`, `weight` in grams, `date` or `timestampGMT`, because the samples had none (docs/garmin-views.md, "What is not verified", which lists the views' other assumptions too).
 - The ride, swim and strength playbooks (`playbooks/sports/`) have not been used by a live coach yet.
 - Garmin's payload shapes for cycle and lifestyle data are partly unverified: no active pregnancy and no alcohol entry was seen in a real payload (docs/analysis/recovery.md, `cycle` and `lifestyle`, "seen in real payloads").
-- The Garmin feeds the views do not read are still verified offline only, against the pinned `garminconnect` 0.3.20 (docs/sync.md).
+- Garmin's feeds have run against one account and one device only: which feeds answer 403 on others, whether the 28-day history range holds for every method and whether the refresh intervals are worth their requests are open (docs/sync.md, "What is verified, and what is not").
 - The Codex and Cursor runners are still unverified against the real CLIs (docs/runners.md).
 
 ## [0.2.0] - 2026-12-14
