@@ -64,7 +64,7 @@ def test_parse_garmin_tolerates_odd_entries() -> None:
             {"name": "Alcohol", "logStatus": "YES", "details": [{"amount": "2"}, {"amount": 1}]},
             {"behaviourId": True, "name": "Late Meals", "logStatus": "YES", "details": "x"},
             {"behaviourId": 1, "logStatus": "NO", "details": [{"subTypeName": "BEER"}]},
-            {"behaviourId": 455815, "name": "Custom", "logStatus": "YES",
+            {"behaviourId": 900001, "name": "Custom", "logStatus": "YES",
              "details": [{"amount": 1}], "category": "CUSTOM"},
         ]
     }  # fmt: skip
