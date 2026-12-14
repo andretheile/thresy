@@ -380,6 +380,25 @@ def test_a_debrief_with_a_table_is_shortened_to_prose() -> None:
     assert not re.search(r"\sstyle=", html)
 
 
+@pytest.mark.parametrize(
+    ("trigger", "labels"),
+    [
+        ("post_session", {"en": "Debrief", "de": "Auswertung"}),
+        ("post_run", {"en": "Run debrief", "de": "Laufbesprechung"}),
+    ],
+)
+def test_debriefs_are_named_by_what_they_cover(trigger: str, labels: dict[str, str]) -> None:
+    """post_run is the debrief of runs only; post_session of another sport or of a mix."""
+    for code, label in labels.items():
+        source = DemoSource("full", code)
+        latest = max(m["ts"] for m in source.data.messages)
+        source.data.messages.append(
+            {"ts": latest + timedelta(hours=1), "text": "A steady swim.", "trigger": trigger}
+        )
+        coach = pages.overview_page(source, Lang.get(code), coach_name="Thresy")["coach"]
+        assert coach["kind"] == label and coach["short"] == "A steady swim."
+
+
 def test_long_plan_descriptions_open_on_request() -> None:
     source = DemoSource("full", "en")
     ctx = pages.overview_page(source, EN, coach_name="Thresy")

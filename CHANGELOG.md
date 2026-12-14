@@ -14,7 +14,7 @@ change behaviour).
 - Activities page (`/activities?sport=&year=`): every session of a year, or one sport family, in that sport's units (pace per km, km/h and watts, pace per 100 m, or time); the runs page is its run tab. Sessions logged in chat appear as "logged".
 - A page for every session that is not a run (`/activities/<id>`): rides with speed, power (NP, IF, TSS), cadence in rpm, heart rate, altitude and the track; pool swims with sets, every length and pace per 100 m; hikes with climbing rate; other sports by time.
 - Shoes and bikes (`/gear`): distance against the planned maximum, activities, first use; retired gear marked.
-- Today: hours per sport per week over the last 12 weeks and this week's hours per sport, shown when the athlete did more than one sport.
+- Today: hours per sport per week over the last 12 weeks and this week's hours per sport, shown when the athlete did more than one sport. The coach's latest message may also be the debrief of another sport (`post_session`), labelled "Debrief"; a debrief of runs keeps "Run debrief".
 - The demo athlete also swims, rides indoors with power and outdoors, does strength work, went on a hike and keeps shoes and bikes.
 
 ### Changed

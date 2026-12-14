@@ -104,6 +104,29 @@ def test_plan_races_runs_and_messages(sources: Any) -> None:
     assert normalise(dbs.state()) == normalise(demo.state())
 
 
+def test_debrief_of_another_sport_is_read(loaded: Any) -> None:
+    """The overview shows a debrief of a session that is not a run (trigger post_session) like
+    a run's, and still ignores other messages of the coach."""
+    with db.connect(loaded.app_url) as conn, conn.transaction(force_rollback=True):
+        session = conn.execute("SELECT id FROM agent_sessions LIMIT 1").fetchone()["id"]
+        for minutes, trigger, text in ((5, "post_session", "A steady swim."), (9, "chat", "Hi")):
+            ts = DEMO_NOW + timedelta(minutes=minutes)
+            run = conn.execute(
+                "INSERT INTO agent_runs (session_id, trigger, runner, status, started_at)"
+                " VALUES (%s, %s, 'fake', 'done', %s) RETURNING id",
+                (session, trigger, ts),
+            ).fetchone()
+            conn.execute(
+                "INSERT INTO messages (ts, chat_id, direction, kind, text, transport, run_id)"
+                " VALUES (%s, 'demo', 'out', 'text', %s, 'fake', %s)",
+                (ts, text, run["id"]),
+            )
+        source = DbSource(conn, DEMO_ZONE, now=DEMO_NOW)
+        assert source.coach_message()["trigger"] == "post_session"
+        coach = pages.overview_page(source, EN, coach_name="Thresy")["coach"]
+        assert coach["kind"] == "Debrief" and coach["short"] == "A steady swim."
+
+
 def test_segments(sources: Any) -> None:
     dbs, demo = sources
     assert dbs.segments() == demo.segments()

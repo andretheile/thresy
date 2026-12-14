@@ -432,12 +432,9 @@ def _coach(source: Source, lang: Lang, coach_name: str, today: date) -> dict[str
     if not msg or not msg.get("text"):
         return None
     trigger = msg.get("trigger") or ""
-    kind = (
-        "morning_briefing"
-        if "morning_briefing" in trigger
-        else "post_run"
-        if "post_run" in trigger
-        else "other"
+    # post_run: the debrief of runs only; post_session: of another sport, or of a mix
+    kind = next(
+        (k for k in ("morning_briefing", "post_run", "post_session") if k in trigger), "other"
     )
     ts = parse_utc(msg["ts"])
     local = ts.astimezone(source.zone) if ts else None
