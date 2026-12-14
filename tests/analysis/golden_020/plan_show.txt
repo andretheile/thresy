@@ -1,0 +1,20 @@
+Plan Mon 2025-06-16 to Sun 2025-06-22 (today Wed 2025-06-18)
+Workouts: 6 planned · 1 done · 0 skipped · 4 still to come · 1 past and not marked; 57 km planned where a distance was given
+Ran: 3 runs · 28 km · 2:30:00 · +150 m
+Mon 06-16
+  #40 [done] intervals: 6x800 · 12 km → activity 10002
+  ran 10002 07:00 12.0 km · 1:00:00 · 5:00/km · HR 140 · +50 m "Synthetic" (linked to #40)
+Tue 06-17
+  #41 [planned, not marked] easy: Easy · 8 km · 45 min
+  ran 10001 07:00 8.0 km · 45:00 · 5:38/km · HR 140 · +50 m "Synthetic"
+Wed 06-18 (today)
+  #42 [planned] rest: Rest
+  ran 10000 07:00 8.0 km · 45:00 · 5:38/km · HR 140 · +50 m "Synthetic"
+Thu 06-19
+  #45 [planned] threshold: 3x10 min · 13 km
+Fri 06-20
+  #46 [planned] strength: Gym
+Sat 06-21
+  #47 [planned] long: Long run · 24 km
+Sun 06-22
+  -

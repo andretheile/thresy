@@ -1,0 +1,1478 @@
+{
+ "months": [
+  {
+   "change": {
+    "distance_km_pct": null,
+    "time_s_pct": null,
+    "training_load_pct": null
+   },
+   "from": "2024-01-01",
+   "last_year": {
+    "from": "2023-01-01",
+    "per_sport": [],
+    "to": "2023-01-31",
+    "total": {
+     "activities": 0,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "time_s": 0,
+     "training_load": 0,
+     "without_load": 0
+    }
+   },
+   "month": "2024-01",
+   "partial": false,
+   "per_sport": [],
+   "to": "2024-01-31",
+   "total": {
+    "activities": 0,
+    "ascent_m": 0,
+    "distance_km": 0.0,
+    "time_s": 0,
+    "training_load": 0,
+    "without_load": 0
+   }
+  },
+  {
+   "change": {
+    "distance_km_pct": null,
+    "time_s_pct": null,
+    "training_load_pct": null
+   },
+   "from": "2024-02-01",
+   "last_year": {
+    "from": "2023-02-01",
+    "per_sport": [],
+    "to": "2023-02-28",
+    "total": {
+     "activities": 0,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "time_s": 0,
+     "training_load": 0,
+     "without_load": 0
+    }
+   },
+   "month": "2024-02",
+   "partial": false,
+   "per_sport": [],
+   "to": "2024-02-29",
+   "total": {
+    "activities": 0,
+    "ascent_m": 0,
+    "distance_km": 0.0,
+    "time_s": 0,
+    "training_load": 0,
+    "without_load": 0
+   }
+  },
+  {
+   "change": {
+    "distance_km_pct": null,
+    "time_s_pct": null,
+    "training_load_pct": null
+   },
+   "from": "2024-03-01",
+   "last_year": {
+    "from": "2023-03-01",
+    "per_sport": [],
+    "to": "2023-03-31",
+    "total": {
+     "activities": 0,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "time_s": 0,
+     "training_load": 0,
+     "without_load": 0
+    }
+   },
+   "month": "2024-03",
+   "partial": false,
+   "per_sport": [],
+   "to": "2024-03-31",
+   "total": {
+    "activities": 0,
+    "ascent_m": 0,
+    "distance_km": 0.0,
+    "time_s": 0,
+    "training_load": 0,
+    "without_load": 0
+   }
+  },
+  {
+   "change": {
+    "distance_km_pct": null,
+    "time_s_pct": null,
+    "training_load_pct": null
+   },
+   "from": "2024-04-01",
+   "last_year": {
+    "from": "2023-04-01",
+    "per_sport": [],
+    "to": "2023-04-30",
+    "total": {
+     "activities": 0,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "time_s": 0,
+     "training_load": 0,
+     "without_load": 0
+    }
+   },
+   "month": "2024-04",
+   "partial": false,
+   "per_sport": [
+    {
+     "activities": 10,
+     "ascent_m": 880,
+     "distance_km": 120.0,
+     "sport": "run",
+     "time_s": 39300,
+     "training_load": 1310,
+     "without_load": 0
+    },
+    {
+     "activities": 3,
+     "ascent_m": 1200,
+     "distance_km": 180.0,
+     "sport": "ride",
+     "time_s": 21600,
+     "training_load": 330,
+     "without_load": 0
+    },
+    {
+     "activities": 2,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "sport": "strength",
+     "time_s": 5400,
+     "training_load": 60,
+     "without_load": 0
+    },
+    {
+     "activities": 1,
+     "ascent_m": 0,
+     "distance_km": 2.0,
+     "sport": "swim",
+     "time_s": 2700,
+     "training_load": 40,
+     "without_load": 0
+    }
+   ],
+   "to": "2024-04-30",
+   "total": {
+    "activities": 16,
+    "ascent_m": 2080,
+    "distance_km": 302.0,
+    "time_s": 69000,
+    "training_load": 1740,
+    "without_load": 0
+   }
+  },
+  {
+   "change": {
+    "distance_km_pct": null,
+    "time_s_pct": null,
+    "training_load_pct": null
+   },
+   "from": "2024-05-01",
+   "last_year": {
+    "from": "2023-05-01",
+    "per_sport": [],
+    "to": "2023-05-31",
+    "total": {
+     "activities": 0,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "time_s": 0,
+     "training_load": 0,
+     "without_load": 0
+    }
+   },
+   "month": "2024-05",
+   "partial": false,
+   "per_sport": [
+    {
+     "activities": 18,
+     "ascent_m": 1850,
+     "distance_km": 230.0,
+     "sport": "run",
+     "time_s": 76200,
+     "training_load": 2400,
+     "without_load": 0
+    },
+    {
+     "activities": 4,
+     "ascent_m": 1600,
+     "distance_km": 240.0,
+     "sport": "ride",
+     "time_s": 28800,
+     "training_load": 440,
+     "without_load": 0
+    },
+    {
+     "activities": 4,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "sport": "strength",
+     "time_s": 10800,
+     "training_load": 120,
+     "without_load": 0
+    },
+    {
+     "activities": 3,
+     "ascent_m": 0,
+     "distance_km": 6.0,
+     "sport": "swim",
+     "time_s": 8100,
+     "training_load": 120,
+     "without_load": 0
+    }
+   ],
+   "to": "2024-05-31",
+   "total": {
+    "activities": 29,
+    "ascent_m": 3450,
+    "distance_km": 476.0,
+    "time_s": 123900,
+    "training_load": 3080,
+    "without_load": 0
+   }
+  },
+  {
+   "change": {
+    "distance_km_pct": null,
+    "time_s_pct": null,
+    "training_load_pct": null
+   },
+   "from": "2024-06-01",
+   "last_year": {
+    "from": "2023-06-01",
+    "per_sport": [],
+    "to": "2023-06-30",
+    "total": {
+     "activities": 0,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "time_s": 0,
+     "training_load": 0,
+     "without_load": 0
+    }
+   },
+   "month": "2024-06",
+   "partial": false,
+   "per_sport": [
+    {
+     "activities": 16,
+     "ascent_m": 1560,
+     "distance_km": 200.0,
+     "sport": "run",
+     "time_s": 66000,
+     "training_load": 2120,
+     "without_load": 0
+    },
+    {
+     "activities": 5,
+     "ascent_m": 2000,
+     "distance_km": 300.0,
+     "sport": "ride",
+     "time_s": 36000,
+     "training_load": 550,
+     "without_load": 0
+    },
+    {
+     "activities": 5,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "sport": "strength",
+     "time_s": 13500,
+     "training_load": 150,
+     "without_load": 0
+    },
+    {
+     "activities": 2,
+     "ascent_m": 0,
+     "distance_km": 4.0,
+     "sport": "swim",
+     "time_s": 5400,
+     "training_load": 80,
+     "without_load": 0
+    }
+   ],
+   "to": "2024-06-30",
+   "total": {
+    "activities": 28,
+    "ascent_m": 3560,
+    "distance_km": 504.0,
+    "time_s": 120900,
+    "training_load": 2900,
+    "without_load": 0
+   }
+  },
+  {
+   "change": {
+    "distance_km_pct": null,
+    "time_s_pct": null,
+    "training_load_pct": null
+   },
+   "from": "2024-07-01",
+   "last_year": {
+    "from": "2023-07-01",
+    "per_sport": [],
+    "to": "2023-07-31",
+    "total": {
+     "activities": 0,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "time_s": 0,
+     "training_load": 0,
+     "without_load": 0
+    }
+   },
+   "month": "2024-07",
+   "partial": false,
+   "per_sport": [
+    {
+     "activities": 18,
+     "ascent_m": 1660,
+     "distance_km": 220.0,
+     "sport": "run",
+     "time_s": 72300,
+     "training_load": 2370,
+     "without_load": 0
+    },
+    {
+     "activities": 4,
+     "ascent_m": 1600,
+     "distance_km": 240.0,
+     "sport": "ride",
+     "time_s": 28800,
+     "training_load": 440,
+     "without_load": 0
+    },
+    {
+     "activities": 4,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "sport": "strength",
+     "time_s": 10800,
+     "training_load": 120,
+     "without_load": 0
+    },
+    {
+     "activities": 2,
+     "ascent_m": 0,
+     "distance_km": 4.0,
+     "sport": "swim",
+     "time_s": 5400,
+     "training_load": 80,
+     "without_load": 0
+    }
+   ],
+   "to": "2024-07-31",
+   "total": {
+    "activities": 28,
+    "ascent_m": 3260,
+    "distance_km": 464.0,
+    "time_s": 117300,
+    "training_load": 3010,
+    "without_load": 0
+   }
+  },
+  {
+   "change": {
+    "distance_km_pct": null,
+    "time_s_pct": null,
+    "training_load_pct": null
+   },
+   "from": "2024-08-01",
+   "last_year": {
+    "from": "2023-08-01",
+    "per_sport": [],
+    "to": "2023-08-31",
+    "total": {
+     "activities": 0,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "time_s": 0,
+     "training_load": 0,
+     "without_load": 0
+    }
+   },
+   "month": "2024-08",
+   "partial": false,
+   "per_sport": [
+    {
+     "activities": 18,
+     "ascent_m": 1850,
+     "distance_km": 230.0,
+     "sport": "run",
+     "time_s": 76200,
+     "training_load": 2400,
+     "without_load": 0
+    },
+    {
+     "activities": 4,
+     "ascent_m": 1600,
+     "distance_km": 240.0,
+     "sport": "ride",
+     "time_s": 28800,
+     "training_load": 440,
+     "without_load": 0
+    },
+    {
+     "activities": 5,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "sport": "strength",
+     "time_s": 13500,
+     "training_load": 150,
+     "without_load": 0
+    },
+    {
+     "activities": 2,
+     "ascent_m": 0,
+     "distance_km": 4.0,
+     "sport": "swim",
+     "time_s": 5400,
+     "training_load": 80,
+     "without_load": 0
+    }
+   ],
+   "to": "2024-08-31",
+   "total": {
+    "activities": 29,
+    "ascent_m": 3450,
+    "distance_km": 474.0,
+    "time_s": 123900,
+    "training_load": 3070,
+    "without_load": 0
+   }
+  },
+  {
+   "change": {
+    "distance_km_pct": null,
+    "time_s_pct": null,
+    "training_load_pct": null
+   },
+   "from": "2024-09-01",
+   "last_year": {
+    "from": "2023-09-01",
+    "per_sport": [],
+    "to": "2023-09-30",
+    "total": {
+     "activities": 0,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "time_s": 0,
+     "training_load": 0,
+     "without_load": 0
+    }
+   },
+   "month": "2024-09",
+   "partial": false,
+   "per_sport": [
+    {
+     "activities": 17,
+     "ascent_m": 1610,
+     "distance_km": 212.0,
+     "sport": "run",
+     "time_s": 69600,
+     "training_load": 2300,
+     "without_load": 0
+    },
+    {
+     "activities": 5,
+     "ascent_m": 2000,
+     "distance_km": 300.0,
+     "sport": "ride",
+     "time_s": 36000,
+     "training_load": 550,
+     "without_load": 0
+    },
+    {
+     "activities": 4,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "sport": "strength",
+     "time_s": 10800,
+     "training_load": 120,
+     "without_load": 0
+    },
+    {
+     "activities": 2,
+     "ascent_m": 0,
+     "distance_km": 4.0,
+     "sport": "swim",
+     "time_s": 5400,
+     "training_load": 80,
+     "without_load": 0
+    }
+   ],
+   "to": "2024-09-30",
+   "total": {
+    "activities": 28,
+    "ascent_m": 3610,
+    "distance_km": 516.0,
+    "time_s": 121800,
+    "training_load": 3050,
+    "without_load": 0
+   }
+  },
+  {
+   "change": {
+    "distance_km_pct": null,
+    "time_s_pct": null,
+    "training_load_pct": null
+   },
+   "from": "2024-10-01",
+   "last_year": {
+    "from": "2023-10-01",
+    "per_sport": [],
+    "to": "2023-10-31",
+    "total": {
+     "activities": 0,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "time_s": 0,
+     "training_load": 0,
+     "without_load": 0
+    }
+   },
+   "month": "2024-10",
+   "partial": false,
+   "per_sport": [
+    {
+     "activities": 18,
+     "ascent_m": 1660,
+     "distance_km": 216.0,
+     "sport": "run",
+     "time_s": 71400,
+     "training_load": 2260,
+     "without_load": 0
+    },
+    {
+     "activities": 4,
+     "ascent_m": 1600,
+     "distance_km": 240.0,
+     "sport": "ride",
+     "time_s": 28800,
+     "training_load": 440,
+     "without_load": 0
+    },
+    {
+     "activities": 4,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "sport": "strength",
+     "time_s": 10800,
+     "training_load": 120,
+     "without_load": 0
+    },
+    {
+     "activities": 3,
+     "ascent_m": 0,
+     "distance_km": 6.0,
+     "sport": "swim",
+     "time_s": 8100,
+     "training_load": 120,
+     "without_load": 0
+    }
+   ],
+   "to": "2024-10-31",
+   "total": {
+    "activities": 29,
+    "ascent_m": 3260,
+    "distance_km": 462.0,
+    "time_s": 119100,
+    "training_load": 2940,
+    "without_load": 0
+   }
+  },
+  {
+   "change": {
+    "distance_km_pct": null,
+    "time_s_pct": null,
+    "training_load_pct": null
+   },
+   "from": "2024-11-01",
+   "last_year": {
+    "from": "2023-11-01",
+    "per_sport": [],
+    "to": "2023-11-30",
+    "total": {
+     "activities": 0,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "time_s": 0,
+     "training_load": 0,
+     "without_load": 0
+    }
+   },
+   "month": "2024-11",
+   "partial": false,
+   "per_sport": [
+    {
+     "activities": 17,
+     "ascent_m": 1800,
+     "distance_km": 222.0,
+     "sport": "run",
+     "time_s": 73500,
+     "training_load": 2330,
+     "without_load": 0
+    },
+    {
+     "activities": 4,
+     "ascent_m": 1600,
+     "distance_km": 240.0,
+     "sport": "ride",
+     "time_s": 28800,
+     "training_load": 440,
+     "without_load": 0
+    },
+    {
+     "activities": 5,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "sport": "strength",
+     "time_s": 13500,
+     "training_load": 150,
+     "without_load": 0
+    },
+    {
+     "activities": 2,
+     "ascent_m": 0,
+     "distance_km": 4.0,
+     "sport": "swim",
+     "time_s": 5400,
+     "training_load": 80,
+     "without_load": 0
+    }
+   ],
+   "to": "2024-11-30",
+   "total": {
+    "activities": 28,
+    "ascent_m": 3400,
+    "distance_km": 466.0,
+    "time_s": 121200,
+    "training_load": 3000,
+    "without_load": 0
+   }
+  },
+  {
+   "change": {
+    "distance_km_pct": null,
+    "time_s_pct": null,
+    "training_load_pct": null
+   },
+   "from": "2024-12-01",
+   "last_year": {
+    "from": "2023-12-01",
+    "per_sport": [],
+    "to": "2023-12-31",
+    "total": {
+     "activities": 0,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "time_s": 0,
+     "training_load": 0,
+     "without_load": 0
+    }
+   },
+   "month": "2024-12",
+   "partial": false,
+   "per_sport": [
+    {
+     "activities": 18,
+     "ascent_m": 1660,
+     "distance_km": 220.0,
+     "sport": "run",
+     "time_s": 72300,
+     "training_load": 2370,
+     "without_load": 0
+    },
+    {
+     "activities": 5,
+     "ascent_m": 2000,
+     "distance_km": 300.0,
+     "sport": "ride",
+     "time_s": 36000,
+     "training_load": 550,
+     "without_load": 0
+    },
+    {
+     "activities": 4,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "sport": "strength",
+     "time_s": 10800,
+     "training_load": 120,
+     "without_load": 0
+    },
+    {
+     "activities": 2,
+     "ascent_m": 0,
+     "distance_km": 4.0,
+     "sport": "swim",
+     "time_s": 5400,
+     "training_load": 80,
+     "without_load": 0
+    }
+   ],
+   "to": "2024-12-31",
+   "total": {
+    "activities": 29,
+    "ascent_m": 3660,
+    "distance_km": 524.0,
+    "time_s": 124500,
+    "training_load": 3120,
+    "without_load": 0
+   }
+  },
+  {
+   "change": {
+    "distance_km_pct": null,
+    "time_s_pct": null,
+    "training_load_pct": null
+   },
+   "from": "2025-01-01",
+   "last_year": {
+    "from": "2024-01-01",
+    "per_sport": [],
+    "to": "2024-01-31",
+    "total": {
+     "activities": 0,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "time_s": 0,
+     "training_load": 0,
+     "without_load": 0
+    }
+   },
+   "month": "2025-01",
+   "partial": false,
+   "per_sport": [
+    {
+     "activities": 18,
+     "ascent_m": 1850,
+     "distance_km": 230.0,
+     "sport": "run",
+     "time_s": 76200,
+     "training_load": 2400,
+     "without_load": 0
+    },
+    {
+     "activities": 4,
+     "ascent_m": 1600,
+     "distance_km": 240.0,
+     "sport": "ride",
+     "time_s": 28800,
+     "training_load": 440,
+     "without_load": 0
+    },
+    {
+     "activities": 4,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "sport": "strength",
+     "time_s": 10800,
+     "training_load": 120,
+     "without_load": 0
+    },
+    {
+     "activities": 2,
+     "ascent_m": 0,
+     "distance_km": 4.0,
+     "sport": "swim",
+     "time_s": 5400,
+     "training_load": 80,
+     "without_load": 0
+    }
+   ],
+   "to": "2025-01-31",
+   "total": {
+    "activities": 28,
+    "ascent_m": 3450,
+    "distance_km": 474.0,
+    "time_s": 121200,
+    "training_load": 3040,
+    "without_load": 0
+   }
+  },
+  {
+   "change": {
+    "distance_km_pct": null,
+    "time_s_pct": null,
+    "training_load_pct": null
+   },
+   "from": "2025-02-01",
+   "last_year": {
+    "from": "2024-02-01",
+    "per_sport": [],
+    "to": "2024-02-29",
+    "total": {
+     "activities": 0,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "time_s": 0,
+     "training_load": 0,
+     "without_load": 0
+    }
+   },
+   "month": "2025-02",
+   "partial": false,
+   "per_sport": [
+    {
+     "activities": 16,
+     "ascent_m": 1560,
+     "distance_km": 200.0,
+     "sport": "run",
+     "time_s": 66000,
+     "training_load": 2120,
+     "without_load": 0
+    },
+    {
+     "activities": 4,
+     "ascent_m": 1600,
+     "distance_km": 240.0,
+     "sport": "ride",
+     "time_s": 28800,
+     "training_load": 440,
+     "without_load": 0
+    },
+    {
+     "activities": 4,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "sport": "strength",
+     "time_s": 10800,
+     "training_load": 120,
+     "without_load": 0
+    },
+    {
+     "activities": 2,
+     "ascent_m": 0,
+     "distance_km": 4.0,
+     "sport": "swim",
+     "time_s": 5400,
+     "training_load": 80,
+     "without_load": 0
+    }
+   ],
+   "to": "2025-02-28",
+   "total": {
+    "activities": 26,
+    "ascent_m": 3160,
+    "distance_km": 444.0,
+    "time_s": 111000,
+    "training_load": 2760,
+    "without_load": 0
+   }
+  },
+  {
+   "change": {
+    "distance_km_pct": null,
+    "time_s_pct": null,
+    "training_load_pct": null
+   },
+   "from": "2025-03-01",
+   "last_year": {
+    "from": "2024-03-01",
+    "per_sport": [],
+    "to": "2024-03-31",
+    "total": {
+     "activities": 0,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "time_s": 0,
+     "training_load": 0,
+     "without_load": 0
+    }
+   },
+   "month": "2025-03",
+   "partial": false,
+   "per_sport": [
+    {
+     "activities": 17,
+     "ascent_m": 1610,
+     "distance_km": 212.0,
+     "sport": "run",
+     "time_s": 69600,
+     "training_load": 2300,
+     "without_load": 0
+    },
+    {
+     "activities": 5,
+     "ascent_m": 2000,
+     "distance_km": 300.0,
+     "sport": "ride",
+     "time_s": 36000,
+     "training_load": 550,
+     "without_load": 0
+    },
+    {
+     "activities": 5,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "sport": "strength",
+     "time_s": 13500,
+     "training_load": 150,
+     "without_load": 0
+    },
+    {
+     "activities": 2,
+     "ascent_m": 0,
+     "distance_km": 4.0,
+     "sport": "swim",
+     "time_s": 5400,
+     "training_load": 80,
+     "without_load": 0
+    }
+   ],
+   "to": "2025-03-31",
+   "total": {
+    "activities": 29,
+    "ascent_m": 3610,
+    "distance_km": 516.0,
+    "time_s": 124500,
+    "training_load": 3080,
+    "without_load": 0
+   }
+  },
+  {
+   "change": {
+    "distance_km_pct": 49.7,
+    "time_s_pct": 64.8,
+    "training_load_pct": 62.6
+   },
+   "from": "2025-04-01",
+   "last_year": {
+    "from": "2024-04-01",
+    "per_sport": [
+     {
+      "activities": 10,
+      "ascent_m": 880,
+      "distance_km": 120.0,
+      "sport": "run",
+      "time_s": 39300,
+      "training_load": 1310,
+      "without_load": 0
+     },
+     {
+      "activities": 3,
+      "ascent_m": 1200,
+      "distance_km": 180.0,
+      "sport": "ride",
+      "time_s": 21600,
+      "training_load": 330,
+      "without_load": 0
+     },
+     {
+      "activities": 2,
+      "ascent_m": 0,
+      "distance_km": 0.0,
+      "sport": "strength",
+      "time_s": 5400,
+      "training_load": 60,
+      "without_load": 0
+     },
+     {
+      "activities": 1,
+      "ascent_m": 0,
+      "distance_km": 2.0,
+      "sport": "swim",
+      "time_s": 2700,
+      "training_load": 40,
+      "without_load": 0
+     }
+    ],
+    "to": "2024-04-30",
+    "total": {
+     "activities": 16,
+     "ascent_m": 2080,
+     "distance_km": 302.0,
+     "time_s": 69000,
+     "training_load": 1740,
+     "without_load": 0
+    }
+   },
+   "month": "2025-04",
+   "partial": false,
+   "per_sport": [
+    {
+     "activities": 17,
+     "ascent_m": 1610,
+     "distance_km": 208.0,
+     "sport": "run",
+     "time_s": 68700,
+     "training_load": 2190,
+     "without_load": 0
+    },
+    {
+     "activities": 4,
+     "ascent_m": 1600,
+     "distance_km": 240.0,
+     "sport": "ride",
+     "time_s": 28800,
+     "training_load": 440,
+     "without_load": 0
+    },
+    {
+     "activities": 4,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "sport": "strength",
+     "time_s": 10800,
+     "training_load": 120,
+     "without_load": 0
+    },
+    {
+     "activities": 2,
+     "ascent_m": 0,
+     "distance_km": 4.0,
+     "sport": "swim",
+     "time_s": 5400,
+     "training_load": 80,
+     "without_load": 0
+    }
+   ],
+   "to": "2025-04-30",
+   "total": {
+    "activities": 27,
+    "ascent_m": 3210,
+    "distance_km": 452.0,
+    "time_s": 113700,
+    "training_load": 2830,
+    "without_load": 0
+   }
+  },
+  {
+   "change": {
+    "distance_km_pct": 0.0,
+    "time_s_pct": 2.2,
+    "training_load_pct": 1.0
+   },
+   "from": "2025-05-01",
+   "last_year": {
+    "from": "2024-05-01",
+    "per_sport": [
+     {
+      "activities": 18,
+      "ascent_m": 1850,
+      "distance_km": 230.0,
+      "sport": "run",
+      "time_s": 76200,
+      "training_load": 2400,
+      "without_load": 0
+     },
+     {
+      "activities": 4,
+      "ascent_m": 1600,
+      "distance_km": 240.0,
+      "sport": "ride",
+      "time_s": 28800,
+      "training_load": 440,
+      "without_load": 0
+     },
+     {
+      "activities": 4,
+      "ascent_m": 0,
+      "distance_km": 0.0,
+      "sport": "strength",
+      "time_s": 10800,
+      "training_load": 120,
+      "without_load": 0
+     },
+     {
+      "activities": 3,
+      "ascent_m": 0,
+      "distance_km": 6.0,
+      "sport": "swim",
+      "time_s": 8100,
+      "training_load": 120,
+      "without_load": 0
+     }
+    ],
+    "to": "2024-05-31",
+    "total": {
+     "activities": 29,
+     "ascent_m": 3450,
+     "distance_km": 476.0,
+     "time_s": 123900,
+     "training_load": 3080,
+     "without_load": 0
+    }
+   },
+   "month": "2025-05",
+   "partial": false,
+   "per_sport": [
+    {
+     "activities": 18,
+     "ascent_m": 1850,
+     "distance_km": 230.0,
+     "sport": "run",
+     "time_s": 76200,
+     "training_load": 2400,
+     "without_load": 0
+    },
+    {
+     "activities": 4,
+     "ascent_m": 1600,
+     "distance_km": 240.0,
+     "sport": "ride",
+     "time_s": 28800,
+     "training_load": 440,
+     "without_load": 0
+    },
+    {
+     "activities": 5,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "sport": "strength",
+     "time_s": 13500,
+     "training_load": 150,
+     "without_load": 0
+    },
+    {
+     "activities": 3,
+     "ascent_m": 0,
+     "distance_km": 6.0,
+     "sport": "swim",
+     "time_s": 8100,
+     "training_load": 120,
+     "without_load": 0
+    }
+   ],
+   "to": "2025-05-31",
+   "total": {
+    "activities": 30,
+    "ascent_m": 3450,
+    "distance_km": 476.0,
+    "time_s": 126600,
+    "training_load": 3110,
+    "without_load": 0
+   }
+  },
+  {
+   "change": {
+    "distance_km_pct": 7.0,
+    "time_s_pct": 6.3,
+    "training_load_pct": 8.2
+   },
+   "from": "2025-06-01",
+   "last_year": {
+    "from": "2024-06-01",
+    "per_sport": [
+     {
+      "activities": 10,
+      "ascent_m": 880,
+      "distance_km": 120.0,
+      "sport": "run",
+      "time_s": 39300,
+      "training_load": 1310,
+      "without_load": 0
+     },
+     {
+      "activities": 3,
+      "ascent_m": 1200,
+      "distance_km": 180.0,
+      "sport": "ride",
+      "time_s": 21600,
+      "training_load": 330,
+      "without_load": 0
+     },
+     {
+      "activities": 3,
+      "ascent_m": 0,
+      "distance_km": 0.0,
+      "sport": "strength",
+      "time_s": 8100,
+      "training_load": 90,
+      "without_load": 0
+     },
+     {
+      "activities": 1,
+      "ascent_m": 0,
+      "distance_km": 2.0,
+      "sport": "swim",
+      "time_s": 2700,
+      "training_load": 40,
+      "without_load": 0
+     }
+    ],
+    "to": "2024-06-18",
+    "total": {
+     "activities": 17,
+     "ascent_m": 2080,
+     "distance_km": 302.0,
+     "time_s": 71700,
+     "training_load": 1770,
+     "without_load": 0
+    }
+   },
+   "month": "2025-06",
+   "partial": true,
+   "per_sport": [
+    {
+     "activities": 13,
+     "ascent_m": 1030,
+     "distance_km": 141.0,
+     "sport": "run",
+     "time_s": 46500,
+     "training_load": 1485,
+     "without_load": 0
+    },
+    {
+     "activities": 3,
+     "ascent_m": 1200,
+     "distance_km": 180.0,
+     "sport": "ride",
+     "time_s": 21600,
+     "training_load": 330,
+     "without_load": 0
+    },
+    {
+     "activities": 2,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "sport": "strength",
+     "time_s": 5400,
+     "training_load": 60,
+     "without_load": 0
+    },
+    {
+     "activities": 1,
+     "ascent_m": 0,
+     "distance_km": 2.0,
+     "sport": "swim",
+     "time_s": 2700,
+     "training_load": 40,
+     "without_load": 0
+    }
+   ],
+   "to": "2025-06-18",
+   "total": {
+    "activities": 19,
+    "ascent_m": 2230,
+    "distance_km": 323.0,
+    "time_s": 76200,
+    "training_load": 1915,
+    "without_load": 0
+   }
+  }
+ ],
+ "sport": "all",
+ "today": "2025-06-18",
+ "year_totals": [
+  {
+   "from": "2024-01-01",
+   "partial": false,
+   "per_sport": [
+    {
+     "activities": 150,
+     "ascent_m": 14530,
+     "distance_km": 1870.0,
+     "sport": "run",
+     "time_s": 616800,
+     "training_load": 19860,
+     "without_load": 0
+    },
+    {
+     "activities": 38,
+     "ascent_m": 15200,
+     "distance_km": 2280.0,
+     "sport": "ride",
+     "time_s": 273600,
+     "training_load": 4180,
+     "without_load": 0
+    },
+    {
+     "activities": 37,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "sport": "strength",
+     "time_s": 99900,
+     "training_load": 1110,
+     "without_load": 0
+    },
+    {
+     "activities": 19,
+     "ascent_m": 0,
+     "distance_km": 38.0,
+     "sport": "swim",
+     "time_s": 51300,
+     "training_load": 760,
+     "without_load": 0
+    }
+   ],
+   "to": "2024-12-31",
+   "total": {
+    "activities": 244,
+    "ascent_m": 29730,
+    "distance_km": 4188.0,
+    "time_s": 1041600,
+    "training_load": 25910,
+    "without_load": 0
+   },
+   "year": 2024
+  },
+  {
+   "from": "2025-01-01",
+   "partial": true,
+   "per_sport": [
+    {
+     "activities": 99,
+     "ascent_m": 9510,
+     "distance_km": 1221.0,
+     "sport": "run",
+     "time_s": 403200,
+     "training_load": 12895,
+     "without_load": 0
+    },
+    {
+     "activities": 24,
+     "ascent_m": 9600,
+     "distance_km": 1440.0,
+     "sport": "ride",
+     "time_s": 172800,
+     "training_load": 2640,
+     "without_load": 0
+    },
+    {
+     "activities": 24,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "sport": "strength",
+     "time_s": 64800,
+     "training_load": 720,
+     "without_load": 0
+    },
+    {
+     "activities": 12,
+     "ascent_m": 0,
+     "distance_km": 24.0,
+     "sport": "swim",
+     "time_s": 32400,
+     "training_load": 480,
+     "without_load": 0
+    }
+   ],
+   "to": "2025-06-18",
+   "total": {
+    "activities": 159,
+    "ascent_m": 19110,
+    "distance_km": 2685.0,
+    "time_s": 673200,
+    "training_load": 16735,
+    "without_load": 0
+   },
+   "year": 2025
+  }
+ ],
+ "years": 2,
+ "ytd": {
+  "from": "2025-01-01",
+  "per_sport": [
+   {
+    "activities": 99,
+    "ascent_m": 9510,
+    "distance_km": 1221.0,
+    "sport": "run",
+    "time_s": 403200,
+    "training_load": 12895,
+    "without_load": 0
+   },
+   {
+    "activities": 24,
+    "ascent_m": 9600,
+    "distance_km": 1440.0,
+    "sport": "ride",
+    "time_s": 172800,
+    "training_load": 2640,
+    "without_load": 0
+   },
+   {
+    "activities": 24,
+    "ascent_m": 0,
+    "distance_km": 0.0,
+    "sport": "strength",
+    "time_s": 64800,
+    "training_load": 720,
+    "without_load": 0
+   },
+   {
+    "activities": 12,
+    "ascent_m": 0,
+    "distance_km": 24.0,
+    "sport": "swim",
+    "time_s": 32400,
+    "training_load": 480,
+    "without_load": 0
+   }
+  ],
+  "to": "2025-06-18",
+  "total": {
+   "activities": 159,
+   "ascent_m": 19110,
+   "distance_km": 2685.0,
+   "time_s": 673200,
+   "training_load": 16735,
+   "without_load": 0
+  }
+ },
+ "ytd_change": {
+  "distance_km_pct": 148.6,
+  "time_s_pct": 154.4,
+  "training_load_pct": 153.9
+ },
+ "ytd_last_year": {
+  "from": "2024-01-01",
+  "per_sport": [
+   {
+    "activities": 38,
+    "ascent_m": 3610,
+    "distance_km": 470.0,
+    "sport": "run",
+    "time_s": 154800,
+    "training_load": 5020,
+    "without_load": 0
+   },
+   {
+    "activities": 10,
+    "ascent_m": 4000,
+    "distance_km": 600.0,
+    "sport": "ride",
+    "time_s": 72000,
+    "training_load": 1100,
+    "without_load": 0
+   },
+   {
+    "activities": 9,
+    "ascent_m": 0,
+    "distance_km": 0.0,
+    "sport": "strength",
+    "time_s": 24300,
+    "training_load": 270,
+    "without_load": 0
+   },
+   {
+    "activities": 5,
+    "ascent_m": 0,
+    "distance_km": 10.0,
+    "sport": "swim",
+    "time_s": 13500,
+    "training_load": 200,
+    "without_load": 0
+   }
+  ],
+  "to": "2024-06-18",
+  "total": {
+   "activities": 62,
+   "ascent_m": 7610,
+   "distance_km": 1080.0,
+   "time_s": 264600,
+   "training_load": 6590,
+   "without_load": 0
+  }
+ }
+}

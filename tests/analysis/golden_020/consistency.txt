@@ -1,0 +1,21 @@
+2025-05-08 to 2025-06-18 (every sport)
+all: 37 training days, 5 rest days of 42 (6.2 per week), 42 activities
+  longest gap 1 day (06-11 to 06-11) · longest streak 7 days (06-12 to 06-18) · current streak 7 days · last 2025-06-18
+  weekdays: Mon 6/6 Tue 6/6 Wed 1/6 Thu 6/6 Fri 6/6 Sat 6/6 Sun 6/6
+  start: morning 76% · evening 24% · median 07:00
+run: 26 training days, 16 rest days of 42 (4.3 per week), 27 activities
+  longest gap 2 days (06-14 to 06-15) · longest streak 3 days (06-16 to 06-18) · current streak 3 days · last 2025-06-18
+  weekdays: Mon 6/6 Tue 6/6 Wed 1/6 Thu 6/6 Fri 6/6 Sat 0/6 Sun 1/6
+  start: morning 96% · evening 4% · median 07:00
+ride: 6 training days, 36 rest days of 42 (1.0 per week), 6 activities
+  longest gap 6 days (06-09 to 06-14) · longest streak 1 day (06-15 to 06-15) · current streak 0 days · last 2025-06-15 (3 days ago)
+  weekdays: Mon 0/6 Tue 0/6 Wed 0/6 Thu 0/6 Fri 0/6 Sat 0/6 Sun 6/6
+  start: morning 100% · median 07:00
+strength: 6 training days, 36 rest days of 42 (1.0 per week), 6 activities
+  longest gap 6 days (06-08 to 06-13) · longest streak 1 day (06-14 to 06-14) · current streak 0 days · last 2025-06-14 (4 days ago)
+  weekdays: Mon 0/6 Tue 0/6 Wed 0/6 Thu 0/6 Fri 0/6 Sat 6/6 Sun 0/6
+  start: evening 100% · median 18:00
+swim: 3 training days, 39 rest days of 42 (0.5 per week), 3 activities
+  longest gap 13 days (05-30 to 06-11) · longest streak 1 day (06-12 to 06-12) · current streak 0 days · last 2025-06-12 (6 days ago)
+  weekdays: Mon 0/6 Tue 0/6 Wed 0/6 Thu 3/6 Fri 0/6 Sat 0/6 Sun 0/6
+  start: evening 100% · median 19:00

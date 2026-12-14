@@ -1,0 +1,9 @@
+load up to 2025-06-18 (run; history since 2024-06-18)
+7 days (2025-06-12 to 2025-06-18): 5 activities · 58.0 km · 5:20:00 · +440 m · load 600
+  vs earlier 7-day windows: load rank 8 of 366 · median 530 · p90 530 · max 635 (to 2025-06-14); km rank 8 of 366 · median 50.0 · p90 50.0 · max 63.0 (to 2025-06-14)
+  hard sessions: 1 (intervals 06-16) · long runs: 1
+56 days (2025-04-24 to 2025-06-18): 35 activities · 421.0 km · 38:40:00 · +3270 m · load 4415
+  vs earlier 56-day windows: load rank 1 of 366 · median 4240 · p90 4240 · max 4345 (to 2025-06-17); km rank 1 of 366 · median 400.0 · p90 400.0 · max 413.0 (to 2025-06-17)
+  hard sessions: 8 (zones_4_5+anaerobic_te 04-28, zones_4_5+anaerobic_te 05-05, intervals 05-12, intervals 05-26, race 05-29, intervals 06-02, intervals 06-09, intervals 06-16) · long runs: 8 · the plan starts on 2025-05-08, after the window starts: earlier sessions are judged by Garmin's numbers
+acute:chronic 7:28: rolling 1.05 (acute 85.7/day, chronic 82.0/day) · EWMA 1.01 (acute 81.3, chronic 80.9)
+monotony 1.14 · strain 682 (7-day load 600, mean 85.7 ± 75.4 per day)

@@ -1,0 +1,407 @@
+{
+ "days": [
+  {
+   "activities": [
+    {
+     "avg_hr": 140.0,
+     "distance_m": 12000.0,
+     "elev_gain_m": 50.0,
+     "id": 10009,
+     "is_run": true,
+     "linked_to": [],
+     "local_date": "2025-06-09",
+     "name": "Synthetic",
+     "pace_s_per_km": 300.0,
+     "start_local": "2025-06-09T07:00:00",
+     "time_s": 3600.0,
+     "type": "running"
+    }
+   ],
+   "date": "2025-06-09",
+   "workouts": [
+    {
+     "activity_id": null,
+     "date": "2025-06-09",
+     "description": null,
+     "id": 33,
+     "kind": "intervals",
+     "status": "planned",
+     "target": {
+      "distance_km": 12
+     },
+     "title": "6x800"
+    }
+   ]
+  },
+  {
+   "activities": [
+    {
+     "avg_hr": 140.0,
+     "distance_m": 8000.0,
+     "elev_gain_m": 50.0,
+     "id": 10008,
+     "is_run": true,
+     "linked_to": [],
+     "local_date": "2025-06-10",
+     "name": "Synthetic",
+     "pace_s_per_km": 337.5,
+     "start_local": "2025-06-10T07:00:00",
+     "time_s": 2700.0,
+     "type": "running"
+    }
+   ],
+   "date": "2025-06-10",
+   "workouts": [
+    {
+     "activity_id": null,
+     "date": "2025-06-10",
+     "description": null,
+     "id": 34,
+     "kind": "easy",
+     "status": "planned",
+     "target": {
+      "distance_km": 8,
+      "duration_min": 45
+     },
+     "title": "Easy"
+    }
+   ]
+  },
+  {
+   "activities": [],
+   "date": "2025-06-11",
+   "workouts": [
+    {
+     "activity_id": null,
+     "date": "2025-06-11",
+     "description": null,
+     "id": 35,
+     "kind": "rest",
+     "status": "planned",
+     "target": {},
+     "title": "Rest"
+    }
+   ]
+  },
+  {
+   "activities": [
+    {
+     "avg_hr": 140.0,
+     "distance_m": 8000.0,
+     "elev_gain_m": 50.0,
+     "id": 10006,
+     "is_run": true,
+     "linked_to": [],
+     "local_date": "2025-06-12",
+     "name": "Synthetic",
+     "pace_s_per_km": 337.5,
+     "start_local": "2025-06-12T07:00:00",
+     "time_s": 2700.0,
+     "type": "running"
+    },
+    {
+     "avg_hr": 140.0,
+     "distance_m": 2000.0,
+     "elev_gain_m": 0.0,
+     "id": 20006,
+     "is_run": false,
+     "linked_to": [],
+     "local_date": "2025-06-12",
+     "name": "Synthetic",
+     "pace_s_per_km": null,
+     "start_local": "2025-06-12T19:00:00",
+     "time_s": 2700.0,
+     "type": "lap_swimming"
+    }
+   ],
+   "date": "2025-06-12",
+   "workouts": [
+    {
+     "activity_id": null,
+     "date": "2025-06-12",
+     "description": null,
+     "id": 36,
+     "kind": "easy",
+     "status": "planned",
+     "target": {
+      "distance_km": 8,
+      "duration_min": 45
+     },
+     "title": "Easy"
+    }
+   ]
+  },
+  {
+   "activities": [
+    {
+     "avg_hr": 140.0,
+     "distance_m": 22000.0,
+     "elev_gain_m": 240.0,
+     "id": 10005,
+     "is_run": true,
+     "linked_to": [],
+     "local_date": "2025-06-13",
+     "name": "Synthetic",
+     "pace_s_per_km": 340.90909090909093,
+     "start_local": "2025-06-13T07:00:00",
+     "time_s": 7500.0,
+     "type": "running"
+    }
+   ],
+   "date": "2025-06-13",
+   "workouts": [
+    {
+     "activity_id": null,
+     "date": "2025-06-13",
+     "description": null,
+     "id": 37,
+     "kind": "long",
+     "status": "planned",
+     "target": {
+      "distance_km": 22,
+      "duration_min": 120
+     },
+     "title": "Long run"
+    }
+   ]
+  },
+  {
+   "activities": [
+    {
+     "avg_hr": 140.0,
+     "distance_m": 0.0,
+     "elev_gain_m": 0.0,
+     "id": 10004,
+     "is_run": false,
+     "linked_to": [],
+     "local_date": "2025-06-14",
+     "name": "Synthetic",
+     "pace_s_per_km": null,
+     "start_local": "2025-06-14T18:00:00",
+     "time_s": 2700.0,
+     "type": "strength_training"
+    }
+   ],
+   "date": "2025-06-14",
+   "workouts": [
+    {
+     "activity_id": null,
+     "date": "2025-06-14",
+     "description": null,
+     "id": 38,
+     "kind": "strength",
+     "status": "planned",
+     "target": {},
+     "title": "Gym"
+    }
+   ]
+  },
+  {
+   "activities": [
+    {
+     "avg_hr": 140.0,
+     "distance_m": 60000.0,
+     "elev_gain_m": 400.0,
+     "id": 10003,
+     "is_run": false,
+     "linked_to": [],
+     "local_date": "2025-06-15",
+     "name": "Synthetic",
+     "pace_s_per_km": null,
+     "start_local": "2025-06-15T07:00:00",
+     "time_s": 7200.0,
+     "type": "cycling"
+    }
+   ],
+   "date": "2025-06-15",
+   "workouts": [
+    {
+     "activity_id": null,
+     "date": "2025-06-15",
+     "description": null,
+     "id": 39,
+     "kind": "cross",
+     "status": "planned",
+     "target": {
+      "duration_min": 120
+     },
+     "title": "Ride"
+    }
+   ]
+  },
+  {
+   "activities": [
+    {
+     "avg_hr": 140.0,
+     "distance_m": 12000.0,
+     "elev_gain_m": 50.0,
+     "id": 10002,
+     "is_run": true,
+     "linked_to": [
+      40
+     ],
+     "local_date": "2025-06-16",
+     "name": "Synthetic",
+     "pace_s_per_km": 300.0,
+     "start_local": "2025-06-16T07:00:00",
+     "time_s": 3600.0,
+     "type": "running"
+    }
+   ],
+   "date": "2025-06-16",
+   "workouts": [
+    {
+     "activity_id": 10002,
+     "date": "2025-06-16",
+     "description": null,
+     "id": 40,
+     "kind": "intervals",
+     "status": "done",
+     "target": {
+      "distance_km": 12
+     },
+     "title": "6x800"
+    }
+   ]
+  },
+  {
+   "activities": [
+    {
+     "avg_hr": 140.0,
+     "distance_m": 8000.0,
+     "elev_gain_m": 50.0,
+     "id": 10001,
+     "is_run": true,
+     "linked_to": [],
+     "local_date": "2025-06-17",
+     "name": "Synthetic",
+     "pace_s_per_km": 337.5,
+     "start_local": "2025-06-17T07:00:00",
+     "time_s": 2700.0,
+     "type": "running"
+    }
+   ],
+   "date": "2025-06-17",
+   "workouts": [
+    {
+     "activity_id": null,
+     "date": "2025-06-17",
+     "description": null,
+     "id": 41,
+     "kind": "easy",
+     "status": "planned",
+     "target": {
+      "distance_km": 8,
+      "duration_min": 45
+     },
+     "title": "Easy"
+    }
+   ]
+  },
+  {
+   "activities": [
+    {
+     "avg_hr": 140.0,
+     "distance_m": 8000.0,
+     "elev_gain_m": 50.0,
+     "id": 10000,
+     "is_run": true,
+     "linked_to": [],
+     "local_date": "2025-06-18",
+     "name": "Synthetic",
+     "pace_s_per_km": 337.5,
+     "start_local": "2025-06-18T07:00:00",
+     "time_s": 2700.0,
+     "type": "running"
+    }
+   ],
+   "date": "2025-06-18",
+   "workouts": [
+    {
+     "activity_id": null,
+     "date": "2025-06-18",
+     "description": null,
+     "id": 42,
+     "kind": "rest",
+     "status": "planned",
+     "target": {},
+     "title": "Rest"
+    }
+   ]
+  },
+  {
+   "activities": [],
+   "date": "2025-06-19",
+   "workouts": [
+    {
+     "activity_id": null,
+     "date": "2025-06-19",
+     "description": null,
+     "id": 45,
+     "kind": "threshold",
+     "status": "planned",
+     "target": {
+      "distance_km": 13
+     },
+     "title": "3x10 min"
+    }
+   ]
+  },
+  {
+   "activities": [],
+   "date": "2025-06-20",
+   "workouts": [
+    {
+     "activity_id": null,
+     "date": "2025-06-20",
+     "description": null,
+     "id": 46,
+     "kind": "strength",
+     "status": "planned",
+     "target": {},
+     "title": "Gym"
+    }
+   ]
+  },
+  {
+   "activities": [],
+   "date": "2025-06-21",
+   "workouts": [
+    {
+     "activity_id": null,
+     "date": "2025-06-21",
+     "description": null,
+     "id": 47,
+     "kind": "long",
+     "status": "planned",
+     "target": {
+      "distance_km": 24
+     },
+     "title": "Long run"
+    }
+   ]
+  },
+  {
+   "activities": [],
+   "date": "2025-06-22",
+   "workouts": []
+  }
+ ],
+ "from": "2025-06-09",
+ "to": "2025-06-22",
+ "today": "2025-06-18",
+ "totals": {
+  "done": 1,
+  "moved": 0,
+  "open": 4,
+  "other_activities": 3,
+  "planned": 13,
+  "planned_km": 107.0,
+  "run_ascent_m": 540,
+  "run_km": 78.0,
+  "run_time_s": 25500,
+  "runs": 7,
+  "skipped": 0,
+  "unmarked_past": 8
+ }
+}

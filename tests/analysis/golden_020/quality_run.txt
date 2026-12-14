@@ -1,0 +1,6 @@
+2025-06-05 to 2025-06-18 (run): hard sessions 1 in 7 days, 2 in 14 days · long runs 1 in 7 days, 2 in 14 days · closest 3 days apart
+hard sessions in 7 days over the past year: median 1, p90 1; now rank 8 of 366 (1 = most)
+2025-06-06 (+4 d) long: Synthetic · 22.0 km · load 210 · TE 2.5/0.5 · Z4-5 2 min · by plan:long (Garmin: load_top_decile)
+2025-06-09 (+3 d) hard: Synthetic · 12.0 km · load 180 · TE 3.8/2.6 · Z4-5 18 min · by plan:intervals (Garmin: zones_4_5, anaerobic_te)
+2025-06-13 (+4 d) long: Synthetic · 22.0 km · load 210 · TE 2.5/0.5 · Z4-5 2 min · by plan:long (Garmin: load_top_decile)
+2025-06-16 (+3 d) hard: Synthetic · 12.0 km · load 180 · TE 3.8/2.6 · Z4-5 18 min · by plan:intervals (Garmin: zones_4_5, anaerobic_te)

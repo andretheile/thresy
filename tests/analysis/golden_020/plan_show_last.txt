@@ -1,0 +1,42 @@
+Plan Mon 2025-06-09 to Sun 2025-06-22 (today Wed 2025-06-18)
+Workouts: 13 planned · 1 done · 0 skipped · 4 still to come · 8 past and not marked; 107 km planned where a distance was given
+Ran: 7 runs · 78 km · 7:05:00 · +540 m (+3 other activities)
+Mon 06-09
+  #33 [planned, not marked] intervals: 6x800 · 12 km
+  ran 10009 07:00 12.0 km · 1:00:00 · 5:00/km · HR 140 · +50 m "Synthetic"
+Tue 06-10
+  #34 [planned, not marked] easy: Easy · 8 km · 45 min
+  ran 10008 07:00 8.0 km · 45:00 · 5:38/km · HR 140 · +50 m "Synthetic"
+Wed 06-11
+  #35 [planned, not marked] rest: Rest
+Thu 06-12
+  #36 [planned, not marked] easy: Easy · 8 km · 45 min
+  ran 10006 07:00 8.0 km · 45:00 · 5:38/km · HR 140 · +50 m "Synthetic"
+  other 20006 19:00 lap_swimming · 45:00 · 2.0 km "Synthetic"
+Fri 06-13
+  #37 [planned, not marked] long: Long run · 22 km · 120 min
+  ran 10005 07:00 22.0 km · 2:05:00 · 5:41/km · HR 140 · +240 m "Synthetic"
+Sat 06-14
+  #38 [planned, not marked] strength: Gym
+  other 10004 18:00 strength_training · 45:00 "Synthetic"
+Sun 06-15
+  #39 [planned, not marked] cross: Ride · 120 min
+  other 10003 07:00 cycling · 2:00:00 · 60.0 km "Synthetic"
+
+Mon 06-16
+  #40 [done] intervals: 6x800 · 12 km → activity 10002
+  ran 10002 07:00 12.0 km · 1:00:00 · 5:00/km · HR 140 · +50 m "Synthetic" (linked to #40)
+Tue 06-17
+  #41 [planned, not marked] easy: Easy · 8 km · 45 min
+  ran 10001 07:00 8.0 km · 45:00 · 5:38/km · HR 140 · +50 m "Synthetic"
+Wed 06-18 (today)
+  #42 [planned] rest: Rest
+  ran 10000 07:00 8.0 km · 45:00 · 5:38/km · HR 140 · +50 m "Synthetic"
+Thu 06-19
+  #45 [planned] threshold: 3x10 min · 13 km
+Fri 06-20
+  #46 [planned] strength: Gym
+Sat 06-21
+  #47 [planned] long: Long run · 24 km
+Sun 06-22
+  -

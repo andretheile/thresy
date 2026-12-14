@@ -1,0 +1,460 @@
+{
+ "days": 14,
+ "from": "2025-06-05",
+ "hard": 2,
+ "hard_7d": 1,
+ "hard_load_threshold": {
+  "activities": 341,
+  "from": "2024-06-19",
+  "quantile": 0.9,
+  "to": "2025-06-18",
+  "training_load": 210.0
+ },
+ "key_sessions": [
+  {
+   "activity_id": 10012,
+   "aerobic_te": 2.5,
+   "anaerobic_te": 0.5,
+   "date": "2025-06-06",
+   "days_since_previous": 4,
+   "distance_km": 22.0,
+   "garmin_reasons": [
+    "load_top_decile"
+   ],
+   "harder_than_planned": false,
+   "how": "auto",
+   "kind": "long",
+   "name": "Synthetic",
+   "race": null,
+   "reasons": [
+    "plan:long"
+   ],
+   "source": "plan",
+   "sport": "run",
+   "te_label": null,
+   "time_s": 7500,
+   "title": "Long run",
+   "training_load": 210.0,
+   "type": "long",
+   "workout_id": 30,
+   "z45_min": 2.0
+  },
+  {
+   "activity_id": 10009,
+   "aerobic_te": 3.799999952316284,
+   "anaerobic_te": 2.5999999046325684,
+   "date": "2025-06-09",
+   "days_since_previous": 3,
+   "distance_km": 12.0,
+   "garmin_reasons": [
+    "zones_4_5",
+    "anaerobic_te"
+   ],
+   "harder_than_planned": false,
+   "how": "auto",
+   "kind": "intervals",
+   "name": "Synthetic",
+   "race": null,
+   "reasons": [
+    "plan:intervals"
+   ],
+   "source": "plan",
+   "sport": "run",
+   "te_label": null,
+   "time_s": 3600,
+   "title": "6x800",
+   "training_load": 180.0,
+   "type": "hard",
+   "workout_id": 33,
+   "z45_min": 18.0
+  },
+  {
+   "activity_id": 10005,
+   "aerobic_te": 2.5,
+   "anaerobic_te": 0.5,
+   "date": "2025-06-13",
+   "days_since_previous": 4,
+   "distance_km": 22.0,
+   "garmin_reasons": [
+    "load_top_decile"
+   ],
+   "harder_than_planned": false,
+   "how": "auto",
+   "kind": "long",
+   "name": "Synthetic",
+   "race": null,
+   "reasons": [
+    "plan:long"
+   ],
+   "source": "plan",
+   "sport": "run",
+   "te_label": null,
+   "time_s": 7500,
+   "title": "Long run",
+   "training_load": 210.0,
+   "type": "long",
+   "workout_id": 37,
+   "z45_min": 2.0
+  },
+  {
+   "activity_id": 10002,
+   "aerobic_te": 3.799999952316284,
+   "anaerobic_te": 2.5999999046325684,
+   "date": "2025-06-16",
+   "days_since_previous": 3,
+   "distance_km": 12.0,
+   "garmin_reasons": [
+    "zones_4_5",
+    "anaerobic_te"
+   ],
+   "harder_than_planned": false,
+   "how": "linked",
+   "kind": "intervals",
+   "name": "Synthetic",
+   "race": null,
+   "reasons": [
+    "plan:intervals"
+   ],
+   "source": "plan",
+   "sport": "run",
+   "te_label": null,
+   "time_s": 3600,
+   "title": "6x800",
+   "training_load": 180.0,
+   "type": "hard",
+   "workout_id": 40,
+   "z45_min": 18.0
+  }
+ ],
+ "long": 2,
+ "long_7d": 1,
+ "min_days_apart": 3,
+ "own_history": {
+  "hard_7d": {
+   "better": "higher",
+   "median": 1.0,
+   "n": 365,
+   "p10": 1.0,
+   "p90": 1.0,
+   "rank": 8,
+   "value": 1.0
+  }
+ },
+ "plan_covers_period": true,
+ "plan_first_date": "2025-05-08",
+ "rules": {
+  "anaerobic_te_min": 2.0,
+  "hard_kinds": [
+   "threshold",
+   "intervals",
+   "hills",
+   "tempo",
+   "fartlek",
+   "race"
+  ],
+  "hard_labels": [
+   "LACTATE_THRESHOLD",
+   "VO2MAX",
+   "ANAEROBIC_CAPACITY",
+   "SPEED"
+  ],
+  "load_history_days": 365,
+  "load_quantile": 0.9,
+  "long_kind": "long",
+  "min_load_history": 20,
+  "race_statuses": [
+   "done",
+   "dnf"
+  ],
+  "zones_4_5_min": 10
+ },
+ "sessions": [
+  {
+   "activity_id": 10013,
+   "aerobic_te": 2.5,
+   "anaerobic_te": 0.5,
+   "date": "2025-06-05",
+   "distance_km": 8.0,
+   "garmin_reasons": [],
+   "harder_than_planned": false,
+   "how": "auto",
+   "kind": "easy",
+   "name": "Synthetic",
+   "race": null,
+   "reasons": [
+    "plan:easy"
+   ],
+   "source": "plan",
+   "sport": "run",
+   "te_label": null,
+   "time_s": 2700,
+   "title": "Easy",
+   "training_load": 70.0,
+   "type": "easy",
+   "workout_id": 29,
+   "z45_min": 0.0
+  },
+  {
+   "activity_id": 10012,
+   "aerobic_te": 2.5,
+   "anaerobic_te": 0.5,
+   "date": "2025-06-06",
+   "days_since_previous": 4,
+   "distance_km": 22.0,
+   "garmin_reasons": [
+    "load_top_decile"
+   ],
+   "harder_than_planned": false,
+   "how": "auto",
+   "kind": "long",
+   "name": "Synthetic",
+   "race": null,
+   "reasons": [
+    "plan:long"
+   ],
+   "source": "plan",
+   "sport": "run",
+   "te_label": null,
+   "time_s": 7500,
+   "title": "Long run",
+   "training_load": 210.0,
+   "type": "long",
+   "workout_id": 30,
+   "z45_min": 2.0
+  },
+  {
+   "activity_id": 30001,
+   "aerobic_te": 2.5,
+   "anaerobic_te": 0.5,
+   "date": "2025-06-08",
+   "distance_km": 6.0,
+   "garmin_reasons": [],
+   "harder_than_planned": false,
+   "how": null,
+   "kind": null,
+   "name": "Synthetic",
+   "race": null,
+   "reasons": [],
+   "source": "none",
+   "sport": "run",
+   "te_label": null,
+   "time_s": 2100,
+   "title": null,
+   "training_load": 50.0,
+   "type": "easy",
+   "workout_id": null,
+   "z45_min": null
+  },
+  {
+   "activity_id": 30002,
+   "aerobic_te": 2.5,
+   "anaerobic_te": 0.5,
+   "date": "2025-06-08",
+   "distance_km": 7.0,
+   "garmin_reasons": [],
+   "harder_than_planned": false,
+   "how": null,
+   "kind": null,
+   "name": "Synthetic",
+   "race": null,
+   "reasons": [],
+   "source": "none",
+   "sport": "run",
+   "te_label": null,
+   "time_s": 2400,
+   "title": null,
+   "training_load": 55.0,
+   "type": "easy",
+   "workout_id": null,
+   "z45_min": null
+  },
+  {
+   "activity_id": 10009,
+   "aerobic_te": 3.799999952316284,
+   "anaerobic_te": 2.5999999046325684,
+   "date": "2025-06-09",
+   "days_since_previous": 3,
+   "distance_km": 12.0,
+   "garmin_reasons": [
+    "zones_4_5",
+    "anaerobic_te"
+   ],
+   "harder_than_planned": false,
+   "how": "auto",
+   "kind": "intervals",
+   "name": "Synthetic",
+   "race": null,
+   "reasons": [
+    "plan:intervals"
+   ],
+   "source": "plan",
+   "sport": "run",
+   "te_label": null,
+   "time_s": 3600,
+   "title": "6x800",
+   "training_load": 180.0,
+   "type": "hard",
+   "workout_id": 33,
+   "z45_min": 18.0
+  },
+  {
+   "activity_id": 10008,
+   "aerobic_te": 2.5,
+   "anaerobic_te": 0.5,
+   "date": "2025-06-10",
+   "distance_km": 8.0,
+   "garmin_reasons": [],
+   "harder_than_planned": false,
+   "how": "auto",
+   "kind": "easy",
+   "name": "Synthetic",
+   "race": null,
+   "reasons": [
+    "plan:easy"
+   ],
+   "source": "plan",
+   "sport": "run",
+   "te_label": null,
+   "time_s": 2700,
+   "title": "Easy",
+   "training_load": 70.0,
+   "type": "easy",
+   "workout_id": 34,
+   "z45_min": 0.0
+  },
+  {
+   "activity_id": 10006,
+   "aerobic_te": 2.5,
+   "anaerobic_te": 0.5,
+   "date": "2025-06-12",
+   "distance_km": 8.0,
+   "garmin_reasons": [],
+   "harder_than_planned": false,
+   "how": "auto",
+   "kind": "easy",
+   "name": "Synthetic",
+   "race": null,
+   "reasons": [
+    "plan:easy"
+   ],
+   "source": "plan",
+   "sport": "run",
+   "te_label": null,
+   "time_s": 2700,
+   "title": "Easy",
+   "training_load": 70.0,
+   "type": "easy",
+   "workout_id": 36,
+   "z45_min": 0.0
+  },
+  {
+   "activity_id": 10005,
+   "aerobic_te": 2.5,
+   "anaerobic_te": 0.5,
+   "date": "2025-06-13",
+   "days_since_previous": 4,
+   "distance_km": 22.0,
+   "garmin_reasons": [
+    "load_top_decile"
+   ],
+   "harder_than_planned": false,
+   "how": "auto",
+   "kind": "long",
+   "name": "Synthetic",
+   "race": null,
+   "reasons": [
+    "plan:long"
+   ],
+   "source": "plan",
+   "sport": "run",
+   "te_label": null,
+   "time_s": 7500,
+   "title": "Long run",
+   "training_load": 210.0,
+   "type": "long",
+   "workout_id": 37,
+   "z45_min": 2.0
+  },
+  {
+   "activity_id": 10002,
+   "aerobic_te": 3.799999952316284,
+   "anaerobic_te": 2.5999999046325684,
+   "date": "2025-06-16",
+   "days_since_previous": 3,
+   "distance_km": 12.0,
+   "garmin_reasons": [
+    "zones_4_5",
+    "anaerobic_te"
+   ],
+   "harder_than_planned": false,
+   "how": "linked",
+   "kind": "intervals",
+   "name": "Synthetic",
+   "race": null,
+   "reasons": [
+    "plan:intervals"
+   ],
+   "source": "plan",
+   "sport": "run",
+   "te_label": null,
+   "time_s": 3600,
+   "title": "6x800",
+   "training_load": 180.0,
+   "type": "hard",
+   "workout_id": 40,
+   "z45_min": 18.0
+  },
+  {
+   "activity_id": 10001,
+   "aerobic_te": 2.5,
+   "anaerobic_te": 0.5,
+   "date": "2025-06-17",
+   "distance_km": 8.0,
+   "garmin_reasons": [],
+   "harder_than_planned": false,
+   "how": "auto",
+   "kind": "easy",
+   "name": "Synthetic",
+   "race": null,
+   "reasons": [
+    "plan:easy"
+   ],
+   "source": "plan",
+   "sport": "run",
+   "te_label": null,
+   "time_s": 2700,
+   "title": "Easy",
+   "training_load": 70.0,
+   "type": "easy",
+   "workout_id": 41,
+   "z45_min": 0.0
+  },
+  {
+   "activity_id": 10000,
+   "aerobic_te": 2.5,
+   "anaerobic_te": 0.5,
+   "date": "2025-06-18",
+   "distance_km": 8.0,
+   "garmin_reasons": [],
+   "harder_than_planned": false,
+   "how": null,
+   "kind": null,
+   "name": "Synthetic",
+   "race": null,
+   "reasons": [],
+   "source": "none",
+   "sport": "run",
+   "te_label": null,
+   "time_s": 2700,
+   "title": null,
+   "training_load": 70.0,
+   "type": "easy",
+   "workout_id": null,
+   "z45_min": 0.0
+  }
+ ],
+ "sport": [
+  "run"
+ ],
+ "to": "2025-06-18"
+}

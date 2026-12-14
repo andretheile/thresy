@@ -1,0 +1,197 @@
+{
+ "components": {
+  "acute_load": {
+   "from": "2025-06-11",
+   "load_7d": 710.0,
+   "own_history": {
+    "better": "higher",
+    "median": 710.0,
+    "n": 364,
+    "p10": 670.0,
+    "p90": 710.0,
+    "rank": 8,
+    "value": 710.0
+   },
+   "to": "2025-06-17",
+   "verdict": "normal"
+  },
+  "days_since_hard": {
+   "days": 2,
+   "gap_median_days": 3.0,
+   "gap_p90_days": 4.0,
+   "hard_days_365": 105,
+   "hard_load_threshold": {
+    "activities": 341,
+    "from": "2024-06-19",
+    "quantile": 0.9,
+    "to": "2025-06-18",
+    "training_load": 210.0
+   },
+   "last_hard": {
+    "activity_ids": [
+     10002
+    ],
+    "date": "2025-06-16",
+    "planned": [
+     "intervals"
+    ],
+    "race": null,
+    "reasons": [
+     "plan:intervals",
+     "zones_4_5",
+     "anaerobic_te"
+    ],
+    "training_load": 180.0,
+    "type": "hard"
+   },
+   "verdict": "normal"
+  },
+  "hrv": {
+   "balanced_high": 70.0,
+   "balanced_low": 50.0,
+   "band": "in",
+   "baseline_ms": 57.9,
+   "baseline_nights": 60,
+   "hrv_ms": 62.0,
+   "rolling7_ms": 58.5,
+   "rolling7_nights": 7,
+   "rolling7_z": 0.11,
+   "trend_verdict": "normal",
+   "verdict": "normal",
+   "wake_date": "2025-06-18",
+   "z": 0.74
+  },
+  "resting_hr": {
+   "baseline_60_bpm": 50.6,
+   "baseline_60_days": 60,
+   "delta_60_bpm": 0.4,
+   "provisional": false,
+   "resting_hr": 51.0,
+   "sd_60_bpm": 1.71,
+   "verdict": "normal",
+   "wake_date": "2025-06-18",
+   "z": 0.22
+  },
+  "sleep": {
+   "baseline_nights": 60,
+   "diff_s": 0.0,
+   "median_60_s": 25800.0,
+   "pct_of_median": 100.0,
+   "score": 80.0,
+   "score_median_60": 80.0,
+   "sleep_s": 25800,
+   "verdict": "normal",
+   "wake_date": "2025-06-18"
+  }
+ },
+ "constants": {
+  "baseline_days": 60,
+  "gap_high_quantile": 0.9,
+  "hrv_night_z_limit": 1.0,
+  "hrv_normal_range_sd": 0.5,
+  "load_days": 7,
+  "load_high_quantile": 0.9,
+  "load_low_quantile": 0.1,
+  "recent_hard_days": 1,
+  "rhr_elevated_z": 1.0,
+  "sleep_high_share": 1.1,
+  "sleep_low_share": 0.9
+ },
+ "context": {
+  "below": [],
+  "below_normal": false,
+  "constants": {
+   "evening_stress_hours": 3,
+   "late_bedtime_min": 60,
+   "late_vigorous_hours": 1.0,
+   "load_high_quantile": 0.9,
+   "load_history_days": 365,
+   "min_load_days": 20,
+   "stress_days": 60,
+   "stress_high_quantile": 0.9,
+   "timing_nights": 28,
+   "travel_nights": 3
+  },
+  "evening": "2025-06-17",
+  "explained_by": [],
+  "factors": [],
+  "illness": {
+   "fired": [],
+   "match": false
+  },
+  "judgements": {
+   "hrv": "normal",
+   "resting_hr": "normal",
+   "sleep": "normal"
+  },
+  "note": "a context, not a diagnosis: it lists what is consistent with the night and what was logged, not what caused it",
+  "sleep_timing": {
+   "bedtime_local": "22:00",
+   "diff_min": 0,
+   "late": false,
+   "median_bedtime_local": "22:00",
+   "nights": 28,
+   "short": false,
+   "sleep_median_60_s": 25800.0,
+   "sleep_pct_of_median": 100.0,
+   "sleep_s": 25800
+  },
+  "stress": {
+   "date": "2025-06-17",
+   "high": false,
+   "median": 30.0,
+   "n": 60,
+   "p90": 30.0,
+   "source": "day",
+   "value": 30.0
+  },
+  "training": {
+   "day_load": {
+    "at_or_above_p90": false,
+    "date": "2025-06-17",
+    "load": 70.0,
+    "median": 110.0,
+    "p90": 210.0,
+    "training_days": 313
+   },
+   "evening": "2025-06-17",
+   "has_data": true,
+   "late_vigorous": false,
+   "sessions": [
+    {
+     "activity_id": 10001,
+     "date": "2025-06-17",
+     "end_local": "2025-06-17T07:46:00",
+     "hours_before_sleep": 14.2,
+     "kind": "easy",
+     "late": false,
+     "name": "Synthetic",
+     "race": null,
+     "sport": "run",
+     "strain": [],
+     "training_load": 70.0,
+     "type": "easy",
+     "vigorous": false
+    }
+   ],
+   "strain_day": false,
+   "strain_reasons": []
+  },
+  "training_explains": false,
+  "travel": {
+   "change": null,
+   "jet_lag_adviser_days": [],
+   "nights": 3,
+   "utc_offset": null
+  },
+  "wake_date": "2025-06-18",
+  "wording": "not explained by training"
+ },
+ "date": "2025-06-18",
+ "deviations": [],
+ "garmin": null,
+ "garmin_note": "Garmin's training readiness is not read yet: it will come from a typed view over the stored training_readiness feed",
+ "latest_synced": "2025-06-18",
+ "missing": [],
+ "synced": true
+}
