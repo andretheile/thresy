@@ -448,10 +448,14 @@ them with notes on what each could not give.
   says so. The fastest of the window is shown as context (`fastest`, "fastest in the window").
 - **FTP** (rides): 95 % of the best 20-minute power in the window, Coggan's 20-minute test,
   from the rides' per-second power (rides without power records count with Garmin's
-  `maxAvgPower_1200`); without a 20-minute best, critical power from the 3 to 20 min bests
-  (Monod & Scherrer). The confidence is `low` when the best 20 minutes fall clearly short of
-  what the shorter bests predict (not all-out), and for the critical-power value; the critical
-  power is shown as the alternative. The same function as
+  `maxAvgPower_1200`); never below the best hour (Allen & Coggan define FTP as the power held
+  for about an hour): when the best 60 minutes reach 95 % of the best 20, the suggestion is the
+  best hour (`best_60min`); without a 20-minute best, critical power from the 3 to 20 min bests
+  (Monod & Scherrer). The confidence is `low` when the best 20 minutes look not all-out (short
+  of what the shorter bests predict, a curve flat from 20 to 30 min, or an hour that close:
+  this project's own plausibility checks), and for the critical-power value; the critical
+  power is shown as the alternative, and Garmin's own cycling FTP beside it (`garmin_ftp`,
+  "Garmin's estimate", never mixed in). The same function as
   [`power-curve`](sport.md#power-curve), which describes it.
 - **CSS** (swims), critical swim speed (Wakayoshi et al. 1992, as swim coaches use it): from the
   fastest 200 m and 400 m of continuous freestyle in the pool swims of the window, read from

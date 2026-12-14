@@ -137,12 +137,15 @@ POWER_CURVE_HELP = c.paragraphs(
     10, 20, 30 and 60 min in the period (default the last 90 days), from the per-second records
     (timer time; a ride without power in its records counts with Garmin's own bests from its
     summary). Each best with its ride, date, indoor or outdoor and W/kg (with a weight stored
-    as coach athlete thresholds set weight_kg); the best indoors and outdoors apart in JSON.""",
-    """FTP estimate: 95 % of the best 20 min (Coggan), confidence low when the best 20 min fall
-    clearly short of what the 3-15 min bests predict (not all-out); without a 20-min best,
-    critical power (Monod & Scherrer, from the 3-20 min bests), confidence low. The same
-    function as thresholds-estimate --sport ride, with the critical power as the alternative and
-    the command that would store the FTP.""",
+    as coach athlete thresholds set weight_kg, else Garmin's nearest weigh-in); the best indoors
+    and outdoors apart in JSON.""",
+    """FTP estimate: 95 % of the best 20 min (Coggan), never below the best hour (when the best
+    60 min reach 95 % of the best 20, the best hour itself). Confidence low when the best 20 min
+    look not all-out (short of what the 3-15 min bests predict, a curve flat from 20 to 30 min,
+    or an hour that close); without a 20-min best, critical power (Monod & Scherrer, from the
+    3-20 min bests), confidence low. The same function as thresholds-estimate --sport ride, with
+    the critical power as the alternative, Garmin's own FTP beside it (never mixed in) and the
+    command that would store the FTP.""",
     """--compare-last-season: the same dates a year earlier next to each best, with the
     change.""",
 )
@@ -156,7 +159,15 @@ POWER_CURVE_HELP = c.paragraphs(
     ),
     group="sport",
     sports=("ride",),
-    outputs=("curve", "w_per_kg", "indoor_best", "outdoor_best", "last_season", "ftp"),
+    outputs=(
+        "curve",
+        "w_per_kg",
+        "indoor_best",
+        "outdoor_best",
+        "last_season",
+        "ftp",
+        "garmin_ftp",
+    ),
     doc="docs/analysis/sport.md#power-curve",
 )
 @app.command("power-curve", help=POWER_CURVE_HELP)
@@ -206,8 +217,9 @@ def ride_climbs_cmd(
 ) -> None:
     """The climbs of one ride (as coach analysis activity finds them: at least --min-gain metres
     at 2 % or steeper) with distance, gain, grade, time, km/h, VAM (metres climbed per hour),
-    average power, W/kg (with a stored weight_kg), share of the FTP in force, heart rate and
-    cadence. Without altitude there are no climbs; without power, VAM and heart rate only."""
+    average power, W/kg (a stored weight_kg, else a Garmin weigh-in), share of the FTP in
+    force, heart rate and cadence. Without altitude there are no climbs; without power, VAM and
+    heart rate only."""
     from thresy.analysis import ride_climbs as rc
     from thresy.analysis.data import load_records
 

@@ -31,10 +31,19 @@ sets them all), and then there is no CP.
 
 * ``coggan_95pct_20min``: :data:`FTP_SHARE` (95 %) of the best 20-minute power (Allen and
   Coggan's 20-minute test). It needs a maximal effort of 20 minutes or more, so the confidence
-  is ``normal`` only when the best 20 minutes look all-out: CP and W' fitted to the 3 to 15 min
-  bests predict a 20-minute power, and a best 20 minutes below :data:`MAX_EFFORT_SHARE` (90 %)
-  of it was probably not all-out (``low``; the FTP is then too low). Without enough shorter
-  bests to check, the confidence stays ``normal``.
+  is ``normal`` only when the best 20 minutes look all-out. Three checks, this project's own
+  plausibility rules, set it to ``low`` (the FTP is then too low; a 20-minute test settles it):
+
+  - CP and W' fitted to the 3 to 15 min bests predict a 20-minute power, and the best 20
+    minutes fall below :data:`MAX_EFFORT_SHARE` (90 %) of it;
+  - the curve is flat from 20 to 30 minutes: the best 30 minutes are within 2 %
+    (:data:`FLAT_30MIN_SHARE`) of the best 20 minutes;
+  - the best hour is at least 95 % of the best 20 minutes (see ``best_60min``).
+* ``best_60min``: never below the best hour. Allen and Coggan define FTP as the highest power
+  held for about an hour, so a ridden 60-minute best is a lower bound. When it is at least
+  95 % of the best 20 minutes (at least what 95 % of the 20 minutes gives), the estimate is the
+  best hour itself, ``low``: the 20 minutes were not all-out and the true FTP is probably
+  higher.
 * ``critical_power``: without a 20-minute best, CP from the 3 to 20 min bests, ``low``: the
   model is extrapolated and a 20-minute test settles it.
 * The CP of all 3 to 20 min bests is always given next to it (``critical_power``) as the
@@ -53,6 +62,8 @@ from thresy.analysis import fmt, periods, shared
 from thresy.analysis.ride_common import (
     PAUSE_GAP_S,
     Weights,
+    garmin_ftp,
+    garmin_ftp_text,
     indoor_sql,
     setting,
     weight_text,
@@ -67,6 +78,10 @@ CURVE_DURATIONS_S: tuple[int, ...] = tuple(sorted(set(DURATIONS_S) | set(CP_DURA
 """Every duration computed."""
 FTP_DURATION_S = 1200
 FTP_SHARE = 0.95
+HOUR_S = 3600
+FLAT_30MIN_SHARE = 0.98
+"""A best 30 minutes within 2 % of the best 20 minutes: the curve is flat, the 20 minutes were
+probably not all-out (this project's plausibility check)."""
 MIN_POWER_SHARE = 0.5
 """A ride's records count for power when this share of its samples has power (as
 :data:`thresy.analysis.bests.MIN_POWER_SHARE`)."""
@@ -78,9 +93,11 @@ DEFAULT_DAYS = 90
 GARMIN_KEY = "maxAvgPower_{}"
 COGGAN = "coggan_95pct_20min"
 CP_METHOD = "critical_power"
+BEST_HOUR = "best_60min"
 METHOD_TEXT = {
     COGGAN: "Coggan: 95 % of the best 20-minute power",
     CP_METHOD: "critical power (Monod & Scherrer) from the 3-20 min bests",
+    BEST_HOUR: "the best hour, at least: FTP is the power held for about an hour",
 }
 
 
@@ -282,6 +299,27 @@ def _point(curve: Curve, d: int) -> dict[str, Any]:
     }
 
 
+def _best(curve: Curve, d: int) -> dict[str, Any] | None:
+    best = curve.bests.get(d)
+    if best is None:
+        return None
+    return {k: best[k] for k in ("power_w", "activity_id", "local_date", "name", "source")}
+
+
+def _curve_check(curve: Curve, p20: float) -> dict[str, Any]:
+    """The 30- and 60-minute bests against the 20-minute best (module docstring)."""
+    p30 = curve.bests.get(1800, {}).get("power_w")
+    p60 = curve.bests.get(HOUR_S, {}).get("power_w")
+    return {
+        "power_30min_w": p30,
+        "power_60min_w": p60,
+        "share_30min": round(p30 / p20, 3) if p30 else None,
+        "share_60min": round(p60 / p20, 3) if p60 else None,
+        "flat_20_30": bool(p30 and p30 >= FLAT_30MIN_SHARE * p20),
+        "hour_above_coggan": bool(p60 and p60 >= FTP_SHARE * p20),
+    }
+
+
 def ftp_estimate(curve: Curve) -> dict[str, Any] | None:
     """FTP from a period's curve (module docstring), or None without the bests it needs."""
     cp_points = [d for d in CP_DURATIONS_S if d in curve.bests]
@@ -290,35 +328,68 @@ def ftp_estimate(curve: Curve) -> dict[str, Any] | None:
     twenty = curve.bests.get(FTP_DURATION_S)
     if twenty is not None:
         p20 = twenty["power_w"]
+        coggan = round(p20 * FTP_SHARE)
         shorter = [d for d in cp_points if d < FTP_DURATION_S]
         check = critical_power([(d, curve.bests[d]["power_w"]) for d in shorter])
         expected = predicted(check, FTP_DURATION_S)
-        confidence, note = "normal", "from a 20-minute best that fits the shorter bests"
         check_out: dict[str, Any] = {"from_durations_s": shorter, "predicted_20min_w": None}
-        if expected is None:
-            note = "from a 20-minute best; too few shorter bests to check that it was all-out"
-        else:
+        flat = _curve_check(curve, p20)
+        reasons = []
+        if expected is not None:
             share = p20 / expected
             check_out.update(predicted_20min_w=round(expected, 1), share=round(share, 3))
             if share < MAX_EFFORT_SHARE:
-                confidence = "low"
-                note = (
-                    f"the best 20 min is {(1 - share) * 100:.0f} % below the"
-                    f" {expected:.0f} W the 3-15 min bests predict: probably not all-out, so the"
-                    " FTP is too low; a 20-minute test settles it"
+                reasons.append(
+                    f"the best 20 min is {(1 - share) * 100:.0f} % below the {expected:.0f} W the"
+                    " 3-15 min bests predict"
                 )
-        return {
-            "value_w": round(p20 * FTP_SHARE),
+        if flat["hour_above_coggan"]:
+            reasons.append(
+                f"the best hour ({flat['power_60min_w']:.0f} W) is {flat['share_60min'] * 100:.0f}"
+                f" % of the best 20 min, at least the {coggan} W that 95 % of it gives"
+            )
+        elif flat["flat_20_30"]:
+            reasons.append(
+                f"the curve is flat from 20 to 30 min ({flat['power_30min_w']:.0f} W for 30 min,"
+                f" {flat['share_30min'] * 100:.0f} % of the best 20 min)"
+            )
+        if reasons:
+            confidence = "low"
+            note = (
+                "; ".join(reasons) + ": the 20 minutes were probably not all-out, so the true FTP"
+                " is probably higher; a 20-minute test settles it"
+            )
+        elif expected is None:
+            confidence = "normal"
+            note = "from a 20-minute best; too few shorter bests to check that it was all-out"
+        else:
+            confidence = "normal"
+            note = "from a 20-minute best that fits the shorter bests"
+        out = {
+            "value_w": coggan,
             "method": COGGAN,
             "method_text": METHOD_TEXT[COGGAN],
             "confidence": confidence,
             "confidence_note": note,
             "valid_from": twenty["local_date"],
             "power_20min_w": p20,
+            "coggan_w": coggan,
             "best_20min": {k: twenty[k] for k in ("activity_id", "local_date", "name", "source")},
+            "best_60min": _best(curve, HOUR_S),
             "max_effort_check": check_out,
+            "curve_check": flat,
             "critical_power": cp,
         }
+        if flat["hour_above_coggan"]:
+            # never below a power ridden for an hour: FTP is the power held for about an hour
+            hour = curve.bests[HOUR_S]
+            out.update(
+                value_w=round(hour["power_w"]),
+                method=BEST_HOUR,
+                method_text=METHOD_TEXT[BEST_HOUR],
+                valid_from=hour["local_date"],
+            )
+        return out
     if cp.get("cp_w") is None:
         return None
     return {
@@ -332,8 +403,11 @@ def ftp_estimate(curve: Curve) -> dict[str, Any] | None:
         ),
         "valid_from": max(p["local_date"] for p in cp["points"]),
         "power_20min_w": None,
+        "coggan_w": None,
         "best_20min": None,
+        "best_60min": None,
         "max_effort_check": None,
+        "curve_check": None,
         "critical_power": cp,
     }
 
@@ -345,6 +419,16 @@ def _side(best: dict[str, Any] | None) -> dict[str, Any] | None:
     if best is None:
         return None
     return {k: best[k] for k in ("power_w", "activity_id", "local_date")}
+
+
+def _weight(weights: Weights, until: date, rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The weight in force at the period's end, else the one of the newest best with a W/kg
+    (a Garmin weigh-in near that best's day)."""
+    found = weights.on(until)
+    if found is not None:
+        return found
+    days = sorted({r["local_date"] for r in rows if r.get("w_per_kg") is not None}, reverse=True)
+    return weights.on(days[0]) if days else None
 
 
 def power_curve(
@@ -361,6 +445,7 @@ def power_curve(
         last = period_curve(conn, periods.shift_year(since, -1), periods.shift_year(until, -1))
     indoor = _bests(curve.rides, indoor=True)
     outdoor = _bests(curve.rides, indoor=False)
+    ftp = te.ftp_suggestion(conn, since, until, today, curve=curve)
     rows = []
     for d in DURATIONS_S:
         best = curve.bests.get(d)
@@ -397,9 +482,10 @@ def power_curve(
         "rides": len(curve.rides),
         "rides_by_source": by_source,
         "rides_indoor": sum(1 for r in curve.rides if r["indoor"]),
-        "weight": weights.on(until),
+        "weight": _weight(weights, until, rows),
         "curve": rows,
-        "ftp": te.ftp_suggestion(conn, since, until, today, curve=curve),
+        "ftp": ftp,
+        "garmin_ftp": ftp.pop("garmin_ftp") if ftp else garmin_ftp(conn, until),
     }
     if last is not None:
         result["last_season"] = {
@@ -418,6 +504,8 @@ def format_text(result: dict[str, Any]) -> str:
     lines = [f"ride power curve {p['from']} to {p['to']} ({fmt.quantity(p['days'], 'day')})"]
     if result.get("note"):
         lines.append(result["note"])
+        if result.get("garmin_ftp"):
+            lines.append(garmin_ftp_text(result["garmin_ftp"]))
         return "\n".join(lines)
     src = result["rides_by_source"]
     lines[0] += (
@@ -455,7 +543,7 @@ def format_text(result: dict[str, Any]) -> str:
             }
         )
     lines.append(fmt.table(table, columns))
-    lines.append(ftp_text(result["ftp"]))
+    lines.append(ftp_text(result["ftp"], result.get("garmin_ftp")))
     if last is not None:
         ftp = last["ftp"]
         lines.append(
@@ -469,10 +557,12 @@ def format_text(result: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def ftp_text(ftp: dict[str, Any] | None) -> str:
-    """The FTP suggestion of :func:`thresy.analysis.thresholds_estimate.ftp_suggestion`."""
+def ftp_text(ftp: dict[str, Any] | None, garmin: dict[str, Any] | None = None) -> str:
+    """The FTP suggestion of :func:`thresy.analysis.thresholds_estimate.ftp_suggestion`, and
+    Garmin's own FTP beside it."""
     if ftp is None:
-        return "FTP estimate: none (no 20-min best and too few 3-20 min bests)"
+        line = "FTP estimate: none (no 20-min best and too few 3-20 min bests)"
+        return line + (f"\n  {garmin_ftp_text(garmin)}" if garmin else "")
     lines = [
         f"FTP estimate: {ftp['text']} ({ftp['method_text']}; confidence {ftp['confidence']}:"
         f" {ftp['confidence_note']})"
@@ -491,5 +581,7 @@ def ftp_text(ftp: dict[str, Any] | None) -> str:
         )
     elif cp.get("note"):
         lines.append(f"  critical power: {cp['note']}")
+    if garmin:
+        lines.append(f"  {garmin_ftp_text(garmin)}")
     lines.append(f"  {ftp['command']}")
     return "\n".join(lines)

@@ -96,6 +96,28 @@ def cp_session(cp: float = 250.0, w_prime: float = 20000.0) -> list[Phase]:
     return phases
 
 
+def steady_rider(conn: Any) -> None:
+    """Rides of an athlete who rides steadily and seldom all-out: best 20 min 248 W, 30 min
+    246 W, 60 min 239 W (from one long ride on 2030-05-20), 5 min 290 W and 10 min 262 W
+    (from shorter efforts on 2030-05-13), all indoors."""
+    efforts = [
+        Phase(600, speed=0.0, hr=125.0, cad=88.0, power=150.0),
+        Phase(300, speed=0.0, hr=165.0, cad=95.0, power=290.0),
+        Phase(600, speed=0.0, hr=125.0, cad=88.0, power=150.0),
+        Phase(600, speed=0.0, hr=160.0, cad=92.0, power=262.0),
+        Phase(300, speed=0.0, hr=125.0, cad=88.0, power=150.0),
+    ]
+    ride(conn, 101, date(2030, 5, 13), efforts, indoor=True, name="Short Efforts")
+    long_ride = [
+        Phase(300, speed=0.0, hr=125.0, cad=88.0, power=150.0),
+        Phase(1200, speed=0.0, hr=155.0, cad=90.0, power=248.0),
+        Phase(600, speed=0.0, hr=157.0, cad=90.0, power=242.0),
+        Phase(1800, speed=0.0, hr=158.0, cad=89.0, power=232.0),
+        Phase(300, speed=0.0, hr=130.0, cad=85.0, power=120.0),
+    ]
+    ride(conn, 102, date(2030, 5, 20), long_ride, indoor=True, name="Steady Hour")
+
+
 def swim_lengths(blocks: list[tuple[Any, ...]], start: datetime | None = None) -> list[Length]:
     """Lengths from blocks: ``(stroke, n, seconds, strokes)`` for ``n`` active lengths (seconds
     may be a list, one per length) and ``("rest", seconds)`` for an idle length."""

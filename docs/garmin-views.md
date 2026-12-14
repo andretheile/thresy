@@ -102,6 +102,8 @@ Garmin sends the threshold speed in units of 10 m/s (0.34 for 3.4 m/s, 4:54/km);
 is multiplied by 10, one of 1 or more is taken as m/s. `lt_speed_raw` keeps Garmin's number.
 The thresholds thresy uses are in `athlete_thresholds` ([`thresholds-estimate`](analysis/fitness.md#thresholds-estimate));
 this view only shows Garmin's.
+Garmin's cycling FTP is shown beside thresy's estimate in [`power-curve`](analysis/sport.md#power-curve)
+and `thresholds-estimate --sport ride` (`garmin_ftp`).
 
 ## `garmin_weather`
 
@@ -134,7 +136,8 @@ Garmin's weigh-ins: per day the last weigh-in (`weight_kg`; grams are converted)
 The library function `thresy.analysis.garmin_views.body_weight(conn, day, max_days=30)` returns
 the weigh-in nearest to `day` within 30 days before or after it as `{"date", "weight_kg",
 "days_away"}` (negative before the day; of two equally far the earlier), or None: the weight for
-W/kg on a day.
+W/kg on a day. The ride evaluations ([sport.md](analysis/sport.md)) use it when no `weight_kg` is
+stored.
 
 ## Reading them from Python
 
