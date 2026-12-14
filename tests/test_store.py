@@ -4,9 +4,9 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from tests import fitbuilder, synthetic
+from tests import synthetic
 from thresy import store
-from thresy.fit import Lap, Length, Record, parse_fit
+from thresy.fit import Lap, Length, Record
 
 D = date(2030, 1, 2)
 
@@ -296,6 +296,50 @@ def _laps(n: int) -> list[Lap]:
     ]  # fmt: skip
 
 
+def _pool_swim() -> tuple[list[Record], list[Lap], list[Length]]:
+    """A 25 m pool swim as the FIT parser returns it: two freestyle lengths, a rest and one
+    breaststroke length, a record at the end of each (stroke rate in ``cadence_rpm``) and one
+    lap over everything. Built directly, so the store tests need no FIT parsing (fitdecode);
+    tests/test_fit.py parses the same swim from a file."""
+    t0 = datetime(2030, 1, 2, 6, tzinfo=UTC)
+    pieces = (  # length_type, stroke, seconds, strokes, stroke rate
+        ("active", "freestyle", 25, 18, 30.0),
+        ("active", "freestyle", 24, 17, 31.0),
+        ("idle", None, 30, None, None),
+        ("active", "breaststroke", 32, 14, 22.0),
+    )
+    records, lengths = [], []
+    start, dist = t0, 0.0
+    for n, (kind, stroke, seconds, strokes, rate) in enumerate(pieces, start=1):
+        speed = round(25.0 / seconds, 3) if kind == "active" else 0.0  # FIT has mm/s
+        lengths.append(
+            Length(n, start, float(seconds), float(seconds), kind, stroke, strokes, speed, rate)
+        )
+        start += timedelta(seconds=seconds)
+        dist += 25.0 if kind == "active" else 0.0
+        records.append(
+            Record(
+                ts=start,
+                elapsed_s=(start - records[0].ts).total_seconds() if records else 0.0,
+                lat=None,
+                lon=None,
+                alt_m=None,
+                dist_m=dist,
+                speed_mps=None,
+                hr=120,
+                cadence_spm=None,
+                power_w=None,
+                resp_rate=None,
+                temp_c=None,
+                cadence_rpm=rate,
+            )
+        )
+    total = (start - t0).total_seconds()
+    lap = Lap(1, t0, total, total, dist, None, None, None, None, None, None, None, None, None,
+              None, None, None, avg_cadence_rpm=28.0)  # fmt: skip
+    return records, [lap], lengths
+
+
 @pytestmark_db
 def test_replace_activity_records(conn) -> None:
     store.upsert_activity(conn, synthetic.activity(1001), source="test")
@@ -386,8 +430,8 @@ def test_bikes_view(conn) -> None:
 @pytestmark_db
 def test_replace_activity_records_with_rpm_cadence_and_lengths(conn) -> None:
     store.upsert_activity(conn, _payload("lap_swimming", 26, **SWIM_SUMMARY), source="t")
-    swim = parse_fit(fitbuilder.pool_swim())
-    n = store.replace_activity_records(conn, 1, swim.records, swim.laps, lengths=swim.lengths)
+    records, laps, swim_lengths = _pool_swim()
+    n = store.replace_activity_records(conn, 1, records, laps, lengths=swim_lengths)
     assert n == 4
     cadence = conn.execute(
         "SELECT cadence_spm, cadence_rpm FROM activity_records ORDER BY ts"
@@ -415,17 +459,17 @@ def test_replace_activity_records_with_rpm_cadence_and_lengths(conn) -> None:
     assert [r["length_type"] for r in lengths] == ["active", "active", "idle", "active"]
 
     # lengths=None (a caller that does not parse them) keeps the stored lengths
-    store.replace_activity_records(conn, 1, swim.records, swim.laps)
+    store.replace_activity_records(conn, 1, records, laps)
     assert conn.execute("SELECT count(*) AS n FROM activity_lengths").fetchone()["n"] == 4
     one = [Length(1, None, 20.0, 20.0, "active", "butterfly", 12, 1.25, 36.0)]
-    store.replace_activity_records(conn, 1, swim.records, swim.laps, lengths=one)
+    store.replace_activity_records(conn, 1, records, laps, lengths=one)
     assert conn.execute("SELECT stroke FROM activity_lengths").fetchall() == [
         {"stroke": "butterfly"}
     ]
     store.replace_activity_records(conn, 1, [], [], lengths=[])
     assert conn.execute("SELECT count(*) AS n FROM activity_lengths").fetchone()["n"] == 0
     # lengths go with their activity
-    store.replace_activity_records(conn, 1, swim.records, swim.laps, lengths=swim.lengths)
+    store.replace_activity_records(conn, 1, records, laps, lengths=swim_lengths)
     conn.execute("DELETE FROM activities WHERE id = 1")
     assert conn.execute("SELECT count(*) AS n FROM activity_lengths").fetchone()["n"] == 0
 
