@@ -3,10 +3,15 @@
 [![CI](https://github.com/andretheile/thresy/actions/workflows/ci.yml/badge.svg)](https://github.com/andretheile/thresy/actions/workflows/ci.yml)
 [![Live demo](https://img.shields.io/badge/demo-live-e5512a)](https://andretheile.github.io/thresy/)
 
-A self-hosted running coach for one athlete. Thresy syncs your Garmin data (activities with
-per-second records, sleep, HRV, steps) into Postgres, and a coding agent (Claude Code, Codex
-or Cursor) answers your chat messages and sends a morning briefing and post-run debriefs by
-working with that data through plain command-line tools.
+A self-hosted endurance coach for one athlete, running first. Thresy syncs your Garmin data
+(activities of every sport with per-second records, sleep, HRV, steps, and Garmin's further
+feeds such as training status, body battery and stress) into Postgres, and a coding agent
+(Claude Code, Codex or Cursor) answers your chat messages and sends a morning briefing and
+post-run debriefs by working with that data through plain command-line tools.
+
+Runs, rides, swims and hikes each get their own units and evaluations. The coach itself is still
+a running coach: its persona and playbooks speak to a runner, and debriefs follow runs only.
+What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
 The name comes from "threshold", as in threshold runs.
 
@@ -21,7 +26,18 @@ through an unofficial community library, which can stop working at any time.
 
 - **Postgres** is the single store, including the raw Garmin payloads.
 - **Sync** polls Garmin without any LLM involvement and records events such as "new activity"
-  or "sleep arrived".
+  or "sleep arrived". Garmin's further feeds (training status, readiness, body battery, zones,
+  splits, ...) are stored raw, without identity fields ([docs/sync.md](docs/sync.md)).
+- **Evaluations**: `coach analysis catalog` lists the tested evaluations, grouped into session,
+  recovery, load and fitness, with the question each answers; the coach looks one up before it
+  writes SQL or a script. Each sport is shown in its own units: pace per km for runs and hikes
+  (with vertical speed), km/h with power, NP and IF for rides, pool lengths and pace per 100 m
+  for swims ([docs/analysis.md](docs/analysis.md)).
+- **Health data, opt-in**: the menstrual cycle (`COACH_CYCLE_TRACKING`) and what the athlete
+  logs about alcohol, food and glucose (`COACH_LIFESTYLE_TRACKING`) are off by default. With
+  either on, the sync stores that data and the agent reads it, so it reaches the model provider
+  like every other number. Other health feeds, such as weight or blood pressure, come with the
+  default `COACH_SYNC_FEEDS=all` and can be excluded ([docs/deploy.md](docs/deploy.md#privacy)).
 - **Bridge** turns chat messages and events into agent runs; the agent answers through an
   outbox that a transport (Telegram first) delivers.
 - The agent is treated as the least trusted part: it works with its own database role

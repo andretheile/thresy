@@ -308,6 +308,15 @@ def test_parse_fit_pool_swim_with_lengths() -> None:
     assert data.laps[0].avg_cadence_rpm == 28
 
 
+def test_parse_fit_pool_swim_is_the_store_tests_swim() -> None:
+    """tests/test_store.py builds this swim directly, so the store tests run without fitdecode
+    (docker/backup-test.sh installs no FIT parser); it must stay what the parser returns."""
+    from tests.test_store import _pool_swim
+
+    data = fit.parse_fit(fitbuilder.pool_swim())
+    assert (data.records, data.laps, data.lengths) == _pool_swim()
+
+
 def test_parse_fit_indoor_rowing_on_fitness_equipment() -> None:
     b = FitBuilder()
     b.message(RECORD, {253: fit_time(T0), 4: 24})

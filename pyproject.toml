@@ -1,7 +1,7 @@
 [project]
 name = "thresy"
-version = "0.1.1"
-description = "Self-hosted running coach: Garmin data in Postgres plus a coding agent that answers chat messages."
+version = "0.2.0"
+description = "Self-hosted endurance coach, running first: Garmin data in Postgres plus a coding agent that answers chat messages."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
