@@ -506,6 +506,7 @@ main.narrow { max-width: 940px; }
 .runs .name { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .runs .facts { display: block; font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .runs .facts > * + *::before { content: "·"; margin: 0 6px; color: var(--ink-3); }
+.runs .note { display: block; font-size: 13px; color: var(--ink-3); font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 599px) {
   .runs .facts .when { display: none; }
   .runs .facts .when + *::before { content: none; }

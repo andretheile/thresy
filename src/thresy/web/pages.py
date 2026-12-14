@@ -359,7 +359,18 @@ def _workout(w: dict[str, Any], lang: Lang, today: date) -> dict[str, Any]:
         "status_text": lang.t("status_" + status),
         "note": target.get("note"),
         "activity_id": w.get("activity_id"),
+        "manual_id": w.get("manual_id"),
     }
+
+
+def _logged_line(m: dict[str, Any], lang: Lang) -> str:
+    """A logged session in a line: ``Bouldering · 1:35 · RPE 8``."""
+    kind = (m.get("kind") or "").strip()
+    parts = [kind[:1].upper() + kind[1:] if kind else sport_name(lang, m["sport"])]
+    parts.append(f"{lang.hm_short(m['duration_s'])} h")
+    if m.get("rpe") is not None:
+        parts.append(lang.t("rpe_value", rpe=m["rpe"]))
+    return " · ".join(parts)
 
 
 def _week(source: Source, lang: Lang, today: date) -> dict[str, Any]:
@@ -367,6 +378,9 @@ def _week(source: Source, lang: Lang, today: date) -> dict[str, Any]:
     days = []
     for d in view["days"]:
         workouts = [_workout(w, lang, today) for w in d["workouts"]]
+        # the logged sessions (coach manual) that fulfilled a planned workout of the day
+        fulfilled = {w["manual_id"] for w in d["workouts"] if w.get("manual_id")}
+        logged = [_logged_line(m, lang) for m in d.get("manual", []) if m["id"] in fulfilled]
         runs = [a for a in d["activities"] if a["is_run"]]
         planned_km = sum(
             float(w["target"]["distance_km"])
@@ -393,6 +407,7 @@ def _week(source: Source, lang: Lang, today: date) -> dict[str, Any]:
                     }
                     for a in runs
                 ],
+                "logged": logged,
                 "planned_km": planned_km,
                 "run_km": run_km,
             }
@@ -540,6 +555,10 @@ def _sports(source: Source, lang: Lang, today: date) -> dict[str, Any] | None:
         }
         for w in weeks
     ]
+    logged = _logged_by_week(source, weeks, today)
+    if any(logged):
+        for row, seconds in zip(table, logged, strict=True):
+            row["logged"] = lang.hm_short(seconds)
     last = data["weeks"][-1]
     this_week = [
         {
@@ -559,7 +578,20 @@ def _sports(source: Source, lang: Lang, today: date) -> dict[str, Any] | None:
         "table": table,
         "this_week": this_week,
         "this_week_total": lang.hm_short(last["time_s"]) if this_week else None,
+        "logged_total": lang.hm_short(sum(logged)) if any(logged) else None,
     }
+
+
+def _logged_by_week(source: Source, weeks: list[dict[str, Any]], today: date) -> list[float]:
+    """Seconds logged without a watch (coach manual) in each of these weeks; they are part of
+    the weeks' hours (``thresy.analysis.weeks`` counts them)."""
+    if not weeks:
+        return []
+    rows = [r for r in source.sessions(None, weeks[0]["from"], today) if r["manual"]]
+    return [
+        sum(r["duration_s"] or 0 for r in rows if w["from"] <= r["local_date"] <= w["to"])
+        for w in weeks
+    ]
 
 
 def overview_page(source: Source, lang: Lang, *, coach_name: str) -> dict[str, Any]:
@@ -1297,6 +1329,8 @@ def data_page(source: Source, lang: Lang) -> dict[str, Any]:
         row(lang.t("count_records"), lang.int(counts["with_records"])),
         row(lang.t("count_nights"), lang.int(counts["nights"])),
     ]
+    if counts.get("logged"):
+        rows_counts.append(row(lang.t("count_logged"), lang.int(counts["logged"])))
     others = {k: n for k, n in source.sport_counts().items() if k != sports.RUN}
     if others:
         rows_counts.append(
