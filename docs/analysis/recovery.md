@@ -36,12 +36,14 @@ at least three values (Plews et al. 2014 found three measurements a week enough 
 under `constants` in the JSON.
 
 **Hard days and races** (used by `hrv` and `readiness`; `thresy.analysis.hard.hard_days`). A
-day is hard when at least one session on it is hard by the rules every group shares
-([Hard sessions](../analysis.md#hard-sessions)): a race, a planned workout of a hard kind, or
-an unplanned activity with Garmin's training effects or load at the top of the athlete's own
-(`hard_load_threshold` in JSON). Each hard day lists its `reasons` (`race`, `plan:<kind>`,
-`aerobic_te`, `anaerobic_te`, `load_top_decile`), the race name, the planned kinds, the ids of
-its hard activities and the day's largest training load.
+hard day is a day that strained the body, from the classification every group shares
+([Hard sessions](../analysis.md#hard-sessions)): a race, a session typed hard or long (by the
+plan, or unplanned by Garmin's intensity signals or a load at the top of the athlete's own,
+`hard_load_threshold` in JSON), or an activity with such a Garmin signal whatever the plan
+said, so a planned easy run that was run hard counts. Each hard day has its `type` (`hard`,
+or `long` when only its length or load counted), its `reasons` (`race`, `plan:<kind>`,
+`zones_4_5`, `anaerobic_te`, `garmin_label`, `load_top_decile`), the race name, the planned
+kinds, the ids of its activities and the day's largest training load, which the text shows.
 
 ## `night`
 

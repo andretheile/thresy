@@ -34,8 +34,9 @@ Common to the group:
   `training_load`, `without_load`.
 - **Hard sessions** follow the rules every group shares
   ([Hard sessions](../analysis.md#hard-sessions)): a race, the planned workout's kind, or for
-  an unplanned activity Garmin's training effects and load; long runs (`long`) are counted
-  apart. The matching of workouts to activities follows [`adherence`](#adherence).
+  an unplanned activity Garmin's intensity signals (time in zones 4-5, anaerobic training
+  effect, Garmin's label); long runs (`long`, planned, or unplanned with a top-decile load)
+  are counted apart. The matching of workouts to activities follows [`adherence`](#adherence).
 
 ## `load`
 
@@ -62,7 +63,7 @@ How high the load of the last days is, against what is usual for this athlete.
 - **Hard sessions** (`hard_sessions`) of each window of the selected sports
   ([the shared rules](../analysis.md#hard-sessions)), with the long runs apart: `count`,
   `long_runs`, and per session `date`, `kind`, `title`, `workout_id`, `activity_id`, `how`,
-  `source`, `reasons`, `sport` and `training_load`. `plan_first_date` is the first date in
+  `source`, `reasons`, `garmin_reasons`, `sport` and `training_load`. `plan_first_date` is the first date in
   `planned_workouts`; when it lies after the window's start, `plan_covers_window` is false and
   `note` says that the sessions before it are judged by Garmin's numbers.
 - **Acute:chronic workload ratio** (`acwr`), on the daily load with rest days as 0:
@@ -271,9 +272,14 @@ first activity left out), judged by the same rules; `rank` 1 is the most.
 - **Hard, long or easy** by the rules every group shares
   ([Hard sessions](../analysis.md#hard-sessions)): a race (`source: race`), the planned
   workout's kind (`source: plan`, reason `plan:<kind>`), or for an activity without a planned
-  workout Garmin's numbers (`source: garmin`, reasons `aerobic_te`, `anaerobic_te`,
-  `load_top_decile`). `hard_load_threshold` is the load of the last rule with the number of
-  activities it was taken over; `rules` repeats the constants.
+  workout Garmin's numbers (`source: garmin`): hard with `zones_4_5`, `anaerobic_te` or
+  `garmin_label`, long with `load_top_decile` alone. `hard_load_threshold` is the load of
+  `load_top_decile` with the number of activities it was taken over; `rules` repeats the
+  constants. Every session with an activity shows `garmin_reasons`, `z45_min`, `te_label` and
+  `aerobic_te` (shown, no signal: it rises with duration).
+- **Harder than planned**: a planned easy session with an intensity signal stays easy here
+  (the plan says what it was for) and has `harder_than_planned: true`; the text lists it on its
+  own line. `hrv` and `readiness` count it as a hard day.
 - `plan_first_date` and `plan_covers_period` say whether the plan reaches back over the whole
   period; before it, every session is judged by Garmin's numbers.
 

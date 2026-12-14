@@ -288,17 +288,20 @@ def _night(wake_date: date) -> str:
 
 
 def _hard_why(day: dict[str, Any]) -> str:
-    """Why a day was hard (thresy.analysis.hard.hard_days), for the text."""
+    """Why a day strained the body (thresy.analysis.hard.hard_days), with its load."""
     from thresy.analysis import fmt
 
     garmin = {
-        "aerobic_te": "aerobic TE",
+        "zones_4_5": "zones 4-5",
         "anaerobic_te": "anaerobic TE",
-        "load_top_decile": f"load {fmt.num(day['training_load'])}",
+        "garmin_label": "Garmin label",
     }
     parts = [f"race {day['race']}"] * bool(day["race"])
     parts += [f"planned {k}" for k in day["planned"]]
     parts += [garmin[r] for r in day["reasons"] if r in garmin]
+    if day["training_load"] is not None:
+        top = " (top decile)" if "load_top_decile" in day["reasons"] else ""
+        parts.append(f"load {fmt.num(day['training_load'])}{top}")
     return ", ".join(parts)
 
 
@@ -317,8 +320,9 @@ HRV_HELP = c.paragraphs(
     night is low or high beyond 1 SD; the 7-night mean is low or high outside mean +- 0.5 SD
     (the normal range). Also the 7-night CV, streaks below the range and below the baseline,
     the first 3 h of the night to --end (awake periods left out, as coach analysis night), its
-    place among the nights of the year, and for each race and hard day the nights until HRV was
-    back in the range and back to the baseline.""",
+    place among the nights of the year, and for each race and hard day (a hard or long session,
+    or an intense or big one whatever the plan said) the nights until HRV was back in the range
+    and back to the baseline.""",
     """Definitions and sources: docs/analysis/recovery.md (hrv).""",
 )
 
@@ -423,7 +427,7 @@ def hrv(
                 "after races and hard days, nights until HRV was back (Garmin range; own baseline):"
             )
             for e in r["recovery"]:
-                what = f"race {e['race']}" if e["race"] else f"hard ({_hard_why(e)})"
+                what = f"race {e['race']}" if e["race"] else f"{e['type']} ({_hard_why(e)})"
 
                 def back(n: int | None, when: date | None) -> str:
                     return "not back yet" if n is None else f"{n} (back {when})"
@@ -729,7 +733,8 @@ READINESS_HELP = c.paragraphs(
     """HRV (last night against the 60-night baseline, and the 7-night mean), resting heart rate
     (z against 60 days, provisional marked), last night's sleep (against the own median of 60
     nights), acute load (the 7 days before against the own 7-day sums of the year) and days
-    since the last race or hard day.""",
+    since the last race or hard day (a hard or long session, or an intense or big one whatever
+    the plan said).""",
     """No combined score; Garmin's own training readiness is not read yet (garmin: null).
     Definitions: docs/analysis/recovery.md (readiness).""",
 )

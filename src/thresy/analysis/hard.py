@@ -15,18 +15,32 @@ without an activity. Each is typed ``hard``, ``long`` or ``easy`` and says where
    says (the plan said what the session was for). A workout of a hard kind or ``long`` marked
    done without an activity counts too.
 3. **Garmin** (source ``garmin``) for an activity without a planned workout (before the plan
-   started, or an extra session), hard when at least one holds (else source ``none``, easy):
+   started, or an extra session): hard with at least one intensity signal
+   (:data:`INTENSITY_REASONS`):
 
-   * ``aerobic_te``: Garmin's aerobic training effect at least :data:`AEROBIC_TE_HARD`;
+   * ``zones_4_5``: at least :data:`HARD_Z45_MIN` minutes in Garmin's heart-rate zones 4 and 5;
    * ``anaerobic_te``: Garmin's anaerobic training effect at least :data:`ANAEROBIC_TE_HARD`;
-   * ``load_top_decile``: Garmin's training load at or above the :data:`LOAD_QUANTILE`
-     quantile of the positive loads of every activity (all sports together) in the
-     :data:`LOAD_HISTORY_DAYS` days up to the end of the period, with at least
-     :data:`MIN_LOAD_HISTORY` of them (:func:`load_threshold`).
+   * ``garmin_label``: Garmin's training-effect label in :data:`HARD_LABELS`;
 
-The training effects come from the summary columns, else from Garmin's summary in ``raw``.
-Sessions without an activity count under every sport filter. Definitions:
-docs/analysis.md#hard-sessions. Standard library and psycopg only.
+   else long with ``load_top_decile``: Garmin's training load at or above the
+   :data:`LOAD_QUANTILE` quantile of the positive loads of every activity (all sports together)
+   in the :data:`LOAD_HISTORY_DAYS` days up to the end of the period, with at least
+   :data:`MIN_LOAD_HISTORY` of them (:func:`load_threshold`); a hard session at that load
+   carries both reasons. Else easy (source ``none``).
+
+Every session with an activity also carries ``garmin_reasons``, rule 3's reasons whatever rule
+typed it; a planned easy session with an intensity signal is ``harder_than_planned``. Garmin's
+aerobic training effect is shown (``aerobic_te``) but is no signal: it rises with duration, so
+steady and long runs reach the values of hard ones.
+
+Two questions are answered from the same classification: :func:`classify` (``quality``,
+``load``) says which sessions were meant to be hard, :func:`hard_days` (``hrv``,
+``readiness``) which days strained the body: a session typed hard or long, a race, or an
+activity with Garmin reasons, whatever the plan said.
+
+The training effects come from the summary columns, else from Garmin's summary in ``raw``;
+zone times and the label from ``raw``. Sessions without an activity count under every sport
+filter. Definitions: docs/analysis.md#hard-sessions. Standard library and psycopg only.
 """
 
 from __future__ import annotations
@@ -37,6 +51,7 @@ from typing import Any
 
 from thresy.analysis import adherence
 from thresy.analysis.fmt import rounded
+from thresy.analysis.shared import raw_number
 
 Conn = Any
 AUTO: Any = object()
@@ -48,16 +63,25 @@ LONG_KIND = "long"
 """The kind of a long run: typed ``long``, counted apart from the hard sessions."""
 RACE_STATUSES: tuple[str, ...] = ("done", "dnf")
 """Races that count: run (done) or started (dnf); a race with an activity linked counts too."""
-AEROBIC_TE_HARD = 3.5
-"""Garmin's aerobic training effect from which an unplanned session is hard (3.5 lies in
-Garmin's "improving" band, 3.0-3.9; 4.0-4.9 is "highly improving")."""
+HARD_Z45_MIN = 10
+"""Minutes in Garmin's heart-rate zones 4 and 5 (``hrTimeInZone_4`` + ``_5``) from which an
+unplanned session is hard: a threshold or interval session spends that long there, a steady
+or long run seldom does."""
 ANAEROBIC_TE_HARD = 2.0
 """Garmin's anaerobic training effect from which an unplanned session is hard (2.0 starts
 Garmin's "maintaining" band of anaerobic capacity)."""
+HARD_LABELS: tuple[str, ...] = ("LACTATE_THRESHOLD", "VO2MAX", "ANAEROBIC_CAPACITY", "SPEED")
+"""Garmin's training-effect labels (``trainingEffectLabel``) that make an unplanned session
+hard. ``TEMPO`` and ``AEROBIC_BASE`` are left out: Garmin gives them to steady runs, long runs
+among them, by their aerobic effect, which rises with duration; ``RECOVERY`` is easy."""
+INTENSITY_REASONS: tuple[str, ...] = ("zones_4_5", "anaerobic_te", "garmin_label")
+"""Rule 3's reasons that say a session was intense; ``load_top_decile`` alone says only that
+it was big (a long session)."""
 LOAD_QUANTILE = 0.9
-"""An unplanned session is hard when its training load is at or above this quantile of the
-athlete's own loads (at or above, so that a value many sessions share at the top still counts;
-loads of 0 are left out, so that sports Garmin gives no load do not lower the quantile)."""
+"""An unplanned session without an intensity signal is long when its training load is at or
+above this quantile of the athlete's own loads (at or above, so that a value many sessions
+share at the top still counts; loads of 0 are left out, so that sports Garmin gives no load do
+not lower the quantile)."""
 LOAD_HISTORY_DAYS = 365
 """The quantile is taken over the activities of this many days up to the end of the period."""
 MIN_LOAD_HISTORY = 20
@@ -65,9 +89,9 @@ MIN_LOAD_HISTORY = 20
 
 
 def load_threshold(conn: Conn, end: date) -> dict[str, Any]:
-    """The training load from which an unplanned session is hard: the :data:`LOAD_QUANTILE`
-    quantile of the positive loads of every activity in the :data:`LOAD_HISTORY_DAYS` days up
-    to ``end``. ``training_load`` is None with fewer than :data:`MIN_LOAD_HISTORY` of them."""
+    """The training load of ``load_top_decile``: the :data:`LOAD_QUANTILE` quantile of the
+    positive loads of every activity in the :data:`LOAD_HISTORY_DAYS` days up to ``end``.
+    ``training_load`` is None with fewer than :data:`MIN_LOAD_HISTORY` of them."""
     first = end - timedelta(days=LOAD_HISTORY_DAYS - 1)
     row = conn.execute(
         "SELECT percentile_cont(%s) WITHIN GROUP (ORDER BY training_load) AS p, count(*) AS n"
@@ -86,14 +110,17 @@ def load_threshold(conn: Conn, end: date) -> dict[str, Any]:
 
 
 def garmin_reasons(activity: dict[str, Any], threshold: float | None) -> list[str]:
-    """Why an activity without a planned workout is hard (empty: it is not), by rule 3 of the
-    module docstring; ``threshold`` is :func:`load_threshold`'s ``training_load``."""
+    """Rule 3's reasons for an activity (empty: none), the intensity signals first; the keys
+    used are ``z45_min``, ``anaerobic_te``, ``te_label`` and ``training_load``. ``threshold``
+    is :func:`load_threshold`'s ``training_load``."""
     reasons = []
-    aerobic, anaerobic = activity.get("aerobic_te"), activity.get("anaerobic_te")
-    if aerobic is not None and aerobic >= AEROBIC_TE_HARD:
-        reasons.append("aerobic_te")
+    z45, anaerobic = activity.get("z45_min"), activity.get("anaerobic_te")
+    if z45 is not None and z45 >= HARD_Z45_MIN:
+        reasons.append("zones_4_5")
     if anaerobic is not None and anaerobic >= ANAEROBIC_TE_HARD:
         reasons.append("anaerobic_te")
+    if activity.get("te_label") in HARD_LABELS:
+        reasons.append("garmin_label")
     load = activity.get("training_load")
     if threshold is not None and load is not None and load > 0 and load >= threshold:
         reasons.append("load_top_decile")
@@ -104,11 +131,40 @@ def _plan_type(kind: str | None) -> str:
     return "hard" if kind in HARD_KINDS else "long" if kind == LONG_KIND else "easy"
 
 
+def intense(reasons: Sequence[str]) -> bool:
+    """Whether Garmin reasons hold an intensity signal (:data:`INTENSITY_REASONS`)."""
+    return any(r in INTENSITY_REASONS for r in reasons)
+
+
 def _session(**values: Any) -> dict[str, Any]:
     keys = ("date", "activity_id", "sport", "name", "distance_km", "time_s", "training_load",
-            "aerobic_te", "anaerobic_te", "workout_id", "title", "kind", "how", "race",
-            "type", "source", "reasons")  # fmt: skip
-    return {key: values.get(key) for key in keys}
+            "aerobic_te", "anaerobic_te", "z45_min", "te_label", "workout_id", "title", "kind",
+            "how", "race", "type", "source", "reasons", "garmin_reasons",
+            "harder_than_planned")  # fmt: skip
+    out = {key: values.get(key) for key in keys}
+    out["reasons"] = out["reasons"] or []
+    out["garmin_reasons"] = out["garmin_reasons"] or []
+    out["harder_than_planned"] = False
+    return out
+
+
+def _intensity(conn: Conn, ids: Sequence[int]) -> dict[int, dict[str, Any]]:
+    """Minutes in Garmin's heart-rate zones 4 and 5 and the training-effect label, by id."""
+    if not ids:
+        return {}
+    rows = conn.execute(
+        f"""SELECT id, {raw_number("hrTimeInZone_4", None)} AS z4,
+                   {raw_number("hrTimeInZone_5", None)} AS z5,
+                   raw->>'trainingEffectLabel' AS label
+              FROM activities WHERE id = ANY(%s)""",
+        (list(ids),),
+    ).fetchall()
+    out = {}
+    for r in rows:
+        zones = [float(v) for v in (r["z4"], r["z5"]) if v is not None]
+        z45 = sum(zones) / 60 if zones else None
+        out[r["id"]] = {"z45_min": z45, "te_label": r["label"] or None}
+    return out
 
 
 def classify(
@@ -124,20 +180,26 @@ def classify(
     ``long`` or ``easy`` by the rules of the module docstring, by date.
 
     Each session: ``date``, ``activity_id``, ``sport``, ``name``, ``distance_km``, ``time_s``,
-    ``training_load``, ``aerobic_te``, ``anaerobic_te``, ``workout_id``, ``title`` and ``kind``
-    (of the planned workout), ``how`` (``linked``, ``auto`` or ``marked``, for planned
+    ``training_load``, ``aerobic_te``, ``anaerobic_te``, ``z45_min`` (minutes in heart-rate
+    zones 4 and 5), ``te_label`` (Garmin's training-effect label), ``workout_id``, ``title`` and
+    ``kind`` (of the planned workout), ``how`` (``linked``, ``auto`` or ``marked``, for planned
     sessions), ``race`` (its name), ``type``, ``source`` (``race``, ``plan``, ``garmin`` or
-    ``none``) and ``reasons``. ``sports`` keeps the activities of those families (sessions
-    without an activity stay). ``today`` (default ``end``) decides which workouts may still be
-    matched; ``threshold`` is the load from which rule 3 applies (default
-    :func:`load_threshold` of ``end``; None switches the load rule off)."""
+    ``none``), ``reasons``, ``garmin_reasons`` (rule 3's, for every activity) and
+    ``harder_than_planned`` (a planned easy session with an intensity signal). ``sports`` keeps
+    the activities of those families (sessions without an activity stay). ``today`` (default
+    ``end``) decides which workouts may still be matched; ``threshold`` is the load of
+    ``load_top_decile`` (default :func:`load_threshold` of ``end``; None switches it off)."""
     if threshold is AUTO:
         threshold = load_threshold(conn, end)["training_load"]
     matched = adherence.match(conn, start, end, today or end)
     workouts = {w["id"]: w for w in matched["workouts"]}
     sessions: list[dict[str, Any]] = []
     by_activity: dict[int, dict[str, Any]] = {}
+    extra = _intensity(conn, [a["id"] for a in matched["activities"]])
     for a in matched["activities"]:
+        signals = extra.get(a["id"], {})
+        z45 = signals.get("z45_min")
+        garmin = garmin_reasons({**a, **signals}, threshold)
         item = _session(
             date=a["local_date"],
             activity_id=a["id"],
@@ -148,15 +210,19 @@ def classify(
             training_load=a["training_load"],
             aerobic_te=a["aerobic_te"],
             anaerobic_te=a["anaerobic_te"],
+            z45_min=rounded(z45, 1),
+            te_label=signals.get("te_label"),
+            garmin_reasons=garmin,
         )
         w = workouts.get(a["workout_id"]) if a["workout_id"] is not None else None
         if w is not None:
             item.update(workout_id=w["id"], title=w["title"], kind=w["kind"], how=w["how"])
             item.update(type=_plan_type(w["kind"]), source="plan", reasons=[f"plan:{w['kind']}"])
+        elif garmin:
+            item.update(type="hard" if intense(garmin) else "long", source="garmin")
+            item["reasons"] = list(garmin)
         else:
-            reasons = garmin_reasons(a, threshold)
-            item.update(type="hard" if reasons else "easy", reasons=reasons)
-            item["source"] = "garmin" if reasons else "none"
+            item.update(type="easy", source="none")
         sessions.append(item)
         by_activity[a["id"]] = item
     for w in matched["workouts"]:
@@ -191,6 +257,10 @@ def classify(
             continue
         target.update(type="hard", source="race", race=target["race"] or r["name"])
         target["reasons"] = ["race", *(x for x in target["reasons"] if x != "race")]
+    for s in sessions:
+        s["harder_than_planned"] = (
+            s["source"] == "plan" and s["type"] == "easy" and intense(s["garmin_reasons"])
+        )
     if sports is not None:
         keep = set(sports)
         sessions = [s for s in sessions if s["activity_id"] is None or s["sport"] in keep]
@@ -235,6 +305,13 @@ def hard_sessions(
     ]
 
 
+def strain(session: dict[str, Any]) -> list[str]:
+    """Why a session strained the body (empty: it did not): its own reasons when it is typed
+    hard or long (a race, the plan, rule 3), and its Garmin reasons whatever the plan said."""
+    own = session["reasons"] if session["type"] in ("hard", "long") else []
+    return list(dict.fromkeys([*own, *session["garmin_reasons"]]))
+
+
 def hard_days(
     conn: Conn,
     start: date,
@@ -243,9 +320,13 @@ def hard_days(
     today: date | None = None,
     threshold: float | None = AUTO,
 ) -> dict[date, dict[str, Any]]:
-    """The days from ``start`` to ``end`` with at least one hard session (every sport), keyed
-    by date: ``date``, ``reasons`` (of its hard sessions, ``race`` first), ``race`` (its name),
-    ``planned`` (the planned kinds that made it hard), ``activity_ids`` and ``training_load``
+    """The days from ``start`` to ``end`` that strained the body (every sport), keyed by date:
+    a day with a session typed hard or long, a race, or an activity with Garmin reasons
+    (intensity or ``load_top_decile``) whatever the plan said (:func:`strain`).
+
+    Each day: ``date``, ``type`` (``hard`` with a race, a hard session or an intensity signal,
+    else ``long``), ``reasons`` (of its sessions, ``race`` first), ``race`` (its name),
+    ``planned`` (the planned kinds typed hard or long), ``activity_ids`` and ``training_load``
     (the day's largest, of every activity that day)."""
     sessions = classify(conn, start, end, today=today, threshold=threshold)
     largest: dict[date, float] = {}
@@ -254,19 +335,30 @@ def hard_days(
             largest[s["date"]] = max(largest.get(s["date"], 0.0), float(s["training_load"]))
     out: dict[date, dict[str, Any]] = {}
     for s in sessions:
-        if s["type"] != "hard":
+        reasons = strain(s)
+        if not reasons:
             continue
         day = out.setdefault(
             s["date"],
-            {"date": s["date"], "reasons": [], "race": None, "planned": [], "activity_ids": []},
+            {
+                "date": s["date"],
+                "type": "long",
+                "reasons": [],
+                "race": None,
+                "planned": [],
+                "activity_ids": [],
+            },
         )
-        for reason in s["reasons"]:
+        if s["type"] == "hard" or intense(s["garmin_reasons"]):
+            day["type"] = "hard"
+        for reason in reasons:
             if reason not in day["reasons"]:
                 day["reasons"].append(reason)
         if "race" in day["reasons"]:
             day["reasons"] = ["race", *(x for x in day["reasons"] if x != "race")]
         day["race"] = day["race"] or s["race"]
-        if s["kind"] and f"plan:{s['kind']}" in s["reasons"] and s["kind"] not in day["planned"]:
+        planned = s["kind"] and s["type"] != "easy" and f"plan:{s['kind']}" in s["reasons"]
+        if planned and s["kind"] not in day["planned"]:
             day["planned"].append(s["kind"])
         if s["activity_id"] is not None:
             day["activity_ids"].append(s["activity_id"])
@@ -281,8 +373,9 @@ def rules() -> dict[str, Any]:
         "hard_kinds": list(HARD_KINDS),
         "long_kind": LONG_KIND,
         "race_statuses": list(RACE_STATUSES),
-        "aerobic_te_min": AEROBIC_TE_HARD,
+        "zones_4_5_min": HARD_Z45_MIN,
         "anaerobic_te_min": ANAEROBIC_TE_HARD,
+        "hard_labels": list(HARD_LABELS),
         "load_quantile": LOAD_QUANTILE,
         "load_history_days": LOAD_HISTORY_DAYS,
         "min_load_history": MIN_LOAD_HISTORY,

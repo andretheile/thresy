@@ -2,7 +2,8 @@
 
 Every session of the period is typed hard, long or easy by the rules every group shares
 (:mod:`thresy.analysis.hard`: a race, the planned workout's kind, or for an unplanned activity
-Garmin's training effects and load), and says where its type came from. The number of hard
+Garmin's intensity signals, and its load for a long one), and says where its type came from; a
+planned easy session with an intensity signal is ``harder_than_planned``. The number of hard
 sessions in the last 7 days is put against the same count of every 7-day window of the year
 before, judged by the same rules (``own_history``), and the first session's distance to the
 one before is measured across the start of the period. Summary columns only. Definitions:

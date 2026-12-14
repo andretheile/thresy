@@ -7,7 +7,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from tests.analysis.load_data import act, workout
+from tests.analysis.load_data import act, hr_zones, workout
 from thresy.analysis import load_rolling as lr
 
 pytestmark = pytest.mark.db
@@ -157,11 +157,13 @@ def test_hard_sessions_from_the_plan(conn) -> None:
 
 def test_without_a_plan_garmin_judges_the_hard_sessions(conn) -> None:
     act(conn, 1, D)
-    act(conn, 2, day(1), aerobic_te=3.8)
+    act(conn, 2, day(1), **hr_zones(12))
+    act(conn, 3, day(2), aerobic_te=3.8)  # aerobic TE is no signal
     hs = lr.evaluate(conn, D, today=D)["windows"][0]["hard_sessions"]
     assert hs["count"] == 1 and hs["long_runs"] == 0 and "no planned workouts" in hs["note"]
     (s,) = hs["sessions"]
-    assert (s["activity_id"], s["source"], s["reasons"]) == (2, "garmin", ["aerobic_te"])
+    assert (s["activity_id"], s["source"], s["reasons"]) == (2, "garmin", ["zones_4_5"])
+    assert s["garmin_reasons"] == ["zones_4_5"]
 
 
 def test_no_activities_at_all(conn) -> None:

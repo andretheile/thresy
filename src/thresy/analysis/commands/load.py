@@ -763,10 +763,13 @@ def quality(
 
     Hard comes from a race that was run; else from the plan where an activity is matched to a
     planned workout (kinds threshold, intervals, hills, tempo, fartlek, race; long runs apart);
-    otherwise from Garmin: aerobic training effect at least 3.5, anaerobic at least 2.0, or a
-    training load in the top decile of the athlete's activities of the past year (every sport).
-    Each session says which (docs/analysis.md, Hard sessions). The hard sessions of the last 7
-    days are also put against every 7-day window of the year before.
+    otherwise from Garmin: at least 10 min in heart-rate zones 4-5, anaerobic training effect
+    at least 2.0, or Garmin's label threshold, VO2max, anaerobic or speed. An unplanned session
+    without these but with a training load in the top decile of the athlete's activities of
+    the past year (every sport) is long. Each session says which, and a planned easy session
+    with such a signal is marked harder than planned (docs/analysis.md, Hard sessions). The
+    hard sessions of the last 7 days are also put against every 7-day window of the year
+    before.
     """
     from thresy.analysis import fmt
     from thresy.analysis import quality as qu
@@ -801,18 +804,32 @@ def quality(
                 f"the plan starts on {r['plan_first_date']}: earlier sessions are judged by"
                 " Garmin's numbers"
             )
-        for s in r["key_sessions"]:
+
+        def signals(s: dict[str, Any]) -> str:
             te = ""
             if s["aerobic_te"] is not None or s["anaerobic_te"] is not None:
                 te = f" · TE {fmt.num(s['aerobic_te'], 1)}/{fmt.num(s['anaerobic_te'], 1)}"
+            if s["z45_min"] is not None:
+                te += f" · Z4-5 {fmt.num(s['z45_min'])} min"
+            return te
+
+        for s in r["key_sessions"]:
             gap = (
                 f" (+{s['days_since_previous']} d)" if s["days_since_previous"] is not None else ""
             )
             what = s["name"] or s["sport"] or ""
+            extra = [g for g in s["garmin_reasons"] if g not in s["reasons"]]
             lines.append(
                 f"{s['date']}{gap} {s['type']}: {what} · {fmt.num(s['distance_km'], 1)} km · "
-                f"load {fmt.num(s['training_load'])}{te} · by {', '.join(s['reasons'])}"
+                f"load {fmt.num(s['training_load'])}{signals(s)} · by {', '.join(s['reasons'])}"
+                + (f" (Garmin: {', '.join(extra)})" if extra else "")
             )
+        for s in r["sessions"]:
+            if s["harder_than_planned"]:
+                lines.append(
+                    f"{s['date']} harder than planned ({s['kind']}): {s['name'] or s['sport']}"
+                    f"{signals(s)} · Garmin: {', '.join(s['garmin_reasons'])}"
+                )
         return "\n".join(lines)
 
     c.out(result, json_out, text)

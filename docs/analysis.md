@@ -213,25 +213,49 @@ activity, or a race run without an activity. Each is typed `hard`, `long` or `ea
    Garmin says: the plan said what the session was for. A workout of a hard kind or `long`
    marked done without an activity counts too.
 3. **Garmin** (`source: garmin`) for an activity without a planned workout (before the plan
-   started, or an extra session), hard when at least one holds:
-   - `aerobic_te`: Garmin's aerobic training effect ≥ 3.5 (Garmin calls 3.0–3.9 "improving",
-     4.0–4.9 "highly improving");
+   started, or an extra session). It is hard with at least one intensity signal:
+   - `zones_4_5`: at least 10 minutes (`HARD_Z45_MIN`) in Garmin's heart-rate zones 4 and 5
+     (`hrTimeInZone_4` + `hrTimeInZone_5` of the summary). A threshold or interval session
+     spends that long there; a steady or long run seldom does;
    - `anaerobic_te`: Garmin's anaerobic training effect ≥ 2.0 (the start of Garmin's
      "maintaining" band of anaerobic capacity);
-   - `load_top_decile`: Garmin's training load at or above the 90th percentile of the positive
-     loads of every activity, all sports together, in the 365 days up to the end of the period,
-     used only with at least 20 such activities (`hard_load_threshold` in JSON). At or above,
-     so that a load many sessions share at the top still counts; all sports together, so that
-     a sport with low loads is not judged against itself alone.
+   - `garmin_label`: Garmin's training-effect label (`trainingEffectLabel`) is
+     `LACTATE_THRESHOLD`, `VO2MAX`, `ANAEROBIC_CAPACITY` or `SPEED` (`HARD_LABELS`). `TEMPO`
+     and `AEROBIC_BASE` are left out: Garmin gives them by the aerobic effect, so steady runs
+     and long runs get them too.
 
+   Without an intensity signal it is long with `load_top_decile`: Garmin's training load at or
+   above the 90th percentile of the positive loads of every activity, all sports together, in
+   the 365 days up to the end of the period, used only with at least 20 such activities
+   (`hard_load_threshold` in JSON). At or above, so that a load many sessions share at the top
+   still counts; all sports together, so that a sport with low loads is not judged against
+   itself alone. A session that was big and intense is hard and carries both reasons.
    Otherwise the activity is easy (`source: none`).
 
+**Aerobic training effect is no signal.** Garmin's aerobic training effect rises with the
+duration of a session, so steady runs and long runs reach the values of hard ones: on real
+data a rule of aerobic TE ≥ 3.5 made close to half of all runs hard, where a polarized plan has
+20-30 %. It is shown with each session (`aerobic_te`) but decides nothing.
+
+**Garmin reasons for every activity.** Each session with an activity carries
+`garmin_reasons`, the reasons rule 3 finds whatever rule typed it, with `z45_min` (minutes in
+zones 4 and 5) and `te_label`. A planned easy session with an intensity signal stays easy (the
+plan decides the type) and is marked `harder_than_planned`.
+
+**Two questions from one classification.** `quality` and `load` ask *which sessions were
+meant to be hard*: they count the types above. `hrv` and `readiness` ask *which days strained
+the body*, for the recovery after them: a day counts (`hard_days`) when a session on it is
+typed hard or long, is a race, or has Garmin reasons, an intensity signal or
+`load_top_decile`, whatever the plan said. So a planned long run counts, and so does a planned
+easy run that was run hard. Each such day has a `type` (`hard` with a race, a hard session or
+an intensity signal, else `long`), its `reasons` (`race` first: `race`, `plan:<kind>`,
+`zones_4_5`, `anaerobic_te`, `garmin_label`, `load_top_decile`), the race name, the planned
+kinds typed hard or long, the activity ids and the day's largest training load.
+
 The training effects come from the summary columns, else from Garmin's summary in `raw`
-(`aerobicTrainingEffect`, `anaerobicTrainingEffect`). Sessions without an activity count under
-every `--sport`. The thresholds are this project's choices, not Garmin's; the JSON repeats them
-under `rules`. The recovery group groups hard sessions by day: a day's `reasons` are those of
-its hard sessions (`race` first), with the race name, the planned kinds and the day's largest
-training load.
+(`aerobicTrainingEffect`, `anaerobicTrainingEffect`); the zone times and the label from `raw`.
+Sessions without an activity count under every `--sport`. The thresholds are this project's
+choices, not Garmin's; the JSON repeats them under `rules`.
 
 ## Output conventions
 

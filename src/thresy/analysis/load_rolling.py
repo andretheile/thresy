@@ -254,6 +254,7 @@ def hard_sessions(
             "how": s["how"],
             "source": s["source"],
             "reasons": s["reasons"],
+            "garmin_reasons": s["garmin_reasons"],
             "sport": s["sport"],
             "training_load": s["training_load"],
         }

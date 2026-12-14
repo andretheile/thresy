@@ -9,7 +9,7 @@ from datetime import timedelta
 import pytest
 from typer.testing import CliRunner
 
-from tests.analysis.load_data import act, race, workout
+from tests.analysis.load_data import act, hr_zones, race, workout
 from thresy.analysis.cli import app
 from thresy.config import get_settings
 from thresy.tools.dates import local_today
@@ -144,8 +144,8 @@ def test_adherence_quality_taper(env, data) -> None:
 def test_singular_for_one(env, conn) -> None:
     today = local_today()
     act(conn, 1, today - timedelta(days=2))
-    act(conn, 2, today - timedelta(days=6), aerobic_te=4.0)
-    act(conn, 3, today - timedelta(days=5), aerobic_te=4.0)
+    act(conn, 2, today - timedelta(days=6), **hr_zones(12))
+    act(conn, 3, today - timedelta(days=5), **hr_zones(12))
     shown = text("consistency", "--days", "3")
     assert "1 training day, 2 rest days" in shown and "1 activity" in shown
     assert "longest streak 1 day " in shown and "(1 day ago)" not in shown
@@ -162,3 +162,16 @@ def test_empty_database(env, conn) -> None:
     assert as_json("adherence")["plan_first_date"] is None
     assert "no races" in text("taper")
     assert as_json("quality")["hard"] == 0
+
+
+def test_quality_marks_a_session_harder_than_planned(env, conn) -> None:
+    yesterday = local_today() - timedelta(days=1)
+    act(conn, 1, yesterday, name="Easy jog", **hr_zones(15))
+    workout(conn, yesterday, "easy", "Easy", status="done", activity_id=1)
+    (s,) = as_json("quality", "--days", "7")["sessions"]
+    assert (s["type"], s["harder_than_planned"], s["garmin_reasons"]) == (
+        "easy", True, ["zones_4_5"],
+    )  # fmt: skip
+    shown = text("quality", "--days", "7")
+    assert f"{yesterday} harder than planned (easy): Easy jog" in shown
+    assert "Z4-5 15 min · Garmin: zones_4_5" in shown

@@ -7,6 +7,7 @@ from datetime import date, timedelta
 import pytest
 
 from tests.analysis.load_data import act, race, workout
+from tests.analysis.load_data import hr_zones as zones
 from thresy.analysis import hard
 
 pytestmark = pytest.mark.db
@@ -38,8 +39,8 @@ def test_the_load_threshold_needs_enough_positive_loads(conn) -> None:
 
 def test_the_first_rule_that_applies_decides(conn) -> None:
     history(conn)
-    act(conn, 1, day(1), load=181.0)  # at the threshold, unplanned: hard
-    act(conn, 2, day(2), load=300.0, aerobic_te=4.5)  # planned easy: easy, whatever Garmin says
+    act(conn, 1, day(1), load=181.0)  # at the threshold, unplanned, not intense: long
+    act(conn, 2, day(2), load=300.0, **zones(12))  # planned easy: easy, whatever Garmin says
     workout(conn, day(2), "easy", "Easy", status="done", activity_id=2)
     act(conn, 3, day(3), km=25, load=150.0)  # planned long
     workout(conn, day(3), "long", "Long", status="done", activity_id=3)
@@ -54,10 +55,12 @@ def test_the_first_rule_that_applies_decides(conn) -> None:
     sessions = hard.classify(conn, day(10), D, today=D, threshold=181.0)
     by = {(s["date"], s["activity_id"]): s for s in sessions}
     one = by[(day(1), 1)]
-    assert (one["type"], one["source"], one["reasons"]) == ("hard", "garmin", ["load_top_decile"])
+    assert (one["type"], one["source"], one["reasons"]) == ("long", "garmin", ["load_top_decile"])
     two = by[(day(2), 2)]
     assert (two["type"], two["source"], two["reasons"]) == ("easy", "plan", ["plan:easy"])
     assert two["how"] == "linked" and two["title"] == "Easy"
+    assert two["garmin_reasons"] == ["zones_4_5", "load_top_decile"] and two["z45_min"] == 12
+    assert two["harder_than_planned"] and not one["harder_than_planned"]
     assert by[(day(3), 3)]["type"] == "long"
     marked = by[(day(4), None)]
     assert (marked["type"], marked["how"], marked["kind"]) == ("hard", "marked", "threshold")
@@ -76,17 +79,77 @@ def test_the_first_rule_that_applies_decides(conn) -> None:
         (day(8), None),
         (day(7), 7),
         (day(4), None),
-        (day(1), 1),
     ]
     # without the load rule, the run at the threshold is easy
     off = hard.classify(conn, day(1), day(1), threshold=None)
     assert off[0]["type"] == "easy" and off[0]["source"] == "none"
 
 
+def test_the_intensity_signals(conn) -> None:
+    act(conn, 1, day(1), **zones(9, 0.9))  # 9.9 min in zones 4-5: not yet
+    act(conn, 2, day(2), **zones(6, 4))  # 10 min
+    act(conn, 3, day(3), anaerobic_te=2.0)
+    act(conn, 4, day(4), trainingEffectLabel="VO2MAX")
+    act(conn, 5, day(5), trainingEffectLabel="TEMPO")  # left out: steady runs get it
+    act(conn, 6, day(6), trainingEffectLabel="AEROBIC_BASE")
+    act(conn, 7, day(7), aerobic_te=3.8, **zones(5))  # a steady run: aerobic TE is no signal
+    by = {s["activity_id"]: s for s in hard.classify(conn, day(10), D, threshold=None)}
+    assert {k: (s["type"], s["reasons"]) for k, s in by.items()} == {
+        1: ("easy", []),
+        2: ("hard", ["zones_4_5"]),
+        3: ("hard", ["anaerobic_te"]),
+        4: ("hard", ["garmin_label"]),
+        5: ("easy", []),
+        6: ("easy", []),
+        7: ("easy", []),
+    }
+    assert (by[1]["z45_min"], by[4]["te_label"]) == (9.9, "VO2MAX")
+    assert by[7]["aerobic_te"] == pytest.approx(3.8)
+    assert hard.rules()["hard_labels"] == ["LACTATE_THRESHOLD", "VO2MAX", "ANAEROBIC_CAPACITY",
+                                           "SPEED"]  # fmt: skip
+
+
+def test_a_big_easy_run_is_long_and_strains(conn) -> None:
+    """A long easy unplanned run at a top-decile load is long for quality and a hard day for
+    recovery; with an intensity signal as well it is hard with both reasons."""
+    history(conn)
+    act(conn, 1, day(2), km=30, minutes=170, load=250.0, aerobic_te=4.1, **zones(3))
+    act(conn, 2, day(4), km=25, minutes=130, load=260.0, **zones(25))
+    by = {s["activity_id"]: s for s in hard.classify(conn, day(5), D)}
+    assert (by[1]["type"], by[1]["reasons"]) == ("long", ["load_top_decile"])
+    assert (by[2]["type"], by[2]["reasons"]) == ("hard", ["zones_4_5", "load_top_decile"])
+    days = hard.hard_days(conn, day(5), D)
+    assert (days[day(2)]["type"], days[day(2)]["reasons"]) == ("long", ["load_top_decile"])
+    assert days[day(2)]["training_load"] == 250.0
+    assert days[day(4)]["type"] == "hard"
+
+
+def test_recovery_counts_strain_whatever_the_plan_said(conn) -> None:
+    """A planned easy run with 15 min in zones 4-5 is easy for quality (harder than planned)
+    and a hard day for recovery; a planned long run is a strain day; a planned easy run that
+    stayed easy is none."""
+    history(conn)
+    act(conn, 1, day(1), load=90.0, **zones(15))
+    workout(conn, day(1), "easy", "Easy", status="done", activity_id=1)
+    act(conn, 2, day(2), km=24, load=150.0, **zones(2))
+    workout(conn, day(2), "long", "Long", status="done", activity_id=2)
+    act(conn, 3, day(3), load=60.0, **zones(1))
+    workout(conn, day(3), "easy", "Easy", status="done", activity_id=3)
+    by = {s["activity_id"]: s for s in hard.classify(conn, day(5), D)}
+    assert (by[1]["type"], by[1]["harder_than_planned"]) == ("easy", True)
+    assert by[1]["garmin_reasons"] == ["zones_4_5"]
+    days = hard.hard_days(conn, day(5), D)
+    assert list(days) == [day(2), day(1)]
+    assert (days[day(1)]["type"], days[day(1)]["reasons"]) == ("hard", ["zones_4_5"])
+    assert days[day(1)]["planned"] == []
+    assert (days[day(2)]["type"], days[day(2)]["reasons"]) == ("long", ["plan:long"])
+    assert days[day(2)]["planned"] == ["long"]
+
+
 def test_hard_days_group_the_sessions(conn) -> None:
     history(conn)
     act(conn, 1, day(2), load=250.0, hour=7)
-    act(conn, 2, day(2), load=60.0, aerobic_te=3.9, hour=18)
+    act(conn, 2, day(2), load=60.0, hour=18, **zones(11))
     act(conn, 3, day(3), load=40.0)
     workout(conn, day(3), "hills", "Hills", status="done", activity_id=3)
     act(conn, 4, day(4), load=90.0)
@@ -94,7 +157,8 @@ def test_hard_days_group_the_sessions(conn) -> None:
     days = hard.hard_days(conn, day(5), D)
     assert list(days) == [day(4), day(3), day(2)]  # 187 = p90 of the 24 loads of the year
     two = days[day(2)]
-    assert two["reasons"] == ["load_top_decile", "aerobic_te"] and two["activity_ids"] == [1, 2]
+    assert two["reasons"] == ["load_top_decile", "zones_4_5"] and two["activity_ids"] == [1, 2]
+    assert two["type"] == "hard"
     assert two["training_load"] == 250.0 and two["planned"] == [] and two["race"] is None
     assert days[day(3)]["reasons"] == ["plan:hills"] and days[day(3)]["planned"] == ["hills"]
     assert days[day(4)]["reasons"] == ["race"] and days[day(4)]["race"] == "Parkrun"

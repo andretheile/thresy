@@ -91,9 +91,16 @@ def before(day: date, n: int) -> list[date]:
 
 
 def put_activity(
-    conn: Any, activity_id: int, day: date, load: float | None, *, type_key: str = "running"
+    conn: Any,
+    activity_id: int,
+    day: date,
+    load: float | None,
+    *,
+    type_key: str = "running",
+    **raw: Any,
 ) -> None:
-    """A summary-only activity at 07:00 UTC on ``day`` with Garmin's training load."""
+    """A summary-only activity at 07:00 UTC on ``day`` with Garmin's training load (and the
+    summary keys in ``raw``)."""
     start = datetime.combine(day, time(7, 0), tzinfo=UTC)
     payload = synthetic.activity(
         activity_id,
@@ -101,6 +108,7 @@ def put_activity(
         start_local=start.strftime("%Y-%m-%d %H:%M:%S"),
         start_gmt=start.strftime("%Y-%m-%d %H:%M:%S"),
         activityTrainingLoad=load,
+        **raw,
     )
     store.upsert_activity(conn, payload, source="test")
 

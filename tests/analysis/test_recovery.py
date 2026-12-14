@@ -113,6 +113,7 @@ def test_readiness(env, data) -> None:
     text = run("readiness", "--date", D.isoformat()).output
     assert f"HRV: 45 ms the night to {D}" in text and "(provisional, can still change)" in text
     assert "days since hard: 2" in text and "Garmin training readiness: not read yet" in text
+    assert "load 150 (top decile)" in text
     later = run("readiness", "--date", (D + timedelta(days=1)).isoformat()).output
     assert f"not synced yet (latest synced night: {D})" in later
 

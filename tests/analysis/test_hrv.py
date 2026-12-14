@@ -24,6 +24,7 @@ from tests.analysis.recovery_synth import (
 from thresy import store
 from thresy.analysis import hrv as hv
 from thresy.analysis import night as nt
+from thresy.analysis import readiness as rd
 
 pytestmark = pytest.mark.db
 
@@ -133,6 +134,37 @@ def test_nights_back_in_band_after_races_and_hard_days(conn) -> None:
     open_end = hv.analyze(conn, race + timedelta(days=2), 3, zone=UTC_ZONE)
     (only,) = open_end["recovery"]
     assert only["nights_below_band"] is None and only["back_in_band"] is None
+
+
+def test_recovery_counts_strain_whatever_the_plan_said(conn) -> None:
+    """A long easy unplanned run at a top-decile load and a planned easy run with 15 min in
+    zones 4-5 are a long and a hard day for hrv and readiness; an easy planned run is not."""
+    put_history(conn, before(D, 70), hrv=alternating(58, 62, 70))
+    put_day(conn, D, hrv=60)
+    # loads 10..200 most of a year ago, then 250 and two of 60: p90 of the 23 = 190
+    for k in range(20):
+        put_activity(conn, 900 + k, D - timedelta(days=300 - k), 10.0 * (k + 1))
+    put_activity(
+        conn, 950, D - timedelta(days=5), 250.0, hrTimeInZone_4=120.0, aerobicTrainingEffect=4.2
+    )
+    put_activity(conn, 951, D - timedelta(days=3), 60.0, hrTimeInZone_4=600.0, hrTimeInZone_5=300.0)
+    put_planned(conn, D - timedelta(days=3), "easy", "done")
+    put_activity(conn, 952, D - timedelta(days=2), 60.0, hrTimeInZone_4=120.0)
+    put_planned(conn, D - timedelta(days=2), "easy", "done")
+    r = hv.analyze(conn, D, 28, zone=UTC_ZONE)
+    events = {e["date"]: e for e in r["recovery"]}
+    assert sorted(events) == [D - timedelta(days=5), D - timedelta(days=3)]
+    big = events[D - timedelta(days=5)]
+    assert (big["type"], big["reasons"], big["training_load"]) == (
+        "long", ["load_top_decile"], 250.0,
+    )  # fmt: skip
+    easy = events[D - timedelta(days=3)]
+    assert (easy["type"], easy["reasons"], easy["planned"]) == ("hard", ["zones_4_5"], [])
+    assert r["recovery_summary"]["hard_days"] == 2
+    hard = rd.days_since_hard(conn, D)
+    assert hard["days"] == 3 and hard["last_hard"]["reasons"] == ["zones_4_5"]
+    assert hard["last_hard"]["type"] == "hard"
+    assert hard["hard_days_365"] == 4  # with the loads 190 and 200 of the history
 
 
 def test_without_enough_activities_only_plans_and_races_make_hard_days(conn) -> None:

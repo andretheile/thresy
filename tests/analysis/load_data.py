@@ -52,6 +52,13 @@ def act(
     store.upsert_activity(conn, payload, source="test")
 
 
+def hr_zones(minutes_4: float, minutes_5: float = 0.0) -> dict[str, float]:
+    """Garmin's heart-rate zone times of a summary in seconds, zones 1 to 3 20 min each: extra
+    keys for :func:`act`."""
+    zones = {f"hrTimeInZone_{k}": 1200.0 for k in (1, 2, 3)}
+    return zones | {"hrTimeInZone_4": minutes_4 * 60, "hrTimeInZone_5": minutes_5 * 60}
+
+
 def workout(
     conn: Any,
     day: date,
