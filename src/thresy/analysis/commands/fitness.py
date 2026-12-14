@@ -1,14 +1,17 @@
 """``coach analysis`` commands of the fitness group: markers over months and courses.
 
-``grades`` (how hilly courses are), ``segments list|import|history|match`` (fixed segments over
-time) and ``route find|compare`` (runs on the same course). Definitions:
+``bests`` and ``records`` (best efforts), ``predict`` (a race time), ``efficiency``, ``heat``
+and ``terrain`` (the athlete's own curves), ``fitness`` (markers by month),
+``thresholds-estimate`` (suggested thresholds with evidence), ``race-review`` (a race after the
+fact), ``grades`` (how hilly courses are), ``segments list|import|history|match`` (fixed
+segments over time) and ``route find|compare`` (runs on the same course). Definitions:
 docs/analysis/fitness.md.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 
@@ -695,3 +698,573 @@ def segments_match(
         )
 
     c.out(result, json_out, text)
+
+
+# bests, records ------------------------------------------------------------------------------
+
+SportArg = Annotated[
+    str | None,
+    typer.Option("--sport", help="Sport family (default: run).", show_default=False),
+]
+SinceOption = Annotated[
+    str | None,
+    typer.Option(
+        "--since",
+        help="Start of the period, YYYY-MM-DD (default: 1 January, the season so far).",
+        show_default=False,
+    ),
+]
+
+
+def _activity_sport(conn: Any, activity_id: int) -> str:
+    row = conn.execute("SELECT sport FROM activities WHERE id = %s", (activity_id,)).fetchone()
+    return row["sport"] if row else "other"
+
+
+def _family(sport: str | None, allowed: tuple[str, ...], what: str, json_out: bool) -> str:
+    """The sport family an evaluation runs for; a family it does not cover exits with code 2."""
+    from thresy.analysis import fitness_common as fc
+    from thresy.analysis.errors import AnalysisError
+
+    try:
+        return fc.check_sport(sport, allowed, what)
+    except AnalysisError as exc:
+        raise fail(str(exc), as_json=json_out, code=2) from exc
+
+
+BESTS_HELP = c.paragraphs(
+    """Best efforts from Garmin's activity summaries: for runs the fastest 1 km, mile, 5 km,
+    10 km, half marathon and marathon inside any run (fastestSplit_<m>), for rides the best
+    average power over 1 s to 5 h (maxAvgPower_<s>).""",
+    """For each distance or duration: the best of the period (--since to today; default the
+    season so far, from 1 January), of last season (the calendar year before) and of all time,
+    each with its date, and the change against last season. Times: lower is better; power:
+    higher.""",
+    """--activity ID: where that activity's own bests rank in the period and over all time (with
+    the median and the 10-90 % range of all activities), and the rolling bests inside it from
+    its per-second records: for runs the fastest time over --distances (default 400 m, 1 km,
+    1 mile, 3, 5, 10 km, half and marathon, up to its length; timer time, the end interpolated),
+    for rides the best average power over --durations (default 5 s to 1 h).""",
+)
+
+
+@catalog.evaluation(
+    "coach analysis bests [--sport S] [--since D] [--activity ID] [--distances L] [--durations L]",
+    question=(
+        "What are the season's best efforts (fastest 1 km to marathon, best power 5 s to 1 h)"
+        " against last season and all time, and where does one activity rank among them?"
+    ),
+    group="fitness",
+    sports=("run", "ride"),
+    outputs=("bests", "period", "last_season", "all_time", "vs_last_season_pct", "activity"),
+    doc="docs/analysis/fitness.md#bests",
+)
+@app.command("bests", help=BESTS_HELP)
+def bests_cmd(
+    sport: SportArg = None,
+    since: SinceOption = None,
+    activity: Annotated[
+        str | None,
+        typer.Option(
+            "--activity", help="An activity (id, date or last): its rank and rolling bests."
+        ),
+    ] = None,
+    distances: Annotated[
+        str | None,
+        typer.Option(
+            "--distances",
+            help="With --activity, runs: distances for the rolling bests, e.g. 400,1k,3k,1mi.",
+        ),
+    ] = None,
+    durations: Annotated[
+        str | None,
+        typer.Option(
+            "--durations",
+            help="With --activity, rides: durations for the best powers, e.g. 5s,1min,20min.",
+        ),
+    ] = None,
+    json_out: JsonOption = False,
+) -> None:
+    from thresy.analysis import bests as bs
+    from thresy.analysis import fitness_common as fc
+
+    if sport is not None:
+        _family(sport, bs.SPORTS, "bests", json_out)
+    with c.session(json_out) as conn:
+        start = c.parse_date(since)
+        dists = fc.parse_distances(distances)
+        durs = fc.parse_durations(durations)
+        today = c.today()
+        sel = None
+        family = sport
+        if activity is not None:
+            sel = c.select(conn, activity, False, None, runs_only=False, need_records=False)
+            own = _activity_sport(conn, sel.activity.id)
+            family = sport or own
+            if family != own:
+                raise fail(
+                    f"activity {sel.activity.id} is a {own} activity, not {family}",
+                    as_json=json_out,
+                    code=2,
+                )
+        family = _family(family, bs.SPORTS, "bests", json_out)
+        result = bs.season_bests(conn, family, since=start, until=today)
+        if sel is not None:
+            records: dict[str, Any] = {"bests": [], "note": "no per-second data"}
+            if sel.activity.has_records:
+                from thresy.analysis.data import load_records
+
+                df = load_records(conn, sel.activity.id, ["dist", "speed", "hr", "power"])
+                records = bs.record_bests(df, family, distances=dists, durations=durs)
+            result["activity"] = {
+                **sel.activity.as_dict(),
+                "label": sel.activity.label,
+                "selected": sel.how,
+                "summary_bests": bs.activity_place(
+                    conn, family, sel.activity.id, since=result["period"]["from"], until=today
+                ),
+                "record_bests": records,
+            }
+    c.out(result, json_out, lambda: bs.format_text(result))
+
+
+@catalog.evaluation(
+    "coach analysis records [--sport S]",
+    question=(
+        "What are the athlete's records: Garmin's personal records next to the best efforts in"
+        " the data, this season's and last season's?"
+    ),
+    group="fitness",
+    sports=("run", "ride"),
+    outputs=("rows", "garmin_pr", "all_time", "season", "last_season", "other_records"),
+    doc="docs/analysis/fitness.md#records",
+)
+@app.command("records")
+def records_cmd(sport: SportArg = None, json_out: JsonOption = False) -> None:
+    """One table of records: Garmin's personal records, the best efforts in the activity
+    summaries over all time, this season and last season.
+
+    Runs: per distance (1 km, mile, 5 km, 10 km, half, marathon) Garmin's record with its date,
+    the fastest split in the data and the season bests (see coach analysis bests). Rides: the
+    best average powers. Records that are no distance (longest run or ride, steps) are listed
+    apart. Garmin keeps records from before the synced history, so its record can be faster
+    than every best in the data.
+    """
+    from thresy.analysis import bests as bs
+    from thresy.analysis import records_table as rt
+
+    family = _family(sport, bs.SPORTS, "records", json_out)
+    with c.session(json_out) as conn:
+        result = rt.records(conn, family, c.today())
+    c.out(result, json_out, lambda: rt.format_text(result))
+
+
+# predict --------------------------------------------------------------------------------------
+
+PREDICT_HELP = c.paragraphs(
+    """A race time for DISTANCE (5k, 10k, 21.1, half, marathon, 400m, 1mi ...) as a range, from
+    the athlete's own maximal efforts of the 365 days before --date (default today; never from
+    the race day itself).""",
+    """Candidates: the races in coach races with a time (official when given), and the best
+    5 km, 10 km, half and marathon splits in Garmin's summaries of the other activities. Those
+    with per-second data are put onto flat ground with the cost of their course (Minetti et al.
+    2002; --no-terrain keeps their times).""",
+    """Which count: like with like, so trail results and courses costing more than 5 % for
+    their gradients count only for such a --course (and then the road results are left out).
+    Races always count: a race is a maximal effort on its day, and the weights follow changes
+    of form. A best is carried to DISTANCE with Riegel's 1.06 and compared with the fastest race
+    within 90 days of it (without one, with the fastest candidate); more than 3 % slower (a
+    little more between different distances) is left out as sub-maximal. Every one left out is
+    listed with its reason. Weights halve every 90 days of age; a best counts half a race.""",
+    """Riegel's t = a * d^b is fitted to the inputs (weighted, in logs); b is fitted when they
+    span distances by a factor of 1.5 or more and it comes out between 1.02 and 1.15, else
+    1.06. The range combines the weighted spread of what the inputs predict and the exponent's
+    uncertainty (0.02 per unit of log distance from the inputs), at least 2 %.""",
+    """--course: an activity or a GPX file (as in grades, @FROM-TO allowed): the prediction is
+    multiplied by the cost factor of its gradients (100 m pieces, Minetti's energy cost against
+    the flat). --temp C: plus 0.4 % per degree above 10 °C, an approximation after Ely et al.
+    2007 (marathons slowed steadily as WBGT rose above 5-10 °C, more for slower runners).""",
+)
+
+
+@catalog.evaluation(
+    "coach analysis predict DISTANCE [--course ACTIVITY|GPX] [--temp C] [--date D]",
+    question=(
+        "What finishing time can the athlete expect over a distance, as a range, from their own"
+        " recent races and bests, adjusted for the course's gradients and the temperature?"
+    ),
+    group="fitness",
+    sports=("run",),
+    outputs=("time_s", "low_s", "high_s", "range_pct", "exponent", "inputs", "course", "heat"),
+    doc="docs/analysis/fitness.md#predict",
+)
+@app.command("predict", help=PREDICT_HELP)
+def predict_cmd(
+    distance: Annotated[
+        str, typer.Argument(help="Race distance: 5k, 10k, 21.1, half, marathon, 1mi, 3000m ...")
+    ],
+    course: Annotated[
+        str | None,
+        typer.Option(
+            "--course", help="The race course: an activity (id, date, last) or a GPX file."
+        ),
+    ] = None,
+    temp: Annotated[
+        float | None,
+        typer.Option("--temp", help="Expected air temperature at the race in °C."),
+    ] = None,
+    on_date: Annotated[
+        str | None,
+        typer.Option("--date", help="Race day, YYYY-MM-DD (default today): inputs before it."),
+    ] = None,
+    no_terrain: Annotated[
+        bool,
+        typer.Option("--no-terrain", help="Do not put the inputs onto flat ground."),
+    ] = False,
+    json_out: JsonOption = False,
+) -> None:
+    from thresy.analysis import fitness_common as fc
+    from thresy.analysis import predict as pr
+    from thresy.analysis.errors import AnalysisError
+
+    try:
+        metres = fc.parse_distance(distance)
+        day = c.parse_date(on_date)
+    except AnalysisError as exc:
+        raise fail(str(exc), as_json=json_out, code=2) from exc
+    with c.session(json_out) as conn:
+        day = day or c.today()
+        cost = None
+        if course:
+            workspace = c.settings().workspace_dir.expanduser()
+            cost = pr.course_for(conn, course, workspace)
+        result = pr.predict(conn, metres, day=day, course=cost, temp_c=temp, terrain=not no_terrain)
+    c.out(result, json_out, lambda: pr.format_text(result))
+
+
+# efficiency, heat, terrain --------------------------------------------------------------------
+
+MonthsOption = Annotated[
+    int, typer.Option("--months", help="Calendar months, the current one last.")
+]
+TempSourceOption = Annotated[
+    str,
+    typer.Option(
+        "--temp-source",
+        help="summary (Garmin's lowest watch reading, default) or records (their median).",
+    ),
+]
+
+
+def _temp_source(value: str, json_out: bool) -> str:
+    from thresy.analysis.heat import TEMP_SOURCES
+
+    if value not in TEMP_SOURCES:
+        raise fail(
+            f"--temp-source takes summary or records, not {value!r}", as_json=json_out, code=2
+        )
+    return value
+
+
+EFFICIENCY_HELP = c.paragraphs(
+    """The efficiency factor (EF) of steady aerobic sessions by month, its trend and the
+    latest month against the earlier ones. Runs: grade-adjusted speed (Garmin's, else the
+    average) in metres per minute / average heart rate = metres per beat. Rides: normalized
+    power (else average power) / average heart rate in W per bpm; rides without power are left
+    out. From the activity summaries only.""",
+    """Steady aerobic: at least 20 min moving; average heart rate at most 90 % of the LTHR in
+    force today (without one: 80 % of the maximum heart rate in force, stored or observed); at
+    most 10 % of the time in Garmin's zones 4-5 when the summary has zone times; runs not on a
+    treadmill or indoors. The output counts what was left out and why.""",
+    """Per month the median EF, heart rate and pace or power. Trend: the Theil-Sen slope of EF
+    against the date (the median of the slopes between all pairs of sessions), per month in %
+    of the median EF; improving or declining from 0.5 % per month. --heat-adjust first moves
+    every EF to the median temperature with the athlete's own heat curve (coach analysis
+    heat), so summer does not read as lost fitness.""",
+)
+
+
+@catalog.evaluation(
+    "coach analysis efficiency [--sport S] [--months N] [--heat-adjust]",
+    question=(
+        "Is the athlete getting fitter: how has the efficiency factor (speed or power per"
+        " heartbeat) of steady aerobic sessions developed by month?"
+    ),
+    group="fitness",
+    sports=("run", "ride"),
+    outputs=("months", "ef_median", "trend", "latest_month", "own_history", "filter"),
+    doc="docs/analysis/fitness.md#efficiency",
+)
+@app.command("efficiency", help=EFFICIENCY_HELP)
+def efficiency_cmd(
+    sport: SportArg = None,
+    months: MonthsOption = 12,
+    heat_adjust: Annotated[
+        bool, typer.Option("--heat-adjust", help="Move EF to a common temperature first.")
+    ] = False,
+    temp_source: TempSourceOption = "summary",
+    json_out: JsonOption = False,
+) -> None:
+    from thresy.analysis import efficiency as ef
+
+    family = _family(sport, ef.SPORTS, "efficiency", json_out)
+    source = _temp_source(temp_source, json_out)
+    with c.session(json_out) as conn:
+        result = ef.efficiency(
+            conn, family, today=c.today(), months=months, heat_adjust=heat_adjust,
+            temp_source=source,
+        )  # fmt: skip
+    c.out(result, json_out, lambda: ef.format_text(result))
+
+
+HEAT_HELP = c.paragraphs(
+    """The athlete's own heat curve: the efficiency factor of steady aerobic sessions (as in
+    coach analysis efficiency) in bins of 5 °C, with the number of sessions, the median EF and
+    heart rate, and the pace (rides: power) at the athlete's common heart rate per bin. Against
+    the best bin (the highest median EF among bins with at least 3 sessions) each bin's
+    difference in %, and from the best bin up the slope in % EF per °C (Theil-Sen).""",
+    """Temperature from the watch: --temp-source summary (default) takes Garmin's lowest
+    reading of the session, records the median of the per-second readings. A watch on the
+    wrist is warmed by the skin and reads above the air, by several degrees, most in the cold:
+    the lowest reading is closest to the air. Compare the bins with each other, not with a
+    weather report.""",
+)
+
+
+@catalog.evaluation(
+    "coach analysis heat [--sport S] [--months N] [--temp-source summary|records]",
+    question=(
+        "How much does warm weather cost the athlete: pace (or power) at the same heart rate in"
+        " bins of temperature?"
+    ),
+    group="fitness",
+    sports=("run", "ride"),
+    outputs=("bins", "ef_median", "pace_at_hr_s_per_km", "best_bin", "warm_slope"),
+    doc="docs/analysis/fitness.md#heat",
+)
+@app.command("heat", help=HEAT_HELP)
+def heat_cmd(
+    sport: SportArg = None,
+    months: MonthsOption = 24,
+    temp_source: TempSourceOption = "summary",
+    json_out: JsonOption = False,
+) -> None:
+    from thresy.analysis import heat as ht
+
+    family = _family(sport, ("run", "ride"), "heat", json_out)
+    source = _temp_source(temp_source, json_out)
+    with c.session(json_out) as conn:
+        result = ht.heat(conn, family, today=c.today(), months=months, temp_source=source)
+    c.out(result, json_out, lambda: ht.format_text(result))
+
+
+TERRAIN_HELP = c.paragraphs(
+    """The athlete's own pace against gradient (a personal grade-adjusted pace) from the
+    per-second records of recent runs, read one run at a time: the newest runs with records of
+    the last --months, at most --limit, treadmill and indoor runs left out.""",
+    """Each run is cut into 100 m pieces (altitude smoothed as in grades). A piece counts when it
+    starts after the first 10 minutes, has no stop or pause, a speed between 1.5 and 7 m/s, a
+    gradient within ±16 % and a mean heart rate inside --hr LO-HI (default 70-80 % of the
+    maximum heart rate in force): at about the same heart rate the effort is about the same.
+    Pieces go into gradient classes 2 % wide centred on 0, ±2, ±4 ... (0 is -1 to +1 %); per
+    class the median pace and heart rate, the pace against the class 0 (own x) and the
+    published energy cost against the flat (Minetti et al. 2002, J Appl Physiol 93:1039-1046),
+    and the difference. Classes need 5 pieces for a ratio.""",
+)
+
+
+@catalog.evaluation(
+    "coach analysis terrain [--months N] [--limit N] [--hr LO-HI]",
+    question=(
+        "How much do uphills and downhills slow or speed up this athlete at the same heart"
+        " rate, against the published grade-adjusted pace model?"
+    ),
+    group="fitness",
+    sports=("run",),
+    outputs=("classes", "own_relative", "minetti_relative", "own_vs_minetti_pct", "hr_band"),
+    doc="docs/analysis/fitness.md#terrain",
+)
+@app.command("terrain", help=TERRAIN_HELP)
+def terrain_cmd(
+    months: MonthsOption = 3,
+    limit: Annotated[int, typer.Option("--limit", help="At most this many runs.")] = 30,
+    hr: Annotated[
+        str | None,
+        typer.Option("--hr", help="Heart-rate band LO-HI, e.g. 135-150.", show_default=False),
+    ] = None,
+    json_out: JsonOption = False,
+) -> None:
+    from thresy.analysis import terrain as tr
+    from thresy.analysis import thresholds as th
+
+    band = None
+    if hr:
+        try:
+            lo, hi = (float(x) for x in hr.split("-"))
+            band = (lo, hi)
+        except ValueError as exc:
+            raise fail("--hr must look like 135-150", as_json=json_out, code=2) from exc
+        if not 0 < lo < hi:
+            raise fail("--hr must look like 135-150", as_json=json_out, code=2)
+    if limit < 1:
+        raise fail("--limit must be at least 1", as_json=json_out, code=2)
+    with c.session(json_out) as conn:
+        today = c.today()
+        basis = None
+        if band is None:
+            max_hr = th.resolve(conn, "max_hr", today, "run")
+            if max_hr is None:
+                raise fail(
+                    "no maximum heart rate in force or observed: give --hr LO-HI",
+                    as_json=json_out,
+                    code=2,
+                )
+            lo_share, hi_share = tr.DEFAULT_HR_BAND
+            band = (round(max_hr.value * lo_share), round(max_hr.value * hi_share))
+            basis = {"max_hr": max_hr.value, "source": max_hr.source}
+        result = tr.own_curve(conn, today=today, months=months, limit=limit, hr_band=band)
+        result["hr_band"]["basis"] = basis
+    c.out(result, json_out, lambda: tr.format_text(result))
+
+
+# fitness ---------------------------------------------------------------------------------------
+
+
+@catalog.evaluation(
+    "coach analysis fitness [--sport S] [--months N]",
+    question=(
+        "How have the fitness markers developed month by month: Garmin's VO2max, the efficiency"
+        " of steady sessions and the best efforts?"
+    ),
+    group="fitness",
+    sports=("run", "ride"),
+    outputs=("months", "vo2max", "ef_trend", "bests", "own_history"),
+    doc="docs/analysis/fitness.md#fitness",
+)
+@app.command("fitness")
+def fitness_cmd(
+    sport: SportArg = None, months: MonthsOption = 12, json_out: JsonOption = False
+) -> None:
+    """Fitness markers by month: Garmin's VO2max, the EF of steady sessions, the best efforts.
+
+    Per calendar month: Garmin's VO2max estimate (median and the newest value of the month,
+    from the activities), the median efficiency factor of steady aerobic sessions (as coach
+    analysis efficiency) and the month's best of Garmin's summary bests (runs: 1 km, 5 km,
+    10 km, half; rides: best power over 1, 5, 20, 60 min). Then the VO2max of the first and the
+    newest month with its rank among all values, and the EF trend. A month without a hard effort
+    has a slow best, so the bests get no trend: read the best months.
+    """
+    from thresy.analysis import fitness_trend as ft
+
+    family = _family(sport, ft.SPORTS, "fitness", json_out)
+    with c.session(json_out) as conn:
+        result = ft.fitness(conn, family, today=c.today(), months=months)
+    c.out(result, json_out, lambda: ft.format_text(result))
+
+
+# thresholds-estimate ---------------------------------------------------------------------------
+
+THRESHOLDS_ESTIMATE_HELP = c.paragraphs(
+    """Suggested thresholds from the data, each with its evidence, the value in force and the
+    command that would store it (coach athlete thresholds set ... --source estimate). Nothing is
+    stored: the coach or the athlete decides.""",
+    """Runs, from races (races done with a linked run, runs Garmin marks as a race, and
+    --activity ID for a time trial) of the last --days. LTHR: the mean heart rate of the last
+    20 min of an effort of 30 to 60 min (Friel); without one, the mean from minute 10 of a race
+    of 60 to 100 min, a lower estimate (lower confidence); the median over the efforts, those
+    with an unreliable heart rate left out. Threshold pace: the newest maximal effort of 20 to
+    100 min (these races and the bests predict keeps as maximal) on flat ground, carried to one
+    hour with Riegel's 1.06, so it follows current form; the fastest of the window is shown as
+    context; trail and hilly courses give none.""",
+    """Rides: FTP = 95 % of the best 20-min power (Coggan). Swims: CSS = (T400 - T200) / 2 per
+    100 m from the fastest continuous freestyle 200 m and 400 m in the pool.""",
+)
+
+
+@catalog.evaluation(
+    "coach analysis thresholds-estimate [--sport S] [--days N] [--activity ID ...]",
+    question=(
+        "What do the athlete's recent races and bests say the thresholds (LTHR, threshold pace,"
+        " FTP, CSS) should be, against the values stored?"
+    ),
+    group="fitness",
+    sports=("run", "ride", "swim"),
+    outputs=("suggestions", "value", "method", "confidence", "current", "command", "evidence"),
+    doc="docs/analysis/fitness.md#thresholds-estimate",
+)
+@app.command("thresholds-estimate", help=THRESHOLDS_ESTIMATE_HELP)
+def thresholds_estimate_cmd(
+    sport: Annotated[
+        str | None,
+        typer.Option("--sport", help="run, ride or swim (default: all).", show_default=False),
+    ] = None,
+    days: Annotated[int, typer.Option("--days", help="Window in days, up to today.")] = 365,
+    activity: Annotated[
+        list[int] | None,
+        typer.Option("--activity", help="Also read this run (a time trial); repeatable."),
+    ] = None,
+    json_out: JsonOption = False,
+) -> None:
+    from thresy.analysis import thresholds_estimate as te
+
+    family = None
+    if sport is not None:
+        family = _family(sport, te.SPORTS, "thresholds-estimate", json_out)
+    if days < 1:
+        raise fail("--days must be at least 1", as_json=json_out, code=2)
+    with c.session(json_out) as conn:
+        result = te.estimate(
+            conn, today=c.today(), sport=family, days=days, given=list(activity or [])
+        )
+    c.out(result, json_out, lambda: te.format_text(result))
+
+
+# race-review ------------------------------------------------------------------------------------
+
+RACE_REVIEW_HELP = c.paragraphs(
+    """A race looked at afterwards. RACE is the race date (the race in coach races on that day
+    and its run; without a linked run the run Garmin marks as a race, else the longest run) or
+    an activity id. The time is the official one where coach races result has it, else the
+    watch's.""",
+    """Pacing: 1 km splits against even pace and against even effort (the time spread by
+    distance times the Minetti cost factor of each split's terrain), the pace each split implies
+    on the flat and the halves on the flat (more than 2 % slower in the second half: a positive
+    split). Heart rate: checked first, then average and maximum against the LTHR and maximum in
+    force, the last 20 minutes and the drift. Prediction: coach analysis predict as it would
+    have answered the day before (inputs up to then), with this course and the watch's lowest
+    temperature, against the result. Earlier races within 10 % of the distance with their
+    course cost and flat pace. Recovery: the nights after the race until overnight HRV was back
+    in Garmin's balanced range.""",
+)
+
+
+@catalog.evaluation(
+    "coach analysis race-review RACE_DATE|ACTIVITY",
+    question=(
+        "How did the race go: pacing against even effort on this course, heart rate, the result"
+        " against a prediction from before, earlier races, and how long recovery took?"
+    ),
+    group="fitness",
+    sports=("run",),
+    outputs=(
+        "pacing",
+        "vs_even_effort_s",
+        "heart_rate",
+        "prediction",
+        "result_vs_prediction_s",
+        "comparable",
+        "own_history",
+        "recovery",
+    ),
+    doc="docs/analysis/fitness.md#race-review",
+)
+@app.command("race-review", help=RACE_REVIEW_HELP)
+def race_review_cmd(
+    race: Annotated[str, typer.Argument(help="Race date YYYY-MM-DD or activity id.")],
+    json_out: JsonOption = False,
+) -> None:
+    from thresy.analysis import race_review as rr
+
+    with c.session(json_out) as conn:
+        result = rr.review(conn, race, today=c.today(), workspace=c.settings().workspace_dir)
+    c.out(result, json_out, lambda: rr.format_text(result))
