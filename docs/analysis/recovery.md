@@ -3,7 +3,7 @@
 Sleep, HRV and resting heart rate: one night in detail, the trend over days and weeks, each
 measure against the athlete's own baseline, readiness in components and an illness watch. The
 commands live in `thresy.analysis.commands.recovery`, the methods in `thresy.analysis.night`,
-`wellness`, `hrv`, `rhr`, `sleep`, `readiness`, `illness` and `recovery_common`;
+`wellness`, `hrv`, `rhr`, `sleep`, `readiness`, `illness`, `cycle` and `recovery_common`;
 `coach analysis catalog --group recovery` lists them with the questions they answer.
 
 Conventions shared by every command (selecting an activity, output, plots, times) and the
@@ -281,6 +281,55 @@ values, baselines, deltas, `resting_hr_up_days`, `fired`, `match`, `provisional`
 The text lists every match, but of the days with a single signal only the count and the
 newest, at most 5 from the last 14 days of the period: over a long period one signal alone is
 common and the full list would not fit a chat message. JSON has every day.
+
+## `cycle`
+
+```sh
+coach athlete cycle log yesterday            # a period started (the athlete said so)
+coach athlete cycle log 2030-03-08 --kind period_end
+coach athlete cycle show --json              # the log and the merged period starts
+```
+
+**Opt-in.** Everything about the menstrual cycle runs only with `COACH_CYCLE_TRACKING=true`
+(off by default; docs/deploy.md, "Privacy"). Off, the sync neither fetches nor stores Garmin's
+cycle and pregnancy feeds, and every cycle command says that tracking is off, stores nothing,
+and exits 0 (`{"enabled": false, "note": ...}` in JSON). The methods are in
+`thresy.analysis.cycle` (standard library only).
+
+### Period starts
+
+A start comes from one of two sources, and each start says which (`source`):
+
+| source | where | what is read |
+| --- | --- | --- |
+| `garmin` | the `menstrual` feed: the day views the sync stores daily, and the calendar chunks of a backfill (`menstrual_history`) | `daySummary.startDate` of a day view and `startDate` of each `cycleSummaries` entry, with the period length (`periodLength`) where given; a start marked `predictedCycle` is Garmin's guess, not a start |
+| `manual` | `cycle_log`, written by `coach athlete cycle log DATE [--kind K] [--note TEXT]` | kind `period_start`, `period_end` (gives the period length of the start before it) or `none` (no bleed this cycle, e.g. on hormonal contraception) |
+
+A logged start replaces a Garmin start within ± 3 days (`MANUAL_WINS_DAYS`): the athlete knows
+better than a watch that only knows what she entered. Two Garmin starts within 3 days are one
+start that Garmin moved: the one reported later wins. A cycle runs from one start to the next.
+It is listed but not counted (not in the lengths, the median, the flags or the pattern) when it
+is longer than 90 days (`LONG_GAP_DAYS`: a missing period, or starts that were not logged),
+holds a `none` entry, or holds a pregnancy.
+
+`show` lists the log (with ids for `delete ID`) and the merged starts; `log` stores the same
+day and kind once. The agent writes `cycle_log` with its own role (as `athlete_thresholds`).
+
+### What is read from Garmin
+
+All knowledge of Garmin's cycle payloads is in one function, `parse_garmin(feed, raw)`, whose
+docstring gives the shapes; anything missing or of an unexpected type gives an empty field,
+never an error. Dates are read as `"YYYY-MM-DD"` strings (also with a time) or as
+`{"date": ..., "localDate": ...}` objects. The test payloads (`tests/analysis/cycle_synth.py`)
+are synthetic, in these shapes.
+
+| payload | keys read | seen in real payloads |
+| --- | --- | --- |
+| day view (`menstrual`) | `daySummary`: `startDate`, `dayInCycle`, `periodLength`, `currentPhase`, `predictedCycleLength`, `predictedCycle`, `cycleType`, `pregnancyCycle`, `dueDate`, `numberOfWeek` | yes (python-garminconnect issue #134, the go-garminconnect test cassettes); `daySummary` is null in Garmin's "no period" mode |
+| `currentPhase` | 1 menstrual, 2 follicular, 3 ovulation (fertile window), 4 luteal, 5 pregnancy | 1, 3 and 5 seen; 2 and 4 as the open-source clients read them |
+| calendar (`menstrual_history`) | `cycleSummaries[]`: `startDate`, `periodLength`, `predictedCycle`, `pregnancyCycle`, `dueDate` | yes; it has no cycle length (taken from the next start) |
+| `pregnancy_summary` | `dueDate`, `pregnancyCycleStartDate`, `deliveryDate`, `endDate`, `stopTracking` | no: Garmin answers HTTP 204 without a pregnancy, and no example of an active one was found; the keys follow Garmin's Health API, so the day view's `pregnancyCycle` / `cycleType: PREGNANT` decides first |
+| sleep (`wellness_daily.raw_sleep`) | `skinTempDataExists`, `avgSkinTempDeviationC` (next to `dailySleepDTO`) | yes, on watches that measure skin temperature; only the flag without data |
 
 ## Sources
 

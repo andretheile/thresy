@@ -26,6 +26,7 @@ AGENT_WRITES = {
     "segments": {"INSERT", "UPDATE", "DELETE"},
     "segment_efforts": {"INSERT", "UPDATE", "DELETE"},
     "athlete_thresholds": {"INSERT", "UPDATE", "DELETE"},
+    "cycle_log": {"INSERT", "UPDATE", "DELETE"},
 }
 # Tables where the agent's INSERT is limited to some columns (all others take their defaults).
 AGENT_INSERT_COLUMNS = {"agent_requests": {"kind", "payload"}}
@@ -35,6 +36,7 @@ AGENT_SEQUENCES = {
     "planned_workouts_id_seq",
     "races_id_seq",
     "athlete_thresholds_id_seq",
+    "cycle_log_id_seq",
 }
 TABLE_PRIVILEGES = ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER")
 # Privileges that can also be granted per column. They are checked with

@@ -71,7 +71,7 @@ All timestamps are `timestamptz` in UTC unless the column name ends in `_local`.
 | Role | Used by | Rights |
 |---|---|---|
 | `coach_app` | sync and bridge services, migrations | owns the schema, read/write |
-| `coach_agent` | `coach` commands run by the agent | SELECT on everything; INSERT on `outbox` and `agent_requests`; INSERT, UPDATE, DELETE on `planned_workouts`, `races`, `segments`, `segment_efforts`, `athlete_thresholds`; nothing else |
+| `coach_agent` | `coach` commands run by the agent | SELECT on everything; INSERT on `outbox` and `agent_requests`; INSERT, UPDATE, DELETE on `planned_workouts`, `races`, `segments`, `segment_efforts`, `athlete_thresholds`, `cycle_log`; nothing else |
 | `coach_ro` | `coach sql` | SELECT only, read-only sessions, statement timeout |
 
 `coach_agent` may set only `kind` and `payload` when inserting into `agent_requests`, so it cannot forge a finished request. Only the owner can create objects, temporary tables included. `coach_agent` also has USAGE on the id sequences of the tables it may insert into.
@@ -281,6 +281,11 @@ CREATE TABLE athlete_thresholds (               -- coach athlete thresholds; doc
   source text NOT NULL DEFAULT 'manual',       -- manual | garmin | estimate
   note text, created_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE cycle_log (                        -- coach athlete cycle; opt-in (COACH_CYCLE_TRACKING)
+  id bigserial PRIMARY KEY, date date NOT NULL,
+  kind text NOT NULL,                          -- period_start | period_end | none
+  note text, created_at timestamptz NOT NULL DEFAULT now()
+);
 
 CREATE TABLE agent_sessions (
   id uuid PRIMARY KEY, chat_id text NOT NULL, runner text NOT NULL,
@@ -462,7 +467,7 @@ Only allow-listed chat ids are accepted; everything else is dropped.
 
 ## CLI contract
 
-`coach db migrate|status|reparse-fit [--sport ride,swim] [--since YYYY-MM-DD] [--limit N]` · `coach import legacy [--limit N]` · `coach sync once|poll|backfill|login|request|status` (backfill also `--feeds/--no-feeds`, `--activity-feeds`) · `coach sync feeds [--json]` · `coach sync feed NAME [--day DATE | --activity ID] [--json]` (stored Garmin feeds, read-only) · `coach sync forget FEED...` (deletes a feed's stored payloads; read/write role) · `coach analysis …` (see `docs/analysis.md`) · `coach analysis catalog [--group G] [--sport S] [--search WORDS]` (which evaluation answers a question; no database) · `coach athlete thresholds show|set|history|delete` (writes `athlete_thresholds`) · `coach weather` · `coach route plan|show|export` (see `docs/routes.md`) · `coach web run|password|demo` (see `docs/web.md`) · `coach plan …` · `coach races …` · `coach backup run|restore-check|status|schedule` · `coach workspace init|scripts|check` · `coach chat search "<words>"` (read-only) · `coach runner check [--isolation]` · `coach sql "<select>"` (read-only role) · `coach schema [TABLE]` (readable tables and columns, read-only role) · `coach send text|photo|choice …` (writes `outbox`) · `coach bridge run`. Commands print human-readable text by default and JSON with `--json`.
+`coach db migrate|status|reparse-fit [--sport ride,swim] [--since YYYY-MM-DD] [--limit N]` · `coach import legacy [--limit N]` · `coach sync once|poll|backfill|login|request|status` (backfill also `--feeds/--no-feeds`, `--activity-feeds`) · `coach sync feeds [--json]` · `coach sync feed NAME [--day DATE | --activity ID] [--json]` (stored Garmin feeds, read-only) · `coach sync forget FEED...` (deletes a feed's stored payloads; read/write role) · `coach analysis …` (see `docs/analysis.md`) · `coach analysis catalog [--group G] [--sport S] [--search WORDS]` (which evaluation answers a question; no database) · `coach athlete thresholds show|set|history|delete` (writes `athlete_thresholds`) · `coach athlete cycle log|show|delete` (writes `cycle_log`; only with `COACH_CYCLE_TRACKING`) · `coach weather` · `coach route plan|show|export` (see `docs/routes.md`) · `coach web run|password|demo` (see `docs/web.md`) · `coach plan …` · `coach races …` · `coach backup run|restore-check|status|schedule` · `coach workspace init|scripts|check` · `coach chat search "<words>"` (read-only) · `coach runner check [--isolation]` · `coach sql "<select>"` (read-only role) · `coach schema [TABLE]` (readable tables and columns, read-only role) · `coach send text|photo|choice …` (writes `outbox`) · `coach bridge run`. Commands print human-readable text by default and JSON with `--json`.
 
 ## Configuration
 

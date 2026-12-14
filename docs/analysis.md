@@ -17,7 +17,7 @@ Every evaluation is listed in a **catalog** with the question it answers
 | load | `load`, `weeks`, `months`, `distribution`, `consistency`, `adherence`, `quality`, `taper` | [analysis/load.md](analysis/load.md) |
 | fitness | `bests`, `records`, `predict`, `efficiency`, `heat`, `terrain`, `fitness`, `thresholds-estimate`, `race-review`, `route find`, `route compare`, `grades`, `segments …` | [analysis/fitness.md](analysis/fitness.md) |
 | sport | none yet | [analysis/sport.md](analysis/sport.md) |
-| helpers | `list`, `catalog`, `coach athlete thresholds`, `coach schema`, `coach sql`, `coach chat search`, `coach plan show`, `coach weather`, `coach sync feeds`, `coach sync feed` | this file, [bridge.md](bridge.md#tools-the-agent-runs), [workspace.md](workspace.md#the-planning-tools), [sync.md](sync.md#garmin-feeds) |
+| helpers | `list`, `catalog`, `coach athlete thresholds`, `coach athlete cycle` ([analysis/recovery.md](analysis/recovery.md#cycle)), `coach schema`, `coach sql`, `coach chat search`, `coach plan show`, `coach weather`, `coach sync feeds`, `coach sync feed` | this file, [bridge.md](bridge.md#tools-the-agent-runs), [workspace.md](workspace.md#the-planning-tools), [sync.md](sync.md#garmin-feeds) |
 
 Conventions shared by every command:
 
