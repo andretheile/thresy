@@ -34,6 +34,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "proactive_prefix": "{what}: ",
         "what_morning_briefing": "Morning briefing",
         "what_post_run": "Run debrief",
+        "what_post_session": "Debrief",
         "what_proactive": "Scheduled message",
         # Notifications without an agent run.
         "garmin_auth": (
@@ -147,6 +148,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "proactive_prefix": "{what}: ",
         "what_morning_briefing": "Morgen-Briefing",
         "what_post_run": "Lauf-Auswertung",
+        "what_post_session": "Auswertung",
         "what_proactive": "Geplante Nachricht",
         "garmin_auth": (
             "Der Garmin-Sync braucht Aufmerksamkeit: Die Anmeldung bei Garmin Connect ist nicht"

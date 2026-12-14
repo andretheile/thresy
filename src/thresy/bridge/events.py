@@ -12,8 +12,11 @@
   looks finished the run starts ``COACH_BRIDGE_BRIEFING_SETTLE_S`` later, so HRV and daily
   stats of the same sync pass are stored too. The prompt is built from the data as it is when
   the run starts, and names what is still missing (HRV) or possibly incomplete (the night).
-* ``new_activity`` for a run starts a post-run debrief after a short delay; uploads in a row
-  are merged into one debrief.
+* ``new_activity`` of a sport in ``COACH_DEBRIEF_SPORTS`` (default ``COACH_SPORTS``, default
+  ``run``) starts a debrief after a short delay; uploads in a row are merged into one debrief,
+  across sports. The family comes from the event (``sport``, else ``is_run``, else Garmin's
+  ``type`` through :mod:`thresy.sports`), so events written before there was a family work too.
+  A multi-sport parent activity has the family ``multisport``: no debrief unless it is listed.
 * ``garmin_auth_required``, ``sync_failed`` and ``backup_failed`` become plain notifications
   (no agent run), rate-limited per kind; sync failures only after a threshold.
 * No event but checked on every tick: a notice when the agent's model credential is about to
@@ -39,6 +42,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from thresy import sports
 from thresy.config import Settings
 from thresy.runner import RunResult
 
@@ -74,6 +78,23 @@ class PendingDebrief:
     due: datetime
     event_ids: list[int] = field(default_factory=list)
     activity_ids: list[int] = field(default_factory=list)
+    families: dict[int, str] = field(default_factory=dict)
+    """The sport family of each activity, from its event."""
+
+
+def event_family(payload: dict[str, Any]) -> str | None:
+    """The sport family of a ``new_activity`` event: its ``sport`` when it has a known one,
+    a run when ``is_run``, else from Garmin's ``type`` (:func:`thresy.sports.sport_of`);
+    ``None`` when the event says nothing about it."""
+    sport = payload.get("sport")
+    if isinstance(sport, str) and sport in sports.SPORTS:
+        return sport
+    if payload.get("is_run"):
+        return sports.RUN
+    type_key = payload.get("type")
+    if isinstance(type_key, str) and type_key.strip():
+        return sports.sport_of(type_key)
+    return None
 
 
 class EventDispatcher:
@@ -266,8 +287,9 @@ class EventDispatcher:
     # -- debrief ---------------------------------------------------------------------------------
 
     async def _on_activity(self, event: Row, payload: dict[str, Any], now: datetime) -> None:
-        if not payload.get("is_run"):
-            await self._mark([event["id"]], "not-a-run")
+        family = event_family(payload)
+        if family not in self.settings.debrief_sports:
+            await self._mark([event["id"]], f"not-debriefed:{family or 'unknown'}")
             return
         if not self.bs.bridge_debrief:
             await self._mark([event["id"]], "debrief-off")
@@ -291,19 +313,24 @@ class EventDispatcher:
         self.debrief.event_ids.append(event["id"])
         if activity_id not in self.debrief.activity_ids:
             self.debrief.activity_ids.append(activity_id)
+        self.debrief.families.setdefault(activity_id, family)
 
     def _debrief_job(self, pending: PendingDebrief) -> Job:
         async def build() -> prompts.ProactiveSection:
             activities = []
             for activity_id in pending.activity_ids:
-                row = await self.repo.activity(activity_id)
-                activities.append(row or {"id": activity_id})
+                row = dict(await self.repo.activity(activity_id) or {"id": activity_id})
+                if not row.get("sport"):
+                    row["sport"] = pending.families.get(activity_id)
+                activities.append(row)
             return prompts.debrief_section(self.env, activities)
 
         async def done(result: RunResult | None) -> None:
             await self._mark(pending.event_ids, "debrief")
 
-        return Job(build=build, what="what_post_run", on_done=[done])
+        trigger = prompts.debrief_trigger([pending.families[a] for a in pending.activity_ids])
+        what = "what_post_run" if trigger == "post_run" else "what_post_session"
+        return Job(build=build, what=what, on_done=[done])
 
     # -- release ---------------------------------------------------------------------------------
 

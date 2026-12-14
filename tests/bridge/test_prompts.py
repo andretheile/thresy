@@ -22,7 +22,7 @@ FOOTER = (
 def env(tmp_path: Path, *, playbooks: bool) -> prompts.PromptEnv:
     if playbooks:
         (tmp_path / "playbooks").mkdir()
-        for name in ("chat.md", "morning-briefing.md", "post-run.md"):
+        for name in ("chat.md", "morning-briefing.md", "post-session.md"):
             (tmp_path / "playbooks" / name).write_text("x")
     return prompts.PromptEnv(workspace=tmp_path, zone=ZONE, language="de", transport="telegram")
 
@@ -58,7 +58,72 @@ def test_briefing_and_debrief_prompts(tmp_path: Path) -> None:
     text = prompts.proactive_prompt(e, [debrief], NOW)
     assert (
         "Trigger: post-run debrief. New run uploaded: activity 77 (trail_running, started"
-        " 2030-01-02 07:00 local, 12.3 km).\n\nFollow playbooks/post-run.md." in text
+        " 2030-01-02 07:00 local, 12.3 km).\n\nFollow playbooks/post-session.md." in text
+    )
+
+
+RUN_DEBRIEF_0_2_0 = (
+    "Nobody wrote: the bridge started this run on its own (Wed 2030-01-02 08:15,"
+    " America/Chicago).\n\n"
+    "Trigger: post-run debrief. New runs uploaded: activity 77 (trail_running, started"
+    " 2030-01-02 07:00 local, 12.3 km); activity 78 (run). Debrief them in one message.\n\n"
+    "Follow playbooks/post-run.md.\n" + FOOTER + "\n"
+    "If there is nothing worth sending, reply with exactly NO_REPLY."
+)
+"""The debrief prompt for runs as 0.2.0 built it (an activity without a stored row included)."""
+
+
+def test_run_debrief_prompt_is_the_one_of_0_2_0_but_for_the_playbook(tmp_path: Path) -> None:
+    """With the default COACH_SPORTS (run) the debrief of runs reads as before: the trigger and
+    the activity lines are unchanged, only the playbook is now post-session.md. The rows the
+    bridge reads now carry sport and duration_s; neither shows for a run."""
+    e = env(tmp_path, playbooks=True)
+    run = {
+        "id": 77,
+        "type": "trail_running",
+        "sport": "run",
+        "is_run": True,
+        "start_local": datetime(2030, 1, 2, 7, 0),
+        "distance_m": 12345,
+        "duration_s": 4000,
+    }
+    missing = {"id": 78}  # no row stored (yet): a run, as in 0.2.0
+    section = prompts.debrief_section(e, [run, missing])
+    assert section.trigger == "post_run"
+    after = prompts.proactive_prompt(e, [section], NOW)
+    assert after == RUN_DEBRIEF_0_2_0.replace("playbooks/post-run.md", "playbooks/post-session.md")
+
+
+def test_debrief_prompts_name_the_sport(tmp_path: Path) -> None:
+    e = env(tmp_path, playbooks=False)
+    start = datetime(2030, 1, 2, 7, 0)
+    ride = {"id": 1, "type": "road_biking", "sport": "ride", "start_local": start}
+    ride |= {"distance_m": 42100, "duration_s": 5400}
+    swim = {"id": 2, "type": "lap_swimming", "start_local": start, "distance_m": 2000}
+    lift = {"id": 3, "type": "strength_training", "start_local": start, "duration_s": 2700}
+    one = prompts.debrief_section(e, [ride])
+    assert (one.trigger, one.text) == (
+        "post_session",
+        "Trigger: post-ride debrief. New ride uploaded: activity 1 (road_biking, started"
+        " 2030-01-02 07:00 local, 42.1 km).",
+    )
+    assert prompts.debrief_section(e, [swim]).text == (
+        "Trigger: post-swim debrief. New swim uploaded: activity 2 (lap_swimming, started"
+        " 2030-01-02 07:00 local, 2000 m)."
+    )
+    assert prompts.debrief_section(e, [lift, lift | {"id": 4}]).text == (
+        "Trigger: post-session debrief. New strength sessions uploaded: activity 3"
+        " (strength_training, started 2030-01-02 07:00 local, 45 min); activity 4"
+        " (strength_training, started 2030-01-02 07:00 local, 45 min). Debrief them in one"
+        " message."
+    )
+    mixed = prompts.proactive_prompt(e, [prompts.debrief_section(e, [ride, swim])], NOW)
+    assert (
+        "Trigger: post-session debrief. New sessions uploaded: ride activity 1 (road_biking,"
+        " started 2030-01-02 07:00 local, 42.1 km); swim activity 2 (lap_swimming, started"
+        " 2030-01-02 07:00 local, 2000 m). Debrief them in one message.\n\n"
+        "There is no playbooks/post-session.md yet: give a short debrief of the session"
+        " compared with recent similar sessions of the same sport and the plan.\n" in mixed
     )
 
 

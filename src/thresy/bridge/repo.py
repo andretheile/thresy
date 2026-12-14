@@ -447,7 +447,7 @@ class Repo:
 
     async def activity(self, activity_id: int) -> Row | None:
         return await self._one(
-            "SELECT id, type, is_run, start_utc, start_local, local_date, distance_m"
-            " FROM activities WHERE id = %s",
+            "SELECT id, type, sport, is_run, start_utc, start_local, local_date, distance_m,"
+            " duration_s FROM activities WHERE id = %s",
             (activity_id,),
         )

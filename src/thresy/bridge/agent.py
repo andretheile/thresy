@@ -82,7 +82,8 @@ class RunSpec:
 
     chat_id: str
     trigger: str
-    """``user_message``, ``morning_briefing``, ``post_run`` or several joined by ``+``."""
+    """``user_message``, ``morning_briefing``, ``post_run`` (runs only), ``post_session`` (a
+    debrief with other sports) or several joined by ``+``."""
     tier: ModelTier
     proactive: bool
     build_prompt: Callable[[str | None], str]

@@ -26,12 +26,15 @@ def add_event(h, kind: str, payload: dict[str, Any], *, key: str | None = None) 
     )["id"]
 
 
-def add_run(h, activity_id: int, start: datetime, distance: float = 10200.0) -> None:
+def add_run(
+    h, activity_id: int, start: datetime, distance: float = 10200.0, type_key: str = "running"
+) -> None:
     start_utc = start.astimezone(UTC)
     store.upsert_activity(
         h.conn,
         synthetic.activity(
             activity_id,
+            type_key=type_key,
             start_local=start.strftime("%Y-%m-%d %H:%M:%S"),
             start_gmt=start_utc.strftime("%Y-%m-%d %H:%M:%S"),
             distance=distance,
@@ -253,7 +256,82 @@ def test_debrief_skips_other_sports_and_old_runs(make_harness) -> None:
             h.clock.advance(3600)
             await h.tick()
             assert runs(h) == []
-            assert processed(h) == {ride: "bridge:not-a-run", old: "bridge:too-old"}
+            assert processed(h) == {ride: "bridge:not-debriefed:ride", old: "bridge:too-old"}
+
+    asyncio.run(scenario())
+
+
+def test_debrief_sports_follow_the_setting_and_merge_across_sports(make_harness) -> None:
+    """COACH_DEBRIEF_SPORTS=run,ride: a ride is debriefed, uploads of both sports in a row
+    become one debrief (trigger post_session), and a swim, a multi-sport parent and an event
+    that says nothing about its sport are skipped."""
+
+    async def scenario() -> None:
+        runner = FakeRunner(lambda req: [Progress("text", "Good session!")])
+        async with make_harness(runner, settings={"debrief_sports": "run,ride"}) as h:
+            add_run(h, 9001, local(2030, 1, 2, 7, 0), distance=42100, type_key="road_biking")
+            add_run(h, 9002, local(2030, 1, 2, 8, 30), distance=5000)
+            ride = add_event(
+                h, "new_activity", {"activity_id": 9001, "type": "road_biking", "is_run": False}
+            )
+            swim = add_event(
+                h, "new_activity", {"activity_id": 9003, "type": "lap_swimming", "is_run": False}
+            )
+            multi = add_event(
+                h, "new_activity", {"activity_id": 9004, "type": "triathlon", "is_run": False}
+            )
+            unknown = add_event(h, "new_activity", {"activity_id": 9005, "is_run": False})
+            await h.tick()
+            h.clock.advance(60)
+            run = add_event(
+                h, "new_activity", {"activity_id": 9002, "type": "running", "is_run": True}
+            )
+            await h.tick()
+            h.clock.advance(200)
+            await h.tick()
+            assert runs(h) == ["post_session"]
+            prompt = runner.requests[0].prompt
+            assert (
+                "Trigger: post-session debrief. New sessions uploaded: ride activity 9001"
+                " (road_biking, started 2030-01-02 07:00 local, 42.1 km); run activity 9002"
+                " (running, started 2030-01-02 08:30 local, 5.0 km). Debrief them in one"
+                " message." in prompt
+            )
+            assert "playbooks/post-session.md yet" in prompt  # no workspace playbook here
+            assert processed(h) == {
+                ride: "bridge:debrief",
+                run: "bridge:debrief",
+                swim: "bridge:not-debriefed:swim",
+                multi: "bridge:not-debriefed:multisport",
+                unknown: "bridge:not-debriefed:unknown",
+            }
+
+    asyncio.run(scenario())
+
+
+def test_a_ride_alone_is_named_and_multisport_only_when_listed(make_harness) -> None:
+    async def scenario() -> None:
+        settings = {"sports": "ride,multisport"}  # the debriefed sports default to these
+        async with make_harness(settings=settings) as h:
+            add_run(h, 9101, local(2030, 1, 2, 7, 0), distance=30000, type_key="gravel_cycling")
+            add_event(h, "new_activity", {"activity_id": 9101, "type": "gravel_cycling"})
+            run = add_event(h, "new_activity", {"activity_id": 9102, "is_run": True})
+            await h.tick()
+            h.clock.advance(200)
+            await h.tick()
+            assert runs(h) == ["post_session"]
+            assert (
+                "Trigger: post-ride debrief. New ride uploaded: activity 9101 (gravel_cycling,"
+                in h.runner.requests[0].prompt
+            )
+            assert processed(h)[run] == "bridge:not-debriefed:run"  # run is not in the list
+            add_run(h, 9103, local(2030, 1, 2, 8, 0), distance=51500, type_key="triathlon")
+            add_event(h, "new_activity", {"activity_id": 9103, "type": "triathlon"})
+            await h.tick()
+            h.clock.advance(200)
+            await h.tick()
+            assert runs(h) == ["post_session", "post_session"]
+            assert "New multisport session uploaded: activity 9103" in (h.runner.requests[1].prompt)
 
     asyncio.run(scenario())
 

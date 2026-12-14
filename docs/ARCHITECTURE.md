@@ -304,7 +304,7 @@ CREATE TABLE agent_sessions (
 );
 CREATE TABLE agent_runs (
   id bigserial PRIMARY KEY, session_id uuid REFERENCES agent_sessions(id),
-  trigger text NOT NULL,                       -- user_message | morning_briefing | post_run | ...
+  trigger text NOT NULL,                       -- user_message | morning_briefing | post_run | post_session | ...
   runner text NOT NULL, model text, status text NOT NULL,
   started_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz,
   cost_usd real, usage jsonb, error_kind text, error_detail text

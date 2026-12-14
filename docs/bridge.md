@@ -2,7 +2,8 @@
 
 `coach bridge run` connects a chat transport (Telegram) to the coding agent (through
 `thresy.runner`, any harness). It answers the athlete's messages, sends the morning briefing
-and post-run debriefs when the sync service reports new data, and delivers what the agent
+and debriefs of new sessions (runs unless `COACH_DEBRIEF_SPORTS` says otherwise) when the sync
+service reports new data, and delivers what the agent
 queues with `coach send`.
 
 | Package | Role |
@@ -130,7 +131,7 @@ Never the Telegram token, the read/write database URL or the Garmin credentials;
 to start when `COACH_AGENT_DATABASE_URL` equals `COACH_DATABASE_URL`.
 
 Prompts are short and name the playbook in the workspace to follow when the file exists
-(`playbooks/chat.md`, `playbooks/morning-briefing.md`, `playbooks/post-run.md`; for the last
+(`playbooks/chat.md`, `playbooks/morning-briefing.md`, `playbooks/post-session.md`; for the last
 two a one-line fallback instruction is used while the file is missing). Nothing per run goes
 into `system_append`. Example, a chat message:
 
@@ -182,14 +183,27 @@ messages are never held back.
   at trigger time; if HRV for the night is still missing then, the prompt says so.
 - When the agent cannot write it, the numbers-only briefing goes out (see Failures).
 
-### Post-run debrief
+### Debrief
 
-`new_activity` with `is_run` starts a debrief `COACH_BRIDGE_DEBRIEF_DELAY_S` (180 s) after the
-upload; each further upload restarts the delay, capped at `COACH_BRIDGE_DEBRIEF_MAX_WAIT_S`
-(900 s) after the first, so uploads in a row become one debrief. Other sports and runs that
-started more than `COACH_BRIDGE_DEBRIEF_MAX_AGE_H` (12 h) ago are skipped. If a briefing and a
-debrief are due at the same time they become one run and one message
-(`trigger = morning_briefing+post_run`).
+`new_activity` of a sport in `COACH_DEBRIEF_SPORTS` (default: `COACH_SPORTS`, whose default is
+`run`) starts a debrief `COACH_BRIDGE_DEBRIEF_DELAY_S` (180 s) after the upload; each further
+upload restarts the delay, capped at `COACH_BRIDGE_DEBRIEF_MAX_WAIT_S` (900 s) after the first,
+so uploads in a row become one debrief, also when they are of different sports (a ride and the
+run after it). The sport family comes from the event: its `sport` when it has one, a run when
+`is_run`, else Garmin's `type` through `thresy.sports` (the payload is `{activity_id, type,
+is_run}`). A multi-sport parent activity (triathlon, duathlon) has the family `multisport` and
+gets no debrief unless that is listed. Other sports are skipped (`bridge:not-debriefed:<sport>`,
+`:unknown` for an event that names no sport), and so are activities that started more than
+`COACH_BRIDGE_DEBRIEF_MAX_AGE_H` (12 h) ago. If a briefing and a debrief are due at the same time
+they become one run and one message (`trigger = morning_briefing+post_run`).
+
+The prompt names the sport and points to `playbooks/post-session.md`, which sends the coach on to
+the sport's own playbook: "Trigger: post-ride debrief. New ride uploaded: activity … (road_biking,
+started …, 42.1 km)." Runs read as before ("post-run debrief. New run uploaded: …"), swims give
+their distance in metres, sessions without a distance their minutes, and several sports together
+are "post-session debrief. New sessions uploaded: ride activity …; run activity …". The run's
+trigger in `agent_runs` stays `post_run` when every session is a run and is `post_session`
+otherwise.
 
 ### Notifications
 
@@ -314,10 +328,10 @@ handed on to the agent, for `coach analysis effort`), `COACH_SPORTS` (handed on 
 | `COACH_BRIDGE_BRIEFING_LATEST` | `14:00` | no briefing starts later |
 | `COACH_BRIDGE_NIGHT_END_EARLIEST` | `05:00` | a stored night ending earlier may be unfinished |
 | `COACH_BRIDGE_BRIEFING_SETTLE_S` | `180` | delay between a finished-looking night and the run |
-| `COACH_BRIDGE_DEBRIEF` | `true` | send post-run debriefs |
+| `COACH_BRIDGE_DEBRIEF` | `true` | send debriefs (of the sports in `COACH_DEBRIEF_SPORTS`) |
 | `COACH_BRIDGE_DEBRIEF_DELAY_S` | `180` | wait after an upload |
 | `COACH_BRIDGE_DEBRIEF_MAX_WAIT_S` | `900` | cap on that wait |
-| `COACH_BRIDGE_DEBRIEF_MAX_AGE_H` | `12` | older runs get no debrief |
+| `COACH_BRIDGE_DEBRIEF_MAX_AGE_H` | `12` | older sessions get no debrief |
 | `COACH_BRIDGE_NOTIFY_INTERVAL_H` | `12` | one notification per kind per interval |
 | `COACH_BRIDGE_SYNC_FAILED_THRESHOLD` | `1` | `sync_failed` events needed within the window |
 | `COACH_BRIDGE_SYNC_FAILED_WINDOW_H` | `6` | |
@@ -406,7 +420,7 @@ replaced by one "✓ <label>" button.
 ## What the workspace should provide
 
 - `AGENTS.md` (and `CLAUDE.md` = `@AGENTS.md`): who the coach is, the tools, the rules.
-- `playbooks/chat.md`, `playbooks/morning-briefing.md`, `playbooks/post-run.md`.
+- `playbooks/chat.md`, `playbooks/morning-briefing.md`, `playbooks/post-session.md`.
 - An `out/` directory for plots and files (the bridge creates `out/` and `inbox/` at start).
 - The playbooks may rely on: the prompt naming the trigger and date; `NO_REPLY` for "nothing to
   send"; `coach send` for plots and buttons; `coach sql` (and later analysis tools) for data;
