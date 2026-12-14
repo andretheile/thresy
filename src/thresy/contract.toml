@@ -74,6 +74,17 @@ views = [
     "wellness",     # wellness_daily without raw JSONB payloads + sleep_h
     "training_log", # one row per activity of every sport (sport family, distance_km, load, power), no personal columns
     "bikes",        # gear WHERE type is a bike + max_distance_km, total_distance_km (same columns as shoes)
+    # Optional (0.3.0, migration 0012): Garmin's own numbers from garmin_payloads, one row per
+    # calendar day (garmin_weather: per activity); empty when the feed is not synced. Garmin's
+    # estimates, no account or device ids (docs/garmin-views.md).
+    "garmin_training_readiness", # training readiness score, level, factors (wake-up calculation preferred)
+    "garmin_training_status",    # training status, ACWR, acute and chronic load, 4-week load balance
+    "garmin_race_predictions",   # predicted 5 km, 10 km, half and marathon times in seconds
+    "garmin_vo2max",             # daily VO2max (run, ride; rounded and precise), fitness age
+    "garmin_scores",             # endurance score and hill score
+    "garmin_thresholds",         # lactate threshold heart rate and speed, running and cycling FTP, by date
+    "garmin_weather",            # activity weather: air temperature (and in °C), dew point, humidity, wind; no position
+    "body_weight",               # Garmin weigh-ins: the last of each day in kg (personal)
 ]
 # Underlying tables (dashboards should prefer the views above where available).
 tables = [
@@ -209,6 +220,122 @@ bikes = [
     "total_activities",
     "notes",
     "updated_at",
+]
+# The Garmin views of migration 0012, every column in order (docs/garmin-views.md).
+garmin_training_readiness = [
+    "calendar_date",
+    "score",
+    "level",
+    "feedback_short",
+    "feedback_long",
+    "input_context",
+    "timestamp_local",
+    "sleep_score",
+    "sleep_factor_pct",
+    "sleep_factor",
+    "sleep_history_factor_pct",
+    "sleep_history_factor",
+    "recovery_time_min",
+    "recovery_factor_pct",
+    "recovery_factor",
+    "recovery_time_change",
+    "hrv_weekly_avg",
+    "hrv_factor_pct",
+    "hrv_factor",
+    "acute_load",
+    "acwr_factor_pct",
+    "acwr_factor",
+    "stress_history_factor_pct",
+    "stress_history_factor",
+    "valid_sleep",
+    "fetched_at",
+]
+garmin_training_status = [
+    "calendar_date",
+    "status_code",
+    "status",
+    "status_feedback",
+    "sport",
+    "since_date",
+    "training_paused",
+    "acwr",
+    "acwr_pct",
+    "acwr_status",
+    "acute_load",
+    "chronic_load",
+    "chronic_load_min",
+    "chronic_load_max",
+    "fitness_trend",
+    "fitness_trend_sport",
+    "load_aerobic_low",
+    "load_aerobic_low_min",
+    "load_aerobic_low_max",
+    "load_aerobic_high",
+    "load_aerobic_high_min",
+    "load_aerobic_high_max",
+    "load_anaerobic",
+    "load_anaerobic_min",
+    "load_anaerobic_max",
+    "load_balance_feedback",
+]
+garmin_race_predictions = [
+    "calendar_date",
+    "time_5k_s",
+    "time_10k_s",
+    "time_half_s",
+    "time_marathon_s",
+    "fetched_at",
+]
+garmin_vo2max = [
+    "calendar_date",
+    "run_vo2max",
+    "run_vo2max_precise",
+    "ride_vo2max",
+    "ride_vo2max_precise",
+    "fitness_age",
+]
+garmin_scores = [
+    "calendar_date",
+    "endurance_score",
+    "endurance_classification",
+    "hill_score",
+    "hill_strength",
+    "hill_endurance",
+    "hill_classification",
+]
+garmin_thresholds = [
+    "calendar_date",
+    "lt_hr_bpm",
+    "lt_speed_mps",
+    "lt_speed_raw",
+    "lt_hr_ride_bpm",
+    "run_ftp_w",
+    "ride_ftp_w",
+    "ride_ftp_stale",
+]
+garmin_weather = [
+    "activity_id",
+    "issued_at",
+    "temp_unit",
+    "temp",
+    "apparent_temp",
+    "dew_point",
+    "temp_c",
+    "apparent_temp_c",
+    "dew_point_c",
+    "humidity_pct",
+    "wind_speed",
+    "wind_gust",
+    "wind_direction_deg",
+    "wind_compass",
+    "weather",
+    "fetched_at",
+]
+body_weight = [
+    "calendar_date",
+    "weight_kg",
+    "source_type",
+    "fetched_at",
 ]
 
 [commands]

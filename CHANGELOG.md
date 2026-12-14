@@ -7,6 +7,23 @@ change behaviour).
 
 ## [Unreleased]
 
+### Added
+
+- Typed views over Garmin's own numbers (migration 0012, optional, docs/garmin-views.md): `garmin_training_readiness`, `garmin_training_status`, `garmin_race_predictions`, `garmin_vo2max`, `garmin_scores`, `garmin_thresholds`, `garmin_weather` and `body_weight`. They read payloads stored by 0.2.0 and by this version alike.
+- `coach analysis garmin-status [--days N] [--date D]`: Garmin's training status, ACWR and load, load balance, readiness, VO2max, endurance and hill score, race predictions, lactate threshold and FTP, each with its date and change, each marked as Garmin's estimate.
+- `coach analysis readiness`: Garmin's training readiness with its main factors and against its own 60-day median (`garmin_readiness`).
+- `coach analysis predict`: Garmin's own prediction for 5 km, 10 km, half and marathon beside thresy's (`garmin_prediction`), never part of the fit.
+- `coach analysis fitness`: Garmin's daily VO2max with one decimal, endurance score and hill score per month (`vo2max_precise`, `endurance_score`, `hill_score`); the text adds their columns only when there are values.
+- `coach analysis heat` and `efficiency --heat-adjust`: the air temperature of Garmin's activity weather when the watch recorded none (`temp_used: weather`), and `--temp-source weather`.
+- `thresy.analysis.garmin_views.body_weight(conn, day)`: the nearest weigh-in within 30 days, for W/kg.
+- `coach sync scrub [--dry-run]`: applies the identity rules to payloads already stored. Run it once after upgrading (`docker compose run --rm sync coach sync scrub`).
+
+### Changed
+
+- Garmin payloads lose account ids (`userProfilePK`, `userId`, `ownerId`, …) and device ids (`deviceId`) before storing; maps keyed by device id get the keys `device`, `device_2`, … (primary training device first).
+- `coach analysis readiness --json`: `garmin_readiness` replaces `garmin` (always null) and `garmin_note`; the text's last line shows Garmin's readiness or "none stored for DATE".
+- `coach analysis heat`: `no_temperature` has `in_weather`, and its `way_forward` names `--temp-source weather` or the backfill (`--activity-feeds`) instead of saying thresy does not read the weather yet; JSON has `temp_used`.
+
 ## [0.2.0] - 2026-12-14
 
 Thresy stores and evaluates rides, swims, hikes and the other sports Garmin records, not only
