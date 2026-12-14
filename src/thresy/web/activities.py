@@ -19,6 +19,7 @@ from markupsafe import Markup
 
 from thresy import sports
 from thresy.analysis.data import Activity
+from thresy.analysis.output import speed_fields
 from thresy.web import charts, pages
 from thresy.web.i18n import Lang
 from thresy.web.pages import FULL_W, PHONE_W, shell, sport_filters, sport_name
@@ -30,6 +31,9 @@ ASCENT_SPORTS = frozenset({sports.RUN, sports.RIDE, sports.WALK, sports.SKI})
 """Families whose ascent is worth a column."""
 SMOOTH_S = 30
 """Speed, power and cadence are averaged over this many seconds before binning."""
+NOTE_CHARS = 60
+"""A logged session's note is shown in the list up to this length; a longer one is left out
+(the coach has it, ``coach manual list``)."""
 
 
 def _time(row: dict[str, Any] | Activity) -> float | None:
@@ -41,8 +45,24 @@ def _time(row: dict[str, Any] | Activity) -> float | None:
 
 def _speed_text(lang: Lang, speed: float | None, sport: str) -> str | None:
     """``4:35 /km``, ``28.4 km/h``, ``1:52 /100 m``; None for a family shown by time."""
+    if sport == sports.SWIM:
+        pace = swim_pace(speed)
+        return f"{lang.pace(pace)} /100 m" if pace else None
     shown = lang.speed(speed, sport)
     return f"{shown[0]} {shown[1]}" if shown else None
+
+
+def swim_pace(speed: float | None) -> float | None:
+    """Seconds per 100 m as ``coach analysis activity`` reports a swim (rounded to a tenth
+    before the page rounds it to the second), so the list and the swim's page show the same
+    pace."""
+    return speed_fields(speed, sports.SWIM).get("pace_s_per_100m")
+
+
+def logged_name(lang: Lang, r: dict[str, Any]) -> str:
+    """A logged session by the athlete's word for it (``Bouldering``), else its sport."""
+    kind = (r.get("logged_kind") or "").strip()
+    return kind[:1].upper() + kind[1:] if kind else sport_name(lang, r["sport"])
 
 
 # -- the list -----------------------------------------------------------------------------------
@@ -55,7 +75,9 @@ def session_row(r: dict[str, Any], lang: Lang, today: date, *, show_sport: bool)
     t = _time(r)
     dist = r["distance_m"]
     by_distance = sport in DISTANCE_SPORTS and bool(dist)
-    if not by_distance:
+    if not by_distance and r.get("manual"):
+        big, unit = lang.hm_short(r["duration_s"]), "h"  # logged in whole minutes
+    elif not by_distance:
         big, unit = lang.clock(r["duration_s"] or t), ""
     elif sport == sports.SWIM:
         big, unit = lang.int(dist), "m"
@@ -65,9 +87,14 @@ def session_row(r: dict[str, Any], lang: Lang, today: date, *, show_sport: bool)
     if by_distance:
         if sport != sports.RUN:
             facts.append(lang.clock(t))
-        speed = _speed_text(lang, dist / t if dist and t else None, sport)
-        if speed:
-            facts.append(speed)
+        speed = r.get("swim_speed_mps") or (dist / t if dist and t else None)
+        speed_text = _speed_text(lang, speed, sport)
+        if speed_text:
+            facts.append(speed_text)
+    manual = bool(r.get("manual"))
+    if manual and r.get("rpe") is not None:
+        facts.append(lang.t("rpe_value", rpe=r["rpe"]))
+        facts.append(lang.t("srpe_value", load=lang.int(r["srpe_load"])))
     if r.get("avg_power_w") and sport == sports.RIDE:
         facts.append(f"{lang.int(r['avg_power_w'])} W")
     if r.get("avg_hr"):
@@ -76,16 +103,18 @@ def session_row(r: dict[str, Any], lang: Lang, today: date, *, show_sport: bool)
         facts.append(f"+{lang.int(r['elev_gain_m'])} m")
     day = r["local_date"]
     start = r.get("start_local")
+    note = (r.get("note") or "").strip() if manual else ""
     return {
         "id": r["id"],
         "kind": "run" if sport == sports.RUN else "activity",
-        "manual": r.get("manual", False),
+        "manual": manual,
+        "note": note if note and len(note) <= NOTE_CHARS else None,
         "day": day.day,
         "month": lang.month(day.month, short=True),
         "date_text": lang.date(day, today=today),
         "weekday": lang.weekday(day, short=True),
         "start": start.strftime("%H:%M") if start else "",
-        "name": r.get("name") or sport_name(lang, sport),
+        "name": logged_name(lang, r) if manual else r.get("name") or sport_name(lang, sport),
         "sport": sport,
         "sport_label": sport_name(lang, sport) if show_sport else None,
         "facts": facts,

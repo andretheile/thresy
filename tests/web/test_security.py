@@ -79,6 +79,7 @@ SPORT_URLS = (
     "/activities",
     "/activities?sport=ride&year=2030",
     "/activities?sport=run",
+    "/activities?sport=climb",  # logged in chat: no page of their own
     "/activities/7200031",  # the demo athlete's last pool swim
     "/activities/7200032",  # a ride on the trainer, with power
     "/activities/7200029",  # a ride outdoors

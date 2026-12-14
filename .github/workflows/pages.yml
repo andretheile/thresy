@@ -1,5 +1,5 @@
-# Builds and publishes the synthetic interactive demo (Telegram showcase + 59-page web dashboard)
-# to GitHub Pages. Uses no secrets and no personal data; reproduces locally with:
+# Builds and publishes the synthetic interactive demo (Telegram showcase + every page of the web
+# dashboard) to GitHub Pages. Uses no secrets and no personal data; reproduces locally with:
 #
 #   uv run python docs/demo/build.py --out _site
 name: Pages demo

@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import re
 import xml.etree.ElementTree as ET
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -223,10 +224,13 @@ def test_activities_list(full: DemoSource) -> None:
     ctx = activities.activities_page(full, EN, None, None)
     assert ctx is not None
     assert ctx["title"] == "Activities in 2030"
-    assert [f["sport"] for f in ctx["filters"]] == [None, "run", "ride", "swim", "walk", "strength"]
+    assert [f["sport"] for f in ctx["filters"]] == [
+        None, "run", "ride", "swim", "walk", "climb", "strength", "mobility",
+    ]  # fmt: skip
     rows = [r for m in ctx["months"] for r in m["rows"]]
     assert {r["kind"] for r in rows} == {"run", "activity"}
     assert all(r["sport_label"] for r in rows)
+    assert {r["name"] for r in rows if r["manual"]} == {"Bouldering", "Gym", "Yoga"}
     rides = activities.activities_page(full, EN, "ride", 2029)
     assert rides is not None and rides["title"] == "Rides in 2029"
     assert all(r["sport_label"] is None for m in rides["months"] for r in m["rows"])
@@ -234,6 +238,79 @@ def test_activities_list(full: DemoSource) -> None:
     runs = activities.activities_page(full, EN, "run", None)
     assert runs is not None and runs["template"] == "runs.html"
     assert activities.activities_page(full, EN, "curling", None) is None
+
+
+def logged_rows(source: DemoSource) -> list[dict[str, Any]]:
+    ctx = activities.activities_page(source, EN, None, 2030)
+    assert ctx is not None
+    return [r for m in ctx["months"] for r in m["rows"] if r["manual"]]
+
+
+def test_logged_sessions_in_the_list(full: DemoSource) -> None:
+    """Sessions logged in chat: their kind, time, RPE and sRPE, a short note, no page."""
+    rows = logged_rows(full)
+    bouldering = next(r for r in rows if r["name"] == "Bouldering")
+    assert bouldering["id"] is None and bouldering["unit"] == "h"
+    assert bouldering["facts"][0].startswith("RPE ") and bouldering["facts"][1].startswith("sRPE ")
+    gym = next(r for r in rows if r["name"] == "Gym")
+    assert gym["facts"] == [] and gym["big"] == "0:55"  # not rated: no RPE, no sRPE
+    yoga = next(r for r in rows if r["name"] == "Yoga")
+    assert yoga["facts"] == ["RPE 3", "sRPE 150"] and yoga["note"] == "Hips and hamstrings"
+    long_note = next(m for m in full.data.manual if len(m["note"] or "") > activities.NOTE_CHARS)
+    shown = {r["note"] for r in rows}
+    assert long_note["note"] not in shown and "Slab & overhang circuit" in shown
+    html = render_context(activities.activities_page(full, EN, None, 2030))
+    assert "Slab &amp; overhang circuit" in html  # escaped
+    # no link and no chevron on a logged row
+    item = html[html.index("Hips and hamstrings") - 1200 : html.index("Hips and hamstrings")]
+    item = item[item.rindex("<li>") :]
+    assert "href=" not in item and "chev" not in item
+
+
+def test_a_logged_note_is_escaped(full: DemoSource) -> None:
+    source = DemoSource("full", "en")
+    note = {**source.data.manual[-1], "note": "<b>hard</b> & <script>x</script>"}
+    source.data = replace(source.data, manual=[*source.data.manual[:-1], note])
+    html = render_context(activities.activities_page(source, EN, "climb", None))
+    assert "&lt;b&gt;hard&lt;/b&gt; &amp; &lt;script&gt;x&lt;/script&gt;" in html
+    assert "<script>x" not in html
+
+
+def test_a_swim_has_one_pace(full: DemoSource) -> None:
+    """The list shows the pace of the swim's page: over the active lengths when there are
+    lengths, else distance over moving time."""
+    ctx = activities.activities_page(full, EN, "swim", None)
+    assert ctx is not None
+    rows = [r for m in ctx["months"] for r in m["rows"]]
+    assert rows
+    for row in rows:
+        page = activities.activity_page(full, EN, row["id"])
+        assert page is not None
+        hero = page["hero"][2]
+        assert f"{hero['value']} {hero['unit']}" in row["facts"], row["id"]
+    swim = next(a for a in full.data.activities if a["id"] == rows[0]["id"])
+    without = DemoSource("full", "en")
+    lengths = {k: v for k, v in without.data.lengths.items() if k != swim["id"]}
+    without.data = replace(without.data, lengths=lengths)
+    row = activities.activities_page(without, EN, "swim", None)["months"][0]["rows"][0]
+    t = swim["moving_s"] or swim["duration_s"]
+    assert EN.pace(activities.swim_pace(swim["distance_m"] / t)) + " /100 m" in row["facts"]
+
+
+def test_a_workout_done_by_a_logged_session(full: DemoSource) -> None:
+    ctx = pages.overview_page(full, EN, coach_name="Thresy")
+    monday = ctx["week"]["days"][0]
+    bouldering = next(w for w in monday["workouts"] if w["title"] == "Bouldering")
+    assert bouldering["status"] == "done" and bouldering["manual_id"]
+    logged = next(m for m in full.data.manual if m["id"] == bouldering["manual_id"])
+    line = f"Bouldering · {EN.hm_short(logged['duration_s'])} h · RPE {logged['rpe']}"
+    assert monday["logged"] == [line]
+    html = Renderer(EN).render("overview.html", ctx)
+    assert f"{line} (logged)" in html
+    counts = {r["label"]: r["value"] for r in pages.data_page(full, EN)["count_rows"]}
+    assert counts[EN.t("count_logged")] == str(len(full.data.manual))
+    climbs = sum(1 for m in full.data.manual if m["sport"] == "climb")
+    assert f"Climbing {climbs}" in counts[EN.t("count_sports")]
 
 
 def test_runner_sees_the_pages_of_0_2_0(new: DemoSource) -> None:
@@ -253,7 +330,13 @@ def test_overview_hours_by_sport(full: DemoSource) -> None:
     assert [x["key"] for x in sport["legend"]] == ["run", "ride", "swim", "other"]
     assert "Walk" in sport["legend"][-1]["inside"] and "Strength" in sport["legend"][-1]["inside"]
     assert len(sport["table"]) == 12 and sport["columns"][0] == "Run"
-    assert {x["name"] for x in sport["this_week"]} == {"Run", "Ride", "Swim"}
+    assert {x["name"] for x in sport["this_week"]} == {"Run", "Ride", "Swim", "Climb"}
+    assert "Climb" in sport["legend"][-1]["inside"] and "Mobility" in sport["legend"][-1]["inside"]
+    # bouldering is logged in chat: the table and a note say how much of the time that is
+    assert sport["logged_total"] and all(row["logged"] for row in sport["table"])
+    monday = full.today() - timedelta(days=full.today().weekday())
+    this_week = sum(m["duration_s"] for m in full.data.manual if m["date"] >= monday)
+    assert sport["table"][-1]["logged"] == EN.hm_short(this_week)
     html = render_all(full, EN)["today"]
     assert esc(EN.t("sport_hours")) in html and "bar-sport s-ride" in html
     assert 'href="/activities"' in html
@@ -392,9 +475,9 @@ def test_debriefs_are_named_by_what_they_cover(trigger: str, labels: dict[str, s
     for code, label in labels.items():
         source = DemoSource("full", code)
         latest = max(m["ts"] for m in source.data.messages)
-        source.data.messages.append(
-            {"ts": latest + timedelta(hours=1), "text": "A steady swim.", "trigger": trigger}
-        )
+        debrief = {"ts": latest + timedelta(hours=1), "text": "A steady swim.", "trigger": trigger}
+        # a copy: the demo's data is cached and shared
+        source.data = replace(source.data, messages=[*source.data.messages, debrief])
         coach = pages.overview_page(source, Lang.get(code), coach_name="Thresy")["coach"]
         assert coach["kind"] == label and coach["short"] == "A steady swim."
 

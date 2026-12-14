@@ -130,6 +130,7 @@
       <span class="what">
         <span class="name">{{ r.name }}</span><span class="sr-only">{{ r.date_text }}</span>
         <span class="facts"><span class="when">{{ r.weekday }}{% if r.start %} {{ r.start }}{% endif %}</span>{% if r.sport_label %}<span>{{ r.sport_label }}</span>{% endif %}{% if r.manual %}<span title="{{ L.t('logged_session_long') }}">{{ L.t("logged_session") }}</span>{% endif %}{% for f in r.facts %}<span>{{ f }}</span>{% endfor %}</span>
+        {% if r.note %}<span class="note">{{ r.note }}</span>{% endif %}
       </span>
       <span class="km">{{ r.big }}{% if r.unit %}<span class="u">{{ r.unit }}</span>{% endif %}</span>
       {% if not r.manual %}{{ icon("chevron", "chev") }}{% endif %}

@@ -89,9 +89,10 @@
             {% if not d.workouts and not d.runs %}<span class="title rest">{{ L.t("today_nothing") }}</span>{% endif %}
           </span>
           <span>{% for w in d.workouts %}{{ m.status_badge(w) }}{% endfor %}</span>
-          {% if d.runs or (d.workouts and d.workouts[0].target) %}
+          {% if d.runs or d.logged or (d.workouts and d.workouts[0].target) %}
           <span class="sub">
-            {% if d.runs %}{% for r in d.runs %}<span class="ran">{% call m.link(url("run", id=r.id)) %}{{ r.km }} km{% endcall %} · {{ r.pace }} /km</span>{% if not loop.last %} · {% endif %}{% endfor %}
+            {% if d.runs or d.logged %}{% for r in d.runs %}<span class="ran">{% call m.link(url("run", id=r.id)) %}{{ r.km }} km{% endcall %} · {{ r.pace }} /km</span>{% if not loop.last or d.logged %} · {% endif %}{% endfor %}
+            {%- for x in d.logged %}<span class="ran" title="{{ L.t('logged_session_long') }}">{{ x }} ({{ L.t("logged_session") }})</span>{% if not loop.last %} · {% endif %}{% endfor %}
             {% elif d.workouts[0].target %}{{ d.workouts[0].target|join(" · ") }}{% endif %}
           </span>
           {% endif %}
@@ -206,11 +207,12 @@
       <ul class="legend">
         {% for s in sport.legend %}<li><i class="sw sw-s-{{ s.key }}"></i>{{ s.name }}{% if s.inside %} <span class="faint">({{ s.inside }})</span>{% endif %}</li>{% endfor %}
       </ul>
+      {% if sport.logged_total %}<p class="chart-note">{{ L.t("sport_logged_note", time=sport.logged_total) }}</p>{% endif %}
       <details class="table-view">
         <summary>{{ L.t("show_table") }}</summary>
         <div class="table-wrap"><table>
-          <thead><tr><th class="l">{{ L.t("col_week") }}</th>{% for c in sport.columns %}<th>{{ c }}</th>{% endfor %}<th>{{ L.t("col_total") }}</th></tr></thead>
-          <tbody>{% for r in sport.table %}<tr><td class="l">{{ r.week }}</td>{% for c in r.cells %}<td>{{ c }}</td>{% endfor %}<td>{{ r.total }}</td></tr>{% endfor %}</tbody>
+          <thead><tr><th class="l">{{ L.t("col_week") }}</th>{% for c in sport.columns %}<th>{{ c }}</th>{% endfor %}<th>{{ L.t("col_total") }}</th>{% if sport.logged_total %}<th>{{ L.t("col_logged") }}</th>{% endif %}</tr></thead>
+          <tbody>{% for r in sport.table %}<tr><td class="l">{{ r.week }}</td>{% for c in r.cells %}<td>{{ c }}</td>{% endfor %}<td>{{ r.total }}</td>{% if sport.logged_total %}<td>{{ r.logged }}</td>{% endif %}</tr>{% endfor %}</tbody>
         </table></div>
       </details>
     </section>

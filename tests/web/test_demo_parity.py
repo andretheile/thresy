@@ -166,7 +166,7 @@ def test_sports(sources: Any) -> None:
     assert dbs.sport_counts() == demo.sport_counts()
     assert len(demo.sport_counts()) >= 5
     assert normalise(dbs.sport_weeks(today, 12)) == normalise(demo.sport_weeks(today, 12))
-    for sport in (None, "run", "ride", "swim", "walk", "strength", "climb"):
+    for sport in (None, "run", "ride", "swim", "walk", "strength", "climb", "mobility"):
         assert normalise(dbs.activity_years(sport)) == normalise(demo.activity_years(sport))
         since = date(today.year, 1, 1)
         a, b = dbs.sessions(sport, since, today), demo.sessions(sport, since, today)
@@ -183,6 +183,36 @@ def test_sports(sources: Any) -> None:
     extras = demo.sport_extras(swim.id)
     assert normalise(dbs.swim(swim, extras)) == normalise(demo.swim(swim, extras))
     assert normalise(dbs.gear()) == normalise(demo.gear())
+
+
+def test_logged_sessions(sources: Any) -> None:
+    """Sessions logged in chat (manual_sessions, training_log rows with source 'manual'): in
+    the lists with kind, RPE, sRPE and note, in the hours by sport, the counts and the plan."""
+    dbs, demo = sources
+    today = demo.today()
+    rows = [r for r in dbs.sessions(None, date(today.year, 1, 1), today) if r["manual"]]
+    assert len(rows) == len(demo.data.manual)
+    assert {r["sport"] for r in rows} == {"climb", "strength", "mobility"}
+    assert all(r["id"] is None and r["manual_id"] for r in rows)
+    unrated = next(r for r in rows if r["rpe"] is None)
+    assert unrated["srpe_load"] is None and unrated["logged_kind"] == "gym"
+    rated = next(r for r in rows if r["rpe"] is not None)
+    assert rated["srpe_load"] == rated["rpe"] * rated["duration_s"] / 60
+    weeks = dbs.sport_weeks(today, 12)
+    logged_s = sum(
+        m["duration_s"] for m in demo.data.manual if m["date"] >= weeks["weeks"][0]["from"]
+    )
+    assert sum(w["manual_sessions"] for w in weeks["weeks"]) == len(demo.data.manual)
+    climb = sum(
+        p["time_s"] for w in weeks["weeks"] for p in w["per_sport"] if p["sport"] == "climb"
+    )
+    assert 0 < climb <= logged_s
+    assert dbs.counts()["logged"] == demo.counts()["logged"] == len(demo.data.manual)
+    monday = today - timedelta(days=today.weekday())
+    week = dbs.plan_week(monday, 1, today)
+    done = [w for d in week["days"] for w in d["workouts"] if w["manual_id"]]
+    assert [w["status"] for w in done] == ["done"]
+    assert week["totals"]["manual_sessions"] == 1
 
 
 def test_records_and_summary_of_a_ride(sources: Any) -> None:
@@ -208,6 +238,8 @@ SPORT_PAGES = {
     "rides": "ride",
     "swims": "swim",
     "strength": "strength",
+    "climbing": "climb",
+    "mobility": "mobility",
     "indoor_cycling": None,
     "road_biking": None,
     "lap_swimming": None,

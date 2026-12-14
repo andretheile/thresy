@@ -23,7 +23,7 @@ import math
 import random
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
-from functools import lru_cache
+from functools import lru_cache, reduce
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -33,6 +33,7 @@ import pandas as pd
 from thresy.analysis.adherence import default_sport
 from thresy.analysis.data import Activity, ascent_descent, prepare, smooth_altitude
 from thresy.analysis.segments import SegmentDef
+from thresy.tools.manual import session_dict
 
 DEMO_NOW = datetime(2030, 4, 18, 7, 46, tzinfo=UTC)
 """A Thursday morning: the plan of the week is half done, last night has synced."""
@@ -466,6 +467,7 @@ class DemoData:
     sessions: dict[int, SessionSpec] = field(default_factory=dict)
     lengths: dict[int, list[dict[str, Any]]] = field(default_factory=dict)
     gear: list[dict[str, Any]] = field(default_factory=list)
+    manual: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def today(self) -> date:
@@ -1139,6 +1141,99 @@ def _build_sports(data: DemoData) -> None:
     data.activities.sort(key=lambda a: (a["start_utc"], a["id"]))
 
 
+LOGGED = {
+    "en": {
+        "bouldering": "bouldering",
+        "gym": "gym",
+        "yoga": "yoga",
+        "plan": "Bouldering",
+        "plan_text": "Easy moves on the slab, a few problems in the cave; stop while fresh.",
+        "notes": [
+            "Slab & overhang circuit",
+            "Projected the blue problem in the cave",
+            "Long evening with friends: warmed up on the easy wall, three goes at the roof"
+            " problem, fingers done after that, so no campus board today",
+        ],
+        "yoga_note": "Hips and hamstrings",
+    },
+    "de": {
+        "bouldering": "Bouldern",
+        "gym": "Kraftraum",
+        "yoga": "Yoga",
+        "plan": "Bouldern",
+        "plan_text": "Lockere Züge an der Platte, ein paar Boulder in der Höhle; frisch aufhören.",
+        "notes": [
+            "Platte & Überhang im Wechsel",
+            "Den blauen Boulder in der Höhle projektiert",
+            "Langer Abend mit Freunden: an der leichten Wand aufgewärmt, drei Versuche am Dach,"
+            " danach waren die Finger durch, also heute kein Campusboard",
+        ],
+        "yoga_note": "Hüfte und hintere Oberschenkel",
+    },
+}
+"""What the demo athlete calls its logged sessions, in its own words (``kind`` and ``note``)."""
+
+
+def _build_manual(data: DemoData) -> None:
+    """Sessions the demo athlete logged in chat, without the watch (``coach manual add``):
+    bouldering most Monday evenings with RPE 6-8, one gym session it did not rate and one yoga
+    session, from their own random stream. This week's bouldering fulfilled a planned workout
+    (``coach plan done --manual``)."""
+    words = LOGGED[data.lang]
+    rng = random.Random(SEED + 3)
+    today = data.today
+    this_monday = today - timedelta(days=today.weekday())
+    monday = this_monday - timedelta(weeks=SPORT_WEEKS - 1)
+    rows: list[tuple[date, time, str, str, int, int | None, str | None]] = []
+    for week in range(SPORT_WEEKS):
+        day = monday + timedelta(weeks=week)
+        if day != this_monday and rng.random() > 0.85:
+            continue
+        minutes = rng.randrange(75, 110, 5)
+        rpe = rng.choice([6, 7, 8])
+        # a short note now and then, one too long for the list
+        note = {0: words["notes"][0], 4: words["notes"][2], 8: words["notes"][1]}.get(len(rows))
+        rows.append(
+            (day, time(19, rng.choice([0, 15, 30])), "climb", "bouldering", minutes, rpe, note)
+        )
+    rows.append((date(2030, 3, 28), time(12, 15), "strength", "gym", 55, None, None))
+    rows.append((date(2030, 4, 7), time(17, 0), "mobility", "yoga", 50, 3, words["yoga_note"]))
+    rows.sort()
+    for n, (day, clock, sport, kind, minutes, rpe, note) in enumerate(rows, start=1):
+        data.manual.append(
+            {
+                "id": n,
+                "date": day,
+                "start_time": clock,
+                "sport": sport,
+                "kind": words[kind],
+                "duration_s": minutes * 60,
+                "distance_m": None,
+                "rpe": rpe,
+                "note": note,
+                "created_at": datetime.combine(day, clock, tzinfo=UTC) + timedelta(hours=3),
+            }
+        )
+    linked = next(m for m in data.manual if m["date"] == this_monday)
+    created = datetime.combine(this_monday - timedelta(days=3), time(18, 0), tzinfo=UTC)
+    data.workouts.append(
+        {
+            "id": max((w["id"] for w in data.workouts), default=0) + 1,
+            "date": this_monday,
+            "title": words["plan"],
+            "kind": "technique",
+            "description": words["plan_text"],
+            "target": {"duration_min": 90},
+            "status": "done",
+            "activity_id": None,
+            "created_at": created,
+            "updated_at": linked["created_at"],
+            "sport": "climb",
+            "manual_id": linked["id"],
+        }
+    )
+
+
 def _build_gear(data: DemoData) -> None:
     """Shoes and bikes as Garmin Connect keeps them (invented makes and models)."""
 
@@ -1235,7 +1330,7 @@ def _build_plan(data: DemoData, schedule: list[tuple[date, str, float, int | Non
                 "created_at": created,
                 "updated_at": created,
                 "sport": default_sport(PLAN_KIND.get(kind, "other")),
-                "manual_id": None,  # the demo athlete logs no sessions by hand
+                "manual_id": None,
             }
         )
         wid += 1
@@ -1722,6 +1817,7 @@ def build(scenario: str = "full", lang: str = "en") -> DemoData:
     _build_state(data)
     _build_sports(data)
     _build_gear(data)
+    _build_manual(data)
     _complete(data)
     if scenario == "trouble":
         _make_trouble(data)
@@ -1891,22 +1987,17 @@ class DemoSource:
 
     # running -------------------------------------------------------------------------------------
 
+    def _logged(self, start: date, end: date) -> list[dict[str, Any]]:
+        return [m for m in self.data.manual if start <= m["date"] <= end]
+
     def _totals(self, start: date, end: date) -> dict[str, Any]:
+        """``thresy.analysis.weeks`` for runs: the runs and the runs logged by hand."""
+        from thresy.analysis import weeks
+
         rows = [a for a in self.data.activities if a["is_run"] and start <= a["local_date"] <= end]
-        distance = sum(a["distance_m"] or 0 for a in rows)
-        longest = max((a["distance_m"] for a in rows if a["distance_m"]), default=None)
-        return {
-            "from": start,
-            "to": end,
-            "runs": len(rows),
-            "distance_km": round(distance / 1000, 1),
-            "time_s": round(sum((a["moving_s"] or a["duration_s"] or 0) for a in rows)),
-            "ascent_m": round(sum(a["elev_gain_m"] or 0 for a in rows)),
-            "longest_km": round(longest / 1000, 1) if longest else None,
-            "manual_sessions": 0,
-            "srpe_load": None,  # nothing rated: the demo athlete logs no sessions by hand
-            "without_rpe": 0,
-        }
+        logged = [m for m in self._logged(start, end) if m["sport"] == "run"]
+        row = weeks._add(_activity_sums(rows), _logged_sums(logged))
+        return {"from": start, "to": end, **weeks._values(row)}
 
     def weeks(self, today: date, n_weeks: int) -> dict[str, Any]:
         monday = today - timedelta(days=today.weekday())
@@ -1937,9 +2028,17 @@ class DemoSource:
         workouts.sort(key=lambda w: (w["date"], w["id"]))
         acts = [a for a in self.data.activities if monday <= a["local_date"] <= last]
         linked: dict[int, list[int]] = {}
+        linked_manual: dict[int, list[int]] = {}
         for w in workouts:
             if w["activity_id"]:
                 linked.setdefault(w["activity_id"], []).append(w["id"])
+            if w["manual_id"]:
+                linked_manual.setdefault(w["manual_id"], []).append(w["id"])
+        logged = sorted(
+            self._logged(monday, last),
+            key=lambda m: (m["date"], m["start_time"] is None, m["start_time"] or time(), m["id"]),
+        )
+        manual = [session_dict(m, linked_manual.get(m["id"], [])) for m in logged]
         days = []
         for offset in range((last - monday).days + 1):
             day = monday + timedelta(days=offset)
@@ -1972,7 +2071,7 @@ class DemoSource:
                     "date": day,
                     "workouts": [w for w in workouts if w["date"] == day],
                     "activities": items,
-                    "manual": [],
+                    "manual": [m for m in manual if m["date"] == day],
                 }
             )
         counted = [w for w in workouts if w["status"] != "moved"]
@@ -1996,8 +2095,8 @@ class DemoSource:
             "run_time_s": round(sum((a["time_s"] or 0) for a in runs)),
             "run_ascent_m": round(sum((a["elev_gain_m"] or 0) for a in runs)),
             "other_activities": len(all_acts) - len(runs),
-            "manual_sessions": 0,
-            "manual_time_s": 0,
+            "manual_sessions": len(manual),
+            "manual_time_s": round(sum(m["duration_s"] for m in manual)),
         }
         return {"from": monday, "to": last, "today": today, "days": days, "totals": totals}
 
@@ -2128,63 +2227,61 @@ class DemoSource:
             "first_run": min((a["local_date"] for a in runs), default=None),
             "last_run": max((a["local_date"] for a in runs), default=None),
             "nights": sum(1 for w in self.data.wellness.values() if w["sleep_s"]),
+            "logged": len(self.data.manual),
         }
 
     # every sport ---------------------------------------------------------------------------------
 
     def sport_counts(self) -> dict[str, int]:
         counts: dict[str, int] = {}
-        for a in self.data.activities:
+        for a in [*self.data.activities, *self.data.manual]:
             counts[a["sport"]] = counts.get(a["sport"], 0) + 1
         return dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
 
     def _sport_totals(self, start: date, end: date) -> dict[str, Any]:
-        """``thresy.analysis.weeks`` with ``by_sport`` over every family."""
+        """``thresy.analysis.weeks`` with ``by_sport`` over every family, logged sessions
+        included."""
+        from thresy.analysis import weeks
+        from thresy.analysis.load_common import add_srpe
+
         groups: dict[str, list[dict[str, Any]]] = {}
         for a in self.data.activities:
             if start <= a["local_date"] <= end:
                 groups.setdefault(a["sport"], []).append(a)
-
-        def sums(rows: list[dict[str, Any]]) -> dict[str, Any]:
-            dists = [a["distance_m"] for a in rows if a["distance_m"] is not None]
-            return {
-                "runs": len(rows),
-                "distance_m": float(sum(dists)),
-                "time_s": float(sum(_time_s(a) or 0 for a in rows)),
-                "ascent_m": float(sum(a["elev_gain_m"] or 0 for a in rows)),
-                "longest_m": max(dists, default=None),
-            }
-
-        def values(r: dict[str, Any]) -> dict[str, Any]:
-            return {
-                "runs": int(r["runs"]),
-                "distance_km": round(r["distance_m"] / 1000, 1),
-                "time_s": round(r["time_s"]),
-                "ascent_m": round(r["ascent_m"]),
-                "longest_km": round(r["longest_m"] / 1000, 1) if r["longest_m"] else None,
-            }
-
-        rows = [{"sport": sport, **sums(items)} for sport, items in groups.items()]
-        rows.sort(key=lambda r: (-r["time_s"], r["sport"]))
-        longest = [r["longest_m"] for r in rows if r["longest_m"]]
-        total = values(
+        by_sport = {
+            sport: {"sport": sport, **_activity_sums(items)} for sport, items in groups.items()
+        }
+        logged: dict[str, list[dict[str, Any]]] = {}
+        for m in self._logged(start, end):
+            logged.setdefault(m["sport"], []).append(m)
+        for sport, items in logged.items():
+            by_sport[sport] = weeks._add(
+                by_sport.get(sport), {"sport": sport, **_logged_sums(items)}
+            )
+        rows = list(by_sport.values())
+        rows.sort(key=lambda r: (-float(r["time_s"]), r["sport"]))
+        longest = [float(r["longest_m"]) for r in rows if r["longest_m"]]
+        values = weeks._values(
             {
-                "runs": sum(r["runs"] for r in rows),
-                "distance_m": sum(r["distance_m"] for r in rows),
-                "time_s": sum(r["time_s"] for r in rows),
-                "ascent_m": sum(r["ascent_m"] for r in rows),
+                "runs": sum(int(r["runs"]) for r in rows),
+                "distance_m": sum(float(r["distance_m"]) for r in rows),
+                "time_s": sum(float(r["time_s"]) for r in rows),
+                "ascent_m": sum(float(r["ascent_m"]) for r in rows),
                 "longest_m": max(longest) if longest else None,
+                "manual_sessions": sum(int(r.get("manual_sessions") or 0) for r in rows),
+                "srpe_load": reduce(add_srpe, (r.get("srpe_load") for r in rows), None),
+                "without_rpe": sum(int(r.get("without_rpe") or 0) for r in rows),
             }
         )
         per_sport = []
         for r in rows:
-            v = values(r)
+            v = weeks._values(r)
             per_sport.append({"sport": r["sport"], "activities": v.pop("runs"), **v})
         return {
             "from": start,
             "to": end,
-            **total,
-            "activities": total["runs"],
+            **values,
+            "activities": values["runs"],
             "per_sport": per_sport,
         }
 
@@ -2218,21 +2315,81 @@ class DemoSource:
             y["count"] += 1
             y["time_s"] += _time_s(a) or 0.0
             y["distance_m"] += a["distance_m"] or 0.0
+        for m in self.data.manual:
+            if sport is not None and m["sport"] != sport:
+                continue
+            year = m["date"].year
+            y = years.setdefault(year, {"year": year, "count": 0, "time_s": 0.0, "distance_m": 0.0})
+            y["count"] += 1
+            y["time_s"] += float(m["duration_s"])
+            y["distance_m"] += m["distance_m"] or 0.0
         return sorted(years.values(), key=lambda y: -y["year"])
 
     def sessions(self, sport: str | None, since: date, until: date) -> list[dict[str, Any]]:
         rows = [
             {
                 **{k: a[k] for k in SESSION_KEYS},
+                "manual_id": None,
+                "rpe": None,
+                "srpe_load": None,
+                "logged_kind": None,
+                "note": None,
+                "swim_speed_mps": self._swim_speed(a) if a["sport"] == "swim" else None,
                 "manual": False,
             }
             for a in self.data.activities
             if since <= a["local_date"] <= until and (sport is None or a["sport"] == sport)
         ]
-        rows.sort(key=lambda r: r["id"])
-        rows.sort(key=lambda r: r["start_utc"], reverse=True)
+        for m in self.data.manual:
+            if not since <= m["date"] <= until or (sport is not None and m["sport"] != sport):
+                continue
+            rows.append(
+                {
+                    "id": None,
+                    "start_utc": None,
+                    "start_local": datetime.combine(m["date"], m["start_time"])
+                    if m["start_time"]
+                    else None,
+                    "local_date": m["date"],
+                    "sport": m["sport"],
+                    "type": m["kind"] or m["sport"],
+                    "distance_m": m["distance_m"],
+                    "duration_s": float(m["duration_s"]),
+                    "moving_s": None,
+                    "avg_hr": None,
+                    "elev_gain_m": None,
+                    "avg_power_w": None,
+                    "has_records": False,
+                    "source": "manual",
+                    "name": None,
+                    "manual_id": m["id"],
+                    "rpe": m["rpe"],
+                    "srpe_load": m["rpe"] * m["duration_s"] / 60 if m["rpe"] is not None else None,
+                    "logged_kind": m["kind"],
+                    "note": m["note"],
+                    "swim_speed_mps": None,
+                    "manual": True,
+                }
+            )
+        # as the database: newest day first, then the latest start (none last), then the ids
+        rows.sort(key=lambda r: (r["manual_id"] is None, r["manual_id"] or 0))
+        rows.sort(key=lambda r: (r["id"] is None, r["id"] or 0))
+        rows.sort(
+            key=lambda r: (r["start_local"] is not None, r["start_local"] or datetime.min),
+            reverse=True,
+        )
         rows.sort(key=lambda r: r["local_date"], reverse=True)
         return rows
+
+    def _swim_speed(self, a: dict[str, Any]) -> float | None:
+        """The speed over the active lengths, as :meth:`swim` and the database source (None
+        without lengths)."""
+        from thresy.web.source import swim_speed
+
+        active = [x for x in self.data.lengths.get(a["id"], []) if x["length_type"] == "active"]
+        return swim_speed(
+            len(active), float(sum(x["duration_s"] for x in active)), a.get("pool_length_m")
+        )
 
     def sport_extras(self, activity_id: int) -> dict[str, Any]:
         from thresy.analysis.session_common import EXTRA_COLUMNS
@@ -2344,6 +2501,34 @@ SESSION_KEYS = (
 def _time_s(a: dict[str, Any]) -> float | None:
     """Moving time, else the timer time (as ``thresy.analysis.weeks``)."""
     return a["moving_s"] if a["moving_s"] else a["duration_s"]
+
+
+def _activity_sums(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """A row of ``thresy.analysis.weeks``' activity query over these activities."""
+    dists = [a["distance_m"] for a in rows if a["distance_m"] is not None]
+    return {
+        "runs": len(rows),
+        "distance_m": float(sum(dists)),
+        "time_s": float(sum(_time_s(a) or 0 for a in rows)),
+        "ascent_m": float(sum(a["elev_gain_m"] or 0 for a in rows)),
+        "longest_m": max(dists, default=None),
+    }
+
+
+def _logged_sums(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """A row of ``thresy.analysis.weeks``' query of logged sessions over these sessions."""
+    dists = [m["distance_m"] for m in rows if m["distance_m"] is not None]
+    rated = [m for m in rows if m["rpe"] is not None]
+    return {
+        "runs": len(rows),
+        "distance_m": float(sum(dists)),
+        "time_s": float(sum(m["duration_s"] for m in rows)),
+        "ascent_m": 0.0,
+        "longest_m": max(dists, default=None),
+        "manual_sessions": len(rows),
+        "srpe_load": float(sum(m["rpe"] * m["duration_s"] / 60 for m in rated)) if rated else None,
+        "without_rpe": len(rows) - len(rated),
+    }
 
 
 class _NoThresholds:
