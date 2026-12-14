@@ -443,6 +443,75 @@ are synthetic, in these shapes.
 | `pregnancy_summary` | `dueDate`, `pregnancyCycleStartDate`, `deliveryDate`, `endDate`, `stopTracking` | no: Garmin answers HTTP 204 without a pregnancy, and no example of an active one was found; the keys follow Garmin's Health API, so the day view's `pregnancyCycle` / `cycleType: PREGNANT` decides first |
 | sleep (`wellness_daily.raw_sleep`) | `skinTempDataExists`, `avgSkinTempDeviationC` (next to `dailySleepDTO`) | yes, on watches that measure skin temperature; only the flag without data |
 
+## `lifestyle`
+
+```sh
+coach athlete log add alcohol --amount 3 --time 21:30   # the evening before last night
+coach athlete log add late_meal --date 2030-03-03
+coach athlete log add other --note "neighbours' party"
+coach athlete log show --days 14 --json
+```
+
+**Why.** A poor night has causes outside training: alcohol, a late or heavy meal, late caffeine,
+stress, travel, a short night by choice, an illness starting. Athletes rarely log them in
+Garmin, so what they tell the coach in chat is often the only source. The coach logs it, with
+the athlete's agreement, so that the context of a night can name it.
+
+**Opt-in.** Everything here runs only with `COACH_LIFESTYLE_TRACKING=true` (off by default;
+docs/deploy.md, "Privacy"). Off, every lifestyle command says that tracking is off, stores
+nothing and exits 0 (`{"enabled": false, "note": ...}` in JSON). The methods are in
+`thresy.analysis.lifestyle` (standard library only).
+
+### The log
+
+`lifestyle_log` holds one row per thing the athlete reported (`coach athlete log add KIND
+[--date D] [--time HH:MM] [--amount X] [--note TEXT]`). **`date` is the local date of the
+evening** the entry describes: an entry dated 2030-03-03 belongs to the night with wake date
+2030-03-04. `--date` defaults to yesterday, the evening before last night, because the coach
+asks in the morning. The kinds (`KINDS`):
+
+| kind | amount | for |
+| --- | --- | --- |
+| `alcohol` | standard drinks (as the athlete counts them; a standard drink is about 10 g of alcohol in most of Europe, 14 g in the USA) | any alcohol in the evening |
+| `late_meal` | – | a meal late in the evening |
+| `heavy_meal` | – | a large or rich meal |
+| `caffeine_late` | servings | coffee, tea, cola or an energy drink in the afternoon or evening |
+| `stress` | – | stress the athlete reports (work, family, an exam) |
+| `travel` | – | a journey, a night away |
+| `short_night_planned` | – | a short night by choice (an early flight, a night out) |
+| `other` | – | anything else; `--note` says what and is required |
+
+Only `alcohol` and `caffeine_late` take an amount; amounts above 30 drinks or 20 servings are
+refused as typing mistakes, as are dates in the future. The same date and kind is stored once
+(for `other`: with the same note); `show` lists the entries with their ids and `delete ID`
+removes one. The agent writes the table with its own role (as `cycle_log`).
+
+### Garmin's lifestyle logging
+
+With tracking on, the sync stores Garmin Connect's lifestyle logging per day (the
+`lifestyle_logging` feed). A behaviour logged `YES` that matches a kind becomes an entry with
+`source: garmin`, dated with Garmin's calendar date and taken as that evening (an assumption:
+Garmin files a behaviour under the day it was logged for, and no time of day is given). A
+manual entry of the same kind on the same date replaces it: the athlete said it to the coach,
+often with an amount or a time. Garmin's other behaviours logged `YES` are kept apart
+(`garmin_other`) and listed by `show`; they are not kinds.
+
+All knowledge of the payload is in one function, `parse_garmin(raw)`; anything missing or of an
+unexpected type gives an empty field, never an error. The test payloads
+(`tests/analysis/lifestyle_synth.py`) are synthetic, in these shapes.
+
+| key | read as | seen in real payloads |
+| --- | --- | --- |
+| `dailyLogsReport[]` | the behaviours the athlete tracks; null or empty on a day with nothing tracked | yes: a full day with 48 built-in and 4 custom behaviours (garmin-grafana issue #165 and its attachment); `null` on an empty day (garmin-grafana PR #306) |
+| `behaviourId`, `name`, `category`, `sleepRelated` | which behaviour; the id decides the kind (`GARMIN_KINDS`: 1 Alcohol, 42 Late Caffeine, 6 Late Meals, 5 Heavy Meals, 41 Traveling/Vacation), the English name when there is no id | yes; custom behaviours have 6-digit ids and the categories `CUSTOM` or `CUSTOM_SLEEP_RELATED` |
+| `logStatus` | `YES` logged, `NO` logged as not done, missing when not logged that day | yes, all three |
+| `details[].amount` | added up as the amount of a counted behaviour logged `YES` (`measurementType: QUANTITY`) | yes for Morning Caffeine (`subTypeName: COFFEE`) and custom behaviours; for Alcohol the shape is inferred from those, with sub-types per drink (beer, wine, ...) per the library's changelog |
+| `calendarDate` (top level and per entry) | not read: the stored payload's day decides | yes |
+
+No entry carries a time of day; the timing is in the name only (Morning or Late Caffeine, ...
+Before Bed), and names may be localised by the account's language, which is why the id
+decides.
+
 ## Sources
 
 - Kiviniemi AM, Hautala AJ, Kinnunen H, Tulppo MP. Endurance training guided individually by
