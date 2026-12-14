@@ -46,6 +46,7 @@ import pandas as pd
 from thresy.analysis.data import (
     MOVING_SPEED_MPS,
     Activity,
+    AnalysisError,
     Conn,
     find_activities,
     load_laps,
@@ -407,21 +408,42 @@ def analyze(
     source: str = "auto",
     min_work_s: float = MIN_WORK_S,
     signal: str | None = None,
+    top_point: tuple[float, float] | None = None,
+    top_lap: int | None = None,
 ) -> dict[str, Any]:
-    """Detect the work segments of one activity and compute the per-rep metrics."""
+    """Detect the work segments of one activity and compute the per-rep metrics.
+
+    With ``top_point`` (latitude, longitude) or ``top_lap`` (the position at the end of that
+    lap) every rep ends where it comes closest to that point in its second half
+    (:func:`cut_at_top`); the result then has ``top`` and each rep ``top_m``, ``top_reached``
+    and ``cut_s``. Without them the result is unchanged."""
     det = detect(df, laps, source, min_work_s=min_work_s, signal=signal)
+    work = list(det.work)
+    top: dict[str, Any] | None = None
+    cuts: list[dict[str, Any]] = []
+    if top_point is not None and top_lap is not None:
+        raise AnalysisError("give either a top point or a top lap, not both")
+    if top_lap is not None:
+        top_point = lap_end_position(df, laps, top_lap)
+        top = {"lap": top_lap, "lat": top_point[0], "lon": top_point[1]}
+    elif top_point is not None:
+        top = {"lap": None, "lat": top_point[0], "lon": top_point[1]}
+    if top_point is not None and work:
+        work, cuts = cut_at_top(df, work, top_point)
     reps, recoveries = [], []
-    starts = [s for s, _ in det.work]
-    for n, (s, e) in enumerate(det.work):
+    starts = [s for s, _ in work]
+    for n, (s, e) in enumerate(work):
         nxt = starts[n + 1] if n + 1 < len(starts) else None
         rep = {"n": n + 1, **rep_metrics(df, s, e, nxt)}
         if "ts" in df and len(df):
             ts = df["ts"].iloc[0] + pd.Timedelta(seconds=s)
             rep["start_local"] = activity.local(ts)
+        if cuts:
+            rep.update(cuts[n])
         reps.append(rep)
         if nxt is not None:
             recoveries.append({"after_rep": n + 1, **recovery_metrics(df, e, nxt)})
-    return {
+    result = {
         "activity": activity.as_dict(),
         "source": det.source,
         "signal": det.signal,
@@ -431,6 +453,91 @@ def analyze(
         "recoveries": recoveries,
         "summary": session_summary(reps),
     }
+    if top is not None:
+        result["top"] = top
+    return result
+
+
+# Hill reps cut at the top ---------------------------------------------------------------------
+
+TOP_M_PER_DEG = 111320.0
+"""Metres per degree of latitude (equirectangular distances to the top point)."""
+TOP_REACHED_M = 30.0
+"""A rep whose closest approach is farther from the top point than this did not get there
+(``top_reached: false``): a few metres of GPS error on each of two days plus a lap button
+pressed a few seconds early or late stay within it."""
+
+
+def _distance_to(df: pd.DataFrame, point: tuple[float, float]) -> np.ndarray:
+    lat0, lon0 = point
+    lat = df["lat"].to_numpy(dtype="float64") if "lat" in df else np.full(len(df), np.nan)
+    lon = df["lon"].to_numpy(dtype="float64") if "lon" in df else np.full(len(df), np.nan)
+    x = (lon - lon0) * TOP_M_PER_DEG * math.cos(math.radians(lat0))
+    y = (lat - lat0) * TOP_M_PER_DEG
+    return np.hypot(x, y)
+
+
+def lap_end_position(df: pd.DataFrame, laps: pd.DataFrame, lap_no: int) -> tuple[float, float]:
+    """Latitude and longitude of the last sample with a position at or before the end of lap
+    ``lap_no``."""
+    if laps.empty or "t_end" not in laps:
+        raise AnalysisError("the activity has no laps")
+    found = laps[laps["lap_no"] == lap_no]
+    if found.empty:
+        raise AnalysisError(f"there is no lap {lap_no} (laps 1 to {int(laps['lap_no'].max())})")
+    t_end = float(found["t_end"].iloc[0])
+    if "lat" not in df or "lon" not in df:
+        raise AnalysisError("the activity has no GPS positions")
+    pos = df[(df["t"] <= t_end) & df["lat"].notna() & df["lon"].notna()]
+    if pos.empty:
+        raise AnalysisError(f"no GPS position at the end of lap {lap_no}")
+    return float(pos["lat"].iloc[-1]), float(pos["lon"].iloc[-1])
+
+
+def cut_at_top(
+    df: pd.DataFrame, work: list[tuple[float, float]], point: tuple[float, float]
+) -> tuple[list[tuple[float, float]], list[dict[str, Any]]]:
+    """End every rep at its closest approach to ``point`` (latitude, longitude) in the rep's
+    second half by distance (by timer time when the rep has no distance).
+
+    Only the second half counts: a rep that starts near the top (a short rep up another side,
+    the next rep starting where the last one ended) must not be cut back to its start. A rep
+    that went on past the top is cut at the closest point; when the closest point is the rep's
+    end nothing is cut. Returns the new reps and, per rep, ``top_m`` (metres from the point at
+    the new end), ``top_reached`` (``top_m`` at most :data:`TOP_REACHED_M`) and ``cut_s``
+    (timer seconds removed)."""
+    dist = _distance_to(df, point)
+    if np.isnan(dist).all():
+        raise AnalysisError("the activity has no GPS positions")
+    t = df["t"].to_numpy(dtype="float64")
+    along = df["dist"].to_numpy(dtype="float64") if "dist" in df else np.full(len(df), np.nan)
+    timer = df["timer"].to_numpy(dtype="float64")
+    new, info = [], []
+    for s, e in work:
+        inside = np.flatnonzero((t >= s) & (t <= e))
+        if inside.size == 0:
+            new.append((s, e))
+            info.append({"top_m": None, "top_reached": None, "cut_s": 0.0})
+            continue
+        first, last = inside[0], inside[-1]
+        span = (
+            along
+            if np.isfinite(along[[first, last]]).all() and along[last] > along[first]
+            else timer
+        )
+        middle = (span[first] + span[last]) / 2
+        half = inside[(span[inside] >= middle) & ~np.isnan(dist[inside])]
+        if half.size == 0:
+            new.append((s, e))
+            info.append({"top_m": None, "top_reached": None, "cut_s": 0.0})
+            continue
+        k = int(half[np.argmin(dist[half])])
+        end = min(max(float(t[k]), s + 1.0), e)
+        cut = _at(df, "timer", e) - _at(df, "timer", end)
+        top_m = round(float(dist[k]), 1)
+        new.append((s, end))
+        info.append({"top_m": top_m, "top_reached": top_m <= TOP_REACHED_M, "cut_s": round(cut, 1)})
+    return new, info
 
 
 # Comparing sessions ---------------------------------------------------------------------------
