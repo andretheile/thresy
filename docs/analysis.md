@@ -1,9 +1,10 @@
 # Analysis
 
-`coach analysis …` turns the per-second records, laps and wellness data in Postgres into the
-numbers a coach needs: splits, interval reps, segment histories, course comparisons, the
-gradients of courses, heart-rate plausibility, the HRV curve of a night, wellness trends and
-weekly volume. The commands are thin wrappers around library functions in `thresy.analysis`
+`coach analysis …` turns the per-second records, laps, summaries and wellness data in Postgres
+into the numbers a coach needs: one session in detail and sessions compared, time in zones and
+load, readiness and recovery from sleep, HRV and resting heart rate, training volume and load
+over weeks and months, how the plan was followed, best efforts, race predictions and reviews,
+efficiency over months, segment histories and course comparisons. The commands are thin wrappers around library functions in `thresy.analysis`
 that work on pandas frames, so an agent can also import them for questions no command covers.
 
 Every evaluation is listed in a **catalog** with the question it answers
@@ -11,10 +12,10 @@ Every evaluation is listed in a **catalog** with the question it answers
 
 | group | evaluations | file |
 | --- | --- | --- |
-| session | `activity`, `intervals`, `intervals-compare`, `sensor` | [analysis/session.md](analysis/session.md) |
-| recovery | `night`, `wellness` | [analysis/recovery.md](analysis/recovery.md) |
-| load | `weeks` | [analysis/load.md](analysis/load.md) |
-| fitness | `route find`, `route compare`, `grades`, `segments …` | [analysis/fitness.md](analysis/fitness.md) |
+| session | `activity`, `laps`, `timeline`, `stretch`, `drift`, `zones`, `effort`, `intervals`, `intervals-compare`, `compare`, `similar`, `sensor` | [analysis/session.md](analysis/session.md) |
+| recovery | `night`, `wellness`, `hrv`, `rhr`, `sleep`, `readiness`, `illness-watch` | [analysis/recovery.md](analysis/recovery.md) |
+| load | `load`, `weeks`, `months`, `distribution`, `consistency`, `adherence`, `quality`, `taper` | [analysis/load.md](analysis/load.md) |
+| fitness | `bests`, `records`, `predict`, `efficiency`, `heat`, `terrain`, `fitness`, `thresholds-estimate`, `race-review`, `route find`, `route compare`, `grades`, `segments …` | [analysis/fitness.md](analysis/fitness.md) |
 | sport | none yet | [analysis/sport.md](analysis/sport.md) |
 | helpers | `list`, `catalog`, `coach athlete thresholds`, `coach schema`, `coach sql`, `coach chat search`, `coach plan show`, `coach weather`, `coach sync feeds`, `coach sync feed` | this file, [bridge.md](bridge.md#tools-the-agent-runs), [workspace.md](workspace.md#the-planning-tools), [sync.md](sync.md#garmin-feeds) |
 
