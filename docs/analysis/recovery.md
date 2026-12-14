@@ -376,14 +376,14 @@ is shown (`available`), and adjusts the recovery evaluations (below), from **3 s
 
 The studies show what to expect, not what to subtract: between the follicular and the late
 luteal phase, resting heart rate rose by 3.9 bpm, breathing rate by 0.5 per minute and wrist
-skin temperature by 0.45 °C in 237 women (Goodale et al. 2019); against menses, heart rate
+skin temperature by 0.45 °C (Goodale et al. 2019); against menses, heart rate
 was 2.4–2.5 bpm higher and rMSSD 5.5–6.0 ms lower in the mid and late luteal phase, finger
-temperature 0.2 °C higher (Alzueta et al. 2022); wrist and finger temperature rose by 0.3 °C
+temperature 0.20–0.24 °C higher (Alzueta et al. 2022); wrist and finger temperature rose by 0.3 °C
 after ovulation (Shilaih et al. 2018; Maijala et al. 2019), core temperature by 0.3–0.7 °C
 (Baker et al. 2020); cardiac vagal activity, the source of HRV, fell from the follicular to the
 luteal phase with an effect size d = −0.39 in a meta-analysis (Schmalenberger et al. 2019). The
-sizes differ between women, and hormonal contraception flattens the cycle (Elliott-Sale et al.
-2020), which is why the evaluation uses the athlete's own data.
+sizes differ between women, and oral contraceptives remove the cyclical swings of the body's
+own sex hormones (Elliott-Sale et al. 2020), which is why the evaluation uses the athlete's own data.
 
 ### Flags
 
