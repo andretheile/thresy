@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from datetime import timedelta
 
 import pytest
 from typer.testing import CliRunner
@@ -232,19 +233,67 @@ def test_only_trail_results_for_a_road_course(conn) -> None:
     assert "left out: " in pr.format_text(out)
 
 
-def test_select_envelope_and_slack() -> None:
-    def item(d: float, t: float, kind: str = "race") -> pr.Input:
-        return pr.Input(kind, TODAY, d, t, None, None, "official", flat_time_s=t, age_days=10)
+def item(d: float, t: float, kind: str = "race", age: int = 10) -> pr.Input:
+    day = TODAY - timedelta(days=age)
+    return pr.Input(kind, day, d, t, None, None, "official", flat_time_s=t, age_days=age)
 
-    # same distance: 3 % allowed
-    a, b, c = item(10000, 2400), item(10000, 2470), item(10000, 2480)
-    pr.select([a, b, c], 10000)
-    assert (a.used, b.used, c.used) == (True, True, False)
-    assert c.vs_envelope_pct == pytest.approx(3.3, abs=0.05)
+
+def test_select_envelope_and_slack() -> None:
+    # races always count; a best within 3 % of the race of its time counts, slower ones do not
+    race_in, slower_race = item(10000, 2400), item(10000, 2600, age=12)
+    ok, slow = item(10000, 2470, "best"), item(10000, 2480, "best")
+    pr.select([race_in, slower_race, ok, slow], 10000)
+    assert (race_in.used, slower_race.used, ok.used, slow.used) == (True, True, True, False)
+    assert slower_race.reason is None and slower_race.vs_envelope_pct is None
+    assert slow.vs_envelope_pct == pytest.approx(3.3, abs=0.05)
+    assert slow.reference["rule"] == "races within 90 days"
     # a half 4 % slower than the 10 km's Riegel equivalent still counts (exponent slack)
-    half = item(21097.5, 2400 * 2.10975**1.06 * 1.04)
+    half = item(21097.5, 2400 * 2.10975**1.06 * 1.04, "best")
     ten = item(10000, 2400)
     pr.select([ten, half], 10000)
     assert half.used and half.weight > 0
     allowed = (1.03 * 2.10975**pr.EXPONENT_SLACK - 1) * 100
     assert 4 < allowed < 6
+
+
+def test_a_best_is_compared_with_the_races_of_its_time() -> None:
+    spring = item(10000, 2400, age=210)
+    autumn = item(10000, 2520, age=7)
+    # a recent 5 km best, 1 % slower than the recent race by Riegel 1.06: it counts,
+    # although it is 6 % slower than the older race
+    recent_best = item(5000, 2520 / 2**1.06 * 1.01, "best", age=20)
+    # a best with no race within 90 days is compared with the fastest candidate
+    lonely = item(5000, 2400 / 2**1.06 * 1.06, "best", age=330)
+    pr.select([spring, autumn, recent_best, lonely], 10000)
+    assert recent_best.used and recent_best.vs_envelope_pct == pytest.approx(1.0, abs=0.05)
+    assert recent_best.reference["local_date"] == autumn.local_date
+    assert not lonely.used and lonely.reference["rule"] == "all candidates"
+    assert lonely.reference["local_date"] == spring.local_date
+
+
+@pytest.mark.db
+def test_form_dropped(conn) -> None:
+    """A fast race and a matching best seven months ago, a slower race a week ago: every one
+    counts, and the answer follows the recent race."""
+    race(conn, days_before(210), "Fast 10k", 10.0, time_s=2400.0)
+    summary(conn, 80, days_before(212), distance=12000.0, fastestSplit_10000=2410.0)
+    race(conn, days_before(7), "Recent 10k", 10.0, time_s=2520.0)
+    out = pr.predict(conn, 10000, day=TODAY)
+    shares = {i["name"] or i["kind"]: i["weight_share_pct"] for i in out["inputs"]}
+    assert out["n_inputs"] == 3 and out["n_left_out"] == 0
+    assert shares["Recent 10k"] > 70
+    assert out["time_s"] == pytest.approx(2520, rel=0.02) and out["time_s"] > 2400 * 1.02
+    assert out["range_pct"] < 5
+    assert not any("newest race" in n for n in out["notes"])
+    best = next(i for i in out["inputs"] if i["kind"] == "best")
+    assert best["reference"]["label"] == "10 km" and best["vs_envelope_pct"] == 0.4
+
+
+@pytest.mark.db
+def test_an_old_newest_race_gets_a_note(conn) -> None:
+    race(conn, days_before(200), "10k", 10.0, time_s=2400.0)
+    out = pr.predict(conn, 10000, day=TODAY)
+    assert any(n.startswith("the newest race (10 km) is from") for n in out["notes"])
+    summary(conn, 81, days_before(5), distance=12000.0, fastestSplit_10000=2390.0)
+    race_free = pr.predict(conn, 5000, day=TODAY)
+    assert race_free["n_inputs"] == 2

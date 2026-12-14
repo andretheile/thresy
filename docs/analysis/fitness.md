@@ -114,16 +114,20 @@ skips this.
    throughout, or long climbs) counts only when `--course` is itself such a course. For such a
    course the road results are left out when there are trail or hilly ones; without any, the
    road results are used with a note that the answer is likely too fast.
-2. *Maximal efforts only.* A best inside a training run, or a race run as training, is slower
-   than the athlete can run. Every remaining candidate is carried to the target distance D with
-   Riegel's 1.06, `flat time · (D / d)^1.06` (`equivalent_s`), and compared with the fastest of
-   these, E (`vs_envelope_pct`). A candidate counts when it is within 3 % of E (`ENVELOPE_PCT`),
-   widened by `(longer / shorter distance)^0.03` (`EXPONENT_SLACK`) between it and the candidate
-   that set E: individual exponents differ from 1.06, and most runners lose a little more than
-   1.06 over longer distances, so a half at full effort looks slightly slower than the 1.06
-   equivalent of a 10 km (allowed: 5.3 % between 10 km and half, 7.5 % between 10 km and
-   marathon). The rest are left out as sub-maximal. If E itself is more than 180 days old, a
-   note says so: the answer assumes the athlete is as fit as then.
+2. *Races always count; bests only when maximal.* A race marked done was a maximal effort on its
+   day, also when it is slower than an earlier one: form changes, and the recency weights follow
+   it. A best inside a training run may be far from all-out, so only bests are tested. Every
+   candidate is carried to the target distance D with Riegel's 1.06,
+   `flat time · (D / d)^1.06` (`equivalent_s`). A best is compared with the fastest equivalent
+   among the races within 90 days of it (`RACE_SPAN_DAYS`: the form of that time); without a race
+   in that span, with the fastest of all candidates (`reference` names it, `vs_envelope_pct` is
+   the difference). It counts when it is within 3 % (`ENVELOPE_PCT`), widened by
+   `(longer / shorter distance)^0.03` (`EXPONENT_SLACK`) between the two: individual exponents
+   differ from 1.06, and most runners lose a little more than 1.06 over longer distances, so a
+   half at full effort looks slightly slower than the 1.06 equivalent of a 10 km (allowed: 5.3 %
+   between 10 km and half, 7.5 % between 10 km and marathon). The other bests are left out as
+   sub-maximal. When the newest race that counts is more than 180 days old, or no race counts, a
+   note says so: the answer then assumes the athlete is as fit as then.
 
 **Weights**, for the inputs that count: `weight = base · 0.5 ^ (age in days / 90)`: a result
 loses half its weight every 90 days; `base` is 1 for a race and 0.5 for a best.
@@ -368,8 +372,9 @@ them with notes on what each could not give.
   factor of its course where it has records, and carried to one hour with Riegel's exponent
   1.06: the distance for 3600 s is `d · (3600 / t)^(1/1.06)`. Trail results and courses with a
   cost factor above 1.05 give none (the cost model underestimates them, as in `predict`). The
-  suggestion is the fastest, valid from its date: a slower race was usually slowed by heat,
-  tactics or a lack of effort.
+  suggestion is the newest of these efforts (the faster of two on the same day), valid from its
+  date, because a threshold should reflect current form; when it is more than 90 days old a note
+  says so. The fastest of the window is shown as context (`fastest`, "fastest in the window").
 - **FTP** (rides): 95 % of the best 20-minute power in the window (Garmin's `maxAvgPower_1200`),
   Coggan's 20-minute test. If no ride had an all-out 20 minutes, it is low.
 - **CSS** (swims), critical swim speed (Wakayoshi et al. 1992, as swim coaches use it): from the

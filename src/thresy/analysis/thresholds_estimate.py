@@ -32,7 +32,10 @@ read on its own (records one activity at a time).
   records (as in ``predict``), and carried to one hour with Riegel's exponent 1.06: the distance
   for 3600 s is ``d · (3600 / t)^(1 / 1.06)``, and its pace is the threshold pace. Trail results
   and courses with a cost factor above :data:`thresy.analysis.predict.ROAD_MAX_COST` give none
-  (the cost model underestimates them). The suggestion is the fastest, valid from its date.
+  (the cost model underestimates them). The suggestion is the newest of these efforts (the
+  faster on the same day), valid from its date, because a threshold should reflect current
+  form; a note says when it is older than :data:`PACE_RECENT_DAYS` (90). The fastest of the
+  window is shown as context (``fastest``).
 
 **FTP** (rides): :data:`FTP_SHARE` (95 %) of the best 20-minute power in the window (Garmin's
 ``maxAvgPower_1200``), Coggan's 20-minute test. A 20 minutes that was not all-out gives a low
@@ -60,6 +63,8 @@ LTHR_LAST_S = 20 * 60.0
 LONG_MAX_S = 100 * 60.0
 LONG_SKIP_S = 10 * 60.0
 PACE_MIN_S = 20 * 60.0
+PACE_RECENT_DAYS = 90
+"""The threshold pace comes from the newest maximal effort; older than this, a note says so."""
 FRIEL = "friel_last_20min"
 LONG_RACE = "race_from_min10"
 LTHR_METHODS = {
@@ -282,12 +287,15 @@ def run_suggestions(
         )
     paced = [r for r in [*read, *bests] if r["pace60_s_per_km"] is not None]
     if paced:
-        best = min(paced, key=lambda r: r["pace60_s_per_km"])
-        value = round(best["pace60_s_per_km"])
+        # the newest maximal effort (ties: the faster); the fastest of the window as context
+        chosen = max(paced, key=lambda r: (r["local_date"], -r["pace60_s_per_km"]))
+        fastest = min(paced, key=lambda r: r["pace60_s_per_km"])
+        age = (today - chosen["local_date"]).days
+        value = round(chosen["pace60_s_per_km"])
         text = fmt.pace(value)
         note = (
-            f"{fc.distance_label(best['distance_m'])} in {fmt.duration(best['time_s'])} on"
-            f" {best['local_date']}, carried to 1 h with Riegel 1.06"
+            f"{fc.distance_label(chosen['distance_m'])} in {fmt.duration(chosen['time_s'])} on"
+            f" {chosen['local_date']}, carried to 1 h with Riegel 1.06"
         )
         out.append(
             {
@@ -295,12 +303,21 @@ def run_suggestions(
                 "sport": "run",
                 "value": value,
                 "text": f"{text}/km",
-                "valid_from": best["local_date"],
-                "method": "fastest_maximal_effort_to_60min",
+                "valid_from": chosen["local_date"],
+                "method": "newest_maximal_effort_to_60min",
                 "method_text": (
-                    "the fastest maximal effort of 20-100 min on flat ground, carried to one hour"
+                    "the newest maximal effort of 20-100 min on flat ground, carried to one hour"
                     " (Riegel 1.06)"
                 ),
+                "recent": age <= PACE_RECENT_DAYS,
+                "fastest": {
+                    "value": round(fastest["pace60_s_per_km"]),
+                    "text": f"{fmt.pace(round(fastest['pace60_s_per_km']))}/km",
+                    "local_date": fastest["local_date"],
+                    "distance_m": fastest["distance_m"],
+                    "time_s": fastest["time_s"],
+                    "activity_id": fastest["activity_id"],
+                },
                 "confidence": "normal",
                 "evidence": [
                     {
@@ -320,7 +337,7 @@ def run_suggestions(
                 ],
                 "current": _current(conn, "threshold_pace_s_per_km", "run", today),
                 "command": _command(
-                    "threshold_pace_s_per_km", text, "run", best["local_date"], note
+                    "threshold_pace_s_per_km", text, "run", chosen["local_date"], note
                 ),
             }
         )
@@ -506,6 +523,17 @@ def format_text(result: dict[str, Any]) -> str:
             f"now {cur['text']}, {cur['source']} from {cur['valid_from']}" if cur else "none stored"
         )
         lines.append(f"{s['metric']} ({s['sport']}): {s['text']} ({now}). {s['method_text']}")
+        if s.get("fastest"):
+            f = s["fastest"]
+            lines.append(
+                f"  fastest in the window: {f['text']} ({fc.distance_label(f['distance_m'])} in"
+                f" {fmt.duration(f['time_s'])} on {f['local_date']})"
+            )
+        if s.get("recent") is False:
+            lines.append(
+                f"  no maximal effort in the last {PACE_RECENT_DAYS} days: this one is older,"
+                " form may have changed"
+            )
         lines.append(f"  {s['command']}")
     rows = [*result["efforts"], *result["bests"]]
     if rows:

@@ -871,10 +871,11 @@ PREDICT_HELP = c.paragraphs(
     2002; --no-terrain keeps their times).""",
     """Which count: like with like, so trail results and courses costing more than 5 % for
     their gradients count only for such a --course (and then the road results are left out).
-    Maximal efforts only: each is carried to DISTANCE with Riegel's 1.06, and those more than
-    3 % slower than the fastest (a little more between different distances) are left out as
-    sub-maximal. Every one left out is listed with its reason. Weights halve every 90 days of
-    age; a best counts half a race.""",
+    Races always count: a race is a maximal effort on its day, and the weights follow changes
+    of form. A best is carried to DISTANCE with Riegel's 1.06 and compared with the fastest race
+    within 90 days of it (without one, with the fastest candidate); more than 3 % slower (a
+    little more between different distances) is left out as sub-maximal. Every one left out is
+    listed with its reason. Weights halve every 90 days of age; a best counts half a race.""",
     """Riegel's t = a * d^b is fitted to the inputs (weighted, in logs); b is fitted when they
     span distances by a factor of 1.5 or more and it comes out between 1.02 and 1.15, else
     1.06. The range combines the weighted spread of what the inputs predict and the exponent's
@@ -1171,9 +1172,10 @@ THRESHOLDS_ESTIMATE_HELP = c.paragraphs(
     --activity ID for a time trial) of the last --days. LTHR: the mean heart rate of the last
     20 min of an effort of 30 to 60 min (Friel); without one, the mean from minute 10 of a race
     of 60 to 100 min, a lower estimate (lower confidence); the median over the efforts, those
-    with an unreliable heart rate left out. Threshold pace: the fastest maximal effort of 20 to
+    with an unreliable heart rate left out. Threshold pace: the newest maximal effort of 20 to
     100 min (these races and the bests predict keeps as maximal) on flat ground, carried to one
-    hour with Riegel's 1.06; trail and hilly courses give none.""",
+    hour with Riegel's 1.06, so it follows current form; the fastest of the window is shown as
+    context; trail and hilly courses give none.""",
     """Rides: FTP = 95 % of the best 20-min power (Coggan). Swims: CSS = (T400 - T200) / 2 per
     100 m from the fastest continuous freestyle 200 m and 400 m in the pool.""",
 )

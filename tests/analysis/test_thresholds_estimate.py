@@ -49,7 +49,7 @@ def ten_k(hr_end: float) -> list[Phase]:
 @pytest.fixture
 def races(conn):
     recorded(conn, 1, date(2030, 3, 1), ten_k(172.0))
-    race(conn, date(2030, 3, 1), "Spring 10k", 10.0, time_s=2395.0, activity_id=1)
+    race(conn, date(2030, 3, 1), "Fast 10k", 10.0, time_s=2395.0, activity_id=1)
     # Garmin marks it as a race; no entry in races
     recorded(conn, 2, date(2030, 5, 1), ten_k(176.0), eventType={"typeKey": "race"})
     # a half marathon without records: a threshold pace, no LTHR
@@ -90,10 +90,19 @@ def test_run_estimates(races) -> None:
         "coach athlete thresholds set lthr 174 --sport run --from 2030-05-01 --source estimate"
     )
     pace = by["threshold_pace_s_per_km"]
-    # the official 2395 s beats the watch's 2400 s of the Garmin race
-    assert pace["valid_from"] == date(2030, 3, 1)
-    assert pace["value"] == round(te.pace_at_hour(10000, 2395))
-    assert f"threshold_pace_s_per_km {pace['text'][:-3]} --sport run" in pace["command"]
+    # the newest maximal effort (the Garmin race), the fastest (official 2395 s) as context
+    assert pace["valid_from"] == date(2030, 5, 1) and pace["recent"] is True
+    assert pace["value"] == round(efforts[2]["pace60_s_per_km"])
+    assert pace["fastest"]["local_date"] == date(2030, 3, 1)
+    assert pace["fastest"]["value"] == round(te.pace_at_hour(10000, 2395))
+    assert (
+        f"threshold_pace_s_per_km {pace['text'][:-3]} --sport run --from 2030-05-01"
+        in (pace["command"])
+    )
+    later = te.estimate(races, today=date(2030, 9, 15), sport="run")
+    text = te.format_text(later)
+    assert "no maximal effort in the last 90 days" in text
+    assert "fastest in the window: " in text
 
 
 @pytest.mark.db
@@ -221,3 +230,19 @@ def test_a_maximal_best_gives_a_threshold_pace(conn) -> None:
     pace = next(s for s in out["suggestions"] if s["metric"] == "threshold_pace_s_per_km")
     assert pace["value"] == round(te.pace_at_hour(10000, 2440))
     assert pace["evidence"][-1]["origin"] == "best"
+
+
+@pytest.mark.db
+def test_threshold_pace_follows_current_form(conn) -> None:
+    # a fast 10 km seven months ago, a slower one last week: the suggestion is last week's
+    recorded(conn, 1, days_before(200), ten_k(172.0))
+    race(conn, days_before(200), "Fast 10k", 10.0, time_s=2300.0, activity_id=1)
+    recorded(conn, 2, days_before(7), ten_k(170.0))
+    race(conn, days_before(7), "Recent 10k", 10.0, time_s=2450.0, activity_id=2)
+    out = te.estimate(conn, today=TODAY, sport="run")
+    pace = next(s for s in out["suggestions"] if s["metric"] == "threshold_pace_s_per_km")
+    assert pace["value"] == round(te.pace_at_hour(10000, 2450))
+    assert pace["valid_from"] == days_before(7)
+    assert pace["fastest"]["value"] == round(te.pace_at_hour(10000, 2300))
+    lthr = next(s for s in out["suggestions"] if s["metric"] == "lthr")
+    assert lthr["value"] == 171  # still the median

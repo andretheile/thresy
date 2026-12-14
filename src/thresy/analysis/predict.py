@@ -25,14 +25,18 @@ candidate without records keeps its time (``terrain_factor`` null) and counts as
    counts only when ``--course`` is itself such a course (cost factor above 1.05). For such a
    course the road results are left out when there are trail or hilly ones; without any, the
    road results are used and a note says the answer is likely too fast.
-2. *Maximal efforts only.* A best inside a training run, or a race run as a training run, is
-   slower than the athlete can run. Every remaining candidate is carried to the target distance
-   D with Riegel's exponent 1.06: ``flat time · (D / d)^1.06``; E is the fastest of these
-   equivalents. A candidate counts when its equivalent is within :data:`ENVELOPE_PCT` (3 %) of E,
-   widened by ``(longer / shorter distance)^``:data:`EXPONENT_SLACK` between it and the
-   candidate that set E: individual exponents differ from 1.06 (most runners lose more than
-   1.06 says over longer distances), so a half run at the same effort as a 10 km looks a little
-   slower than its 1.06 equivalent. The others are left out as sub-maximal.
+2. *Races always count; bests only when maximal.* A race marked done is a maximal effort on its
+   day, even when it is slower than an earlier one: form changes, and the recency weights
+   follow it. A best inside a training run may be far from all-out, so only bests are tested.
+   Every candidate is carried to the target distance D with Riegel's exponent 1.06:
+   ``flat time · (D / d)^1.06`` (``equivalent_s``). A best is compared with the fastest
+   equivalent among the races within :data:`RACE_SPAN_DAYS` (90) days of it, the form of that
+   time; without a race in that span, with the fastest of all candidates (``reference``). It
+   counts when its equivalent is within :data:`ENVELOPE_PCT` (3 %) of the reference, widened by
+   ``(longer / shorter distance)^``:data:`EXPONENT_SLACK` between the two: individual exponents
+   differ from 1.06 (most runners lose more than 1.06 says over longer distances), so a half at
+   the same effort as a 10 km looks a little slower than its 1.06 equivalent. The other bests
+   are left out as sub-maximal.
 
 **Weights**, for the inputs that count: a weight halves every :data:`HALF_LIFE_DAYS` days of age
 (``0.5 ** (age / 90)``); a best from a training run counts :data:`BEST_WEIGHT` of a race. The
@@ -88,13 +92,15 @@ ROAD_MAX_COST = 1.05
 TRAIL_TYPES = ("trail_running", "ultra_run", "obstacle_run")
 """Garmin activity types whose results do not translate to the road."""
 ENVELOPE_PCT = 3.0
-"""How much slower than the best equivalent an input may be and still count as maximal."""
+"""How much slower than its reference a best may be and still count as maximal."""
+RACE_SPAN_DAYS = 90
+"""A best is compared with the races within this many days of it (the form of that time)."""
 EXPONENT_SLACK = 0.03
 """Extra room per log distance ratio for individual exponents (1.06 ± 0.03)."""
 EXPONENT_SD = 0.02
 MIN_RANGE_PCT = 2.0
-OLD_BEST_DAYS = 180
-"""An envelope set longer ago than this gets a note: fitness may have changed since."""
+OLD_RACE_DAYS = 180
+"""When the newest race that counts is older than this, a note says form may have changed."""
 HEAT_REF_C = 10.0
 HEAT_PCT_PER_C = 0.4
 COURSE_LENGTH_TOL = 0.05
@@ -121,6 +127,8 @@ class Input:
     flat_time_s: float = 0.0
     equivalent_s: float | None = None
     """The flat time carried to the target distance with Riegel's 1.06 (:func:`select`)."""
+    reference: dict[str, Any] | None = None
+    """Bests: what their equivalent was compared with (:func:`select`)."""
     vs_envelope_pct: float | None = None
     used: bool = True
     reason: str | None = None
@@ -284,6 +292,7 @@ def select(inputs: list[Input], distance_m: float, course_cost: float | None = N
     hilly_target = course_cost is not None and course_cost > ROAD_MAX_COST
     for i in inputs:
         i.used, i.reason, i.weight = True, None, 0.0
+        i.reference, i.vs_envelope_pct = None, None
         i.equivalent_s = equivalent(i, distance_m)
     rough_ones = [i for i in inputs if rough(i)]
     if not hilly_target:
@@ -306,20 +315,30 @@ def select(inputs: list[Input], distance_m: float, course_cost: float | None = N
             "no trail or hilly results in the window: predicted from road results with the"
             " course's cost, which underestimates technical ground: likely too fast"
         )
-    road = [i for i in inputs if i.used]
-    if road:
-        top = min(road, key=lambda i: i.equivalent_s)
-        for i in road:
-            i.vs_envelope_pct = round((i.equivalent_s / top.equivalent_s - 1) * 100, 1)
-            ratio = max(i.distance_m, top.distance_m) / min(i.distance_m, top.distance_m)
-            allowed = (1 + ENVELOPE_PCT / 100) * ratio**EXPONENT_SLACK
-            if i.equivalent_s > top.equivalent_s * allowed:
-                i.used = False
-                i.reason = (
-                    f"sub-maximal: {i.vs_envelope_pct:.1f} % slower than the"
-                    f" {top.kind} {fc.distance_label(top.distance_m)} of {top.local_date} by"
-                    f" Riegel {RIEGEL_EXPONENT} (allowed {(allowed - 1) * 100:.1f} %)"
-                )
+    kept = [i for i in inputs if i.used]
+    races = [i for i in kept if i.kind == "race"]
+    for i in kept:
+        if i.kind == "race":
+            continue
+        near = [r for r in races if abs((r.local_date - i.local_date).days) <= RACE_SPAN_DAYS]
+        ref = min(near or kept, key=lambda x: x.equivalent_s)
+        i.reference = {
+            "kind": ref.kind,
+            "label": fc.distance_label(ref.distance_m),
+            "local_date": ref.local_date,
+            "rule": f"races within {RACE_SPAN_DAYS} days" if near else "all candidates",
+        }
+        i.vs_envelope_pct = round((i.equivalent_s / ref.equivalent_s - 1) * 100, 1)
+        ratio = max(i.distance_m, ref.distance_m) / min(i.distance_m, ref.distance_m)
+        allowed = (1 + ENVELOPE_PCT / 100) * ratio**EXPONENT_SLACK
+        if i.equivalent_s > ref.equivalent_s * allowed:
+            i.used = False
+            i.reason = (
+                f"sub-maximal: {i.vs_envelope_pct:.1f} % slower than the {ref.kind}"
+                f" {fc.distance_label(ref.distance_m)} of {ref.local_date} by Riegel"
+                f" {RIEGEL_EXPONENT} (allowed {(allowed - 1) * 100:.1f} %;"
+                f" {i.reference['rule']})"
+            )
     for i in inputs:
         if i.used:
             base = RACE_WEIGHT if i.kind == "race" else BEST_WEIGHT
@@ -466,13 +485,17 @@ def predict(
     time_s = flat * course_factor * heat_factor
     scatter, exponent_part = spread(inputs, model, distance_m)
     half = max(math.hypot(scatter, exponent_part), math.log(1 + MIN_RANGE_PCT / 100))
-    top = min((i for i in inputs if i.used), key=lambda i: i.equivalent_s)
-    if top.age_days > OLD_BEST_DAYS:
-        notes.append(
-            f"the fastest input ({top.kind} {fc.distance_label(top.distance_m)}) is from"
-            f" {top.local_date}, {top.age_days} days ago: if fitness has changed since, so has"
-            " the answer"
-        )
+    counted_races = [i for i in inputs if i.used and i.kind == "race"]
+    if not counted_races:
+        notes.append("no race results count: predicted from bests only, which may not be all-out")
+    else:
+        newest = min(counted_races, key=lambda i: i.age_days)
+        if newest.age_days > OLD_RACE_DAYS:
+            notes.append(
+                f"the newest race ({fc.distance_label(newest.distance_m)}) is from"
+                f" {newest.local_date}, {newest.age_days} days ago: if form has changed since,"
+                " so has the answer"
+            )
     if course and abs(course["length_km"] * 1000 / distance_m - 1) > COURSE_LENGTH_TOL:
         notes.append(
             f"the course measures {course['length_km']:.2f} km, the prediction is for"
@@ -578,7 +601,7 @@ def format_text(result: dict[str, Any]) -> str:
                 ("what", "input"),
                 ("time", "time"),
                 ("terrain", "terrain"),
-                ("env", "vs fastest"),
+                ("env", "vs ref"),
                 ("pred", "predicts"),
                 ("w", "weight"),
             ],
