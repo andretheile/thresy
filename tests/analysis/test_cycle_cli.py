@@ -10,6 +10,7 @@ import pytest
 
 from tests.analysis import cycle_synth as cs
 from tests.tools.test_send import coach
+from thresy.analysis import cycle as cy
 
 pytestmark = pytest.mark.db
 
@@ -88,3 +89,20 @@ def test_the_read_only_role_may_not_write(conn, test_db, env) -> None:
     data = run(["athlete", "cycle", "log", "yesterday"], ro, 1)
     assert "may not change the cycle log" in data["error"]
     assert run(["athlete", "cycle", "show"], ro)["entries"] == []
+
+
+def test_analysis_cycle(conn, env) -> None:
+    off = run(["analysis", "cycle"], {**env, "COACH_CYCLE_TRACKING": "false"})
+    assert off == {"enabled": False, "note": cy.OFF_NOTE}
+    cs.athlete(conn)
+    data = run(["analysis", "cycle", "--date", cs.D.isoformat()], env)
+    assert data["enabled"] is True and data["now"]["phase"] == "luteal"
+    assert "_raw" not in json.dumps(data)  # private keys stay out of JSON
+    assert data["pattern"]["phases"]["luteal"]["hrv_pct"]["n_cycles"] == 4
+    text = coach(["analysis", "cycle", "--date", cs.D.isoformat()], env)
+    assert text.exit_code == 0, text.output
+    lines = text.output.splitlines()
+    assert lines[0].startswith(f"cycle {cs.D}: day 22, luteal, estimated from your median cycle")
+    assert "cycles (last 4): 28, 28, 28, 28 days" in text.output
+    assert "your pattern by phase" in text.output and "skin °C" in text.output
+    assert "worth raising" not in text.output

@@ -13,7 +13,7 @@ Every evaluation is listed in a **catalog** with the question it answers
 | group | evaluations | file |
 | --- | --- | --- |
 | session | `activity`, `laps`, `timeline`, `stretch`, `drift`, `zones`, `effort`, `intervals`, `intervals-compare`, `compare`, `similar`, `sensor` | [analysis/session.md](analysis/session.md) |
-| recovery | `night`, `wellness`, `hrv`, `rhr`, `sleep`, `readiness`, `illness-watch` | [analysis/recovery.md](analysis/recovery.md) |
+| recovery | `night`, `wellness`, `hrv`, `rhr`, `sleep`, `readiness`, `illness-watch`, `cycle` | [analysis/recovery.md](analysis/recovery.md) |
 | load | `load`, `weeks`, `months`, `distribution`, `consistency`, `adherence`, `quality`, `taper` | [analysis/load.md](analysis/load.md) |
 | fitness | `bests`, `records`, `predict`, `efficiency`, `heat`, `terrain`, `fitness`, `thresholds-estimate`, `race-review`, `route find`, `route compare`, `grades`, `segments …` | [analysis/fitness.md](analysis/fitness.md) |
 | sport | none yet | [analysis/sport.md](analysis/sport.md) |

@@ -908,6 +908,8 @@ def analyze(
     now_info = now_part(model, day)
     if pregnancy.active:
         now_info["phase"] = None
+    if not pattern["available"]:  # shown from MIN_PATTERN_CYCLES cycles only
+        pattern = {**pattern, "phases": None}
     return {
         "enabled": True,
         "date": day,
