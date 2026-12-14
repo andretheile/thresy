@@ -365,12 +365,13 @@ def line(session: Mapping[str, Any], *, with_date: bool = True) -> str:
 
 
 def totals(sessions: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """Count, time, session RPE load and the hard ones of a list of sessions."""
+    """Count, time, session RPE load (None when no session is rated) and the hard ones of a
+    list of sessions."""
     rated = [s for s in sessions if s["rpe"] is not None]
     return {
         "sessions": len(sessions),
         "time_s": sum(int(s["duration_s"]) for s in sessions),
-        "srpe_load": round(sum(float(s["srpe_load"] or 0) for s in rated)),
+        "srpe_load": round(sum(float(s["srpe_load"]) for s in rated)) if rated else None,
         "without_rpe": len(sessions) - len(rated),
         "hard": sum(bool(s["hard"]) for s in sessions),
         "hard_rpe": HARD_RPE,

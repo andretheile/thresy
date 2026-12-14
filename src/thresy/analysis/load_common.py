@@ -11,7 +11,9 @@ numbers: in ``activities``, its time in ``time_s``, its distance (when given) in
 ``distance_km``, and in ``without_load``, since it has no Garmin training load. Its session RPE
 load (RPE x minutes, Foster et al. 2001) goes into ``srpe_load``, never into
 ``training_load``: the two are different scales. ``manual_sessions`` counts the logged sessions
-of a total and ``without_rpe`` those the athlete did not rate. The activities are aggregated by
+of a total and ``without_rpe`` those the athlete did not rate; ``srpe_load`` is None when none
+of them was rated (no logged session, or none with an RPE), so that a missing rating never reads
+as a session without effort (:func:`srpe_text`). The activities are aggregated by
 the same queries as before logged sessions existed, and the logged sessions by their own
 (:data:`MANUAL_TOTALS_SQL`), so that totals without them stay exactly as they were.
 """
@@ -45,10 +47,10 @@ MANUAL_TOTALS_SQL = """count(*) AS activities,
        0::float8 AS training_load,
        count(*) AS without_load,
        count(*) AS manual_sessions,
-       coalesce(sum(rpe * duration_s / 60.0), 0)::float8 AS srpe_load,
+       sum(rpe * duration_s / 60.0)::float8 AS srpe_load,
        count(*) FILTER (WHERE rpe IS NULL) AS without_rpe"""
 """Select list over ``manual_sessions`` with the columns of :data:`TOTALS_SQL` and the three
-of logged sessions; :func:`totals` reads both."""
+of logged sessions (``srpe_load`` NULL when none is rated); :func:`totals` reads both."""
 
 TOTAL_KEYS: tuple[str, ...] = (
     "activities",
@@ -95,7 +97,7 @@ def totals(row: Mapping[str, Any] | None) -> dict[str, Any]:
         "training_load": round(f("training_load")),
         "without_load": int(row.get("without_load") or 0),
         "manual_sessions": int(row.get("manual_sessions") or 0),
-        "srpe_load": round(f("srpe_load")),
+        "srpe_load": round(float(row["srpe_load"])) if row.get("srpe_load") is not None else None,
         "without_rpe": int(row.get("without_rpe") or 0),
     }
 
@@ -142,9 +144,25 @@ def manual_totals(
         ).fetchall()
 
 
+def add_srpe(a: float | None, b: float | None) -> float | None:
+    """Two session RPE loads added; None only when both are None (nothing rated)."""
+    return None if a is None and b is None else (a or 0) + (b or 0)
+
+
+def srpe_text(t: Mapping[str, Any]) -> str:
+    """The session RPE load of a total for the text: ``sRPE 720``, ``sRPE 720 (1 without
+    RPE)`` when some logged sessions are unrated, ``no RPE`` when none is rated."""
+    if t.get("srpe_load") is None:
+        return "no RPE"
+    unrated = t.get("without_rpe") or 0
+    return f"sRPE {t['srpe_load']}" + (f" ({unrated} without RPE)" if unrated else "")
+
+
 def add_totals(a: Mapping[str, Any], b: Mapping[str, Any]) -> dict[str, Any]:
     """The sum of two :func:`totals` objects."""
-    out = {k: a.get(k, 0) + b.get(k, 0) for k in TOTAL_KEYS}
+    out = {k: a.get(k, 0) + b.get(k, 0) for k in TOTAL_KEYS if k != "srpe_load"}
+    out["srpe_load"] = add_srpe(a.get("srpe_load"), b.get("srpe_load"))
+    out = {k: out[k] for k in TOTAL_KEYS}
     out["distance_km"] = round(out["distance_km"], 1)
     return out
 

@@ -9,17 +9,20 @@ year-to-date block also lists its totals per sport (``per_sport``), for multi-sp
 
 Sessions the athlete logged without a watch (``manual_sessions``) count like activities of
 their sport: in ``runs``, time, distance (when given) and the longest; ``manual_sessions`` says
-how many of a block's sessions were logged, and ``srpe_load`` sums their session RPE load (RPE x
-minutes). They are aggregated by their own queries, so blocks without them stay as they were.
+how many of a block's sessions were logged, ``srpe_load`` sums their session RPE load (RPE x
+minutes; None when none was rated) and ``without_rpe`` counts the unrated ones. They are
+aggregated by their own queries, so blocks without them stay as they were.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import date, timedelta
+from functools import reduce
 from typing import Any
 
 from thresy.analysis.data import Conn
+from thresy.analysis.load_common import add_srpe
 from thresy.analysis.periods import monday_of, same_day_last_year
 from thresy.analysis.shared import sports_label
 
@@ -53,7 +56,8 @@ _MANUAL_COLUMNS = """count(*) AS runs,
        0::float8 AS ascent_m,
        max(distance_m) AS longest_m,
        count(*) AS manual_sessions,
-       coalesce(sum(rpe * duration_s / 60.0), 0)::float8 AS srpe_load"""
+       sum(rpe * duration_s / 60.0)::float8 AS srpe_load,
+       count(*) FILTER (WHERE rpe IS NULL) AS without_rpe"""
 
 _MANUAL = f"""
 SELECT {_MANUAL_COLUMNS}
@@ -78,7 +82,8 @@ def _values(row: Any) -> dict[str, Any]:
         "ascent_m": round(float(row["ascent_m"])),
         "longest_km": round(float(row["longest_m"]) / 1000, 1) if row["longest_m"] else None,
         "manual_sessions": int(row.get("manual_sessions") or 0),
-        "srpe_load": round(float(row.get("srpe_load") or 0)),
+        "srpe_load": round(float(srpe)) if (srpe := row.get("srpe_load")) is not None else None,
+        "without_rpe": int(row.get("without_rpe") or 0),
     }
 
 
@@ -97,6 +102,7 @@ def _add(row: dict[str, Any] | None, logged: dict[str, Any]) -> dict[str, Any]:
         "longest_m": max(longest) if longest else None,
         "manual_sessions": logged["manual_sessions"],
         "srpe_load": logged["srpe_load"],
+        "without_rpe": logged["without_rpe"],
     }
 
 
@@ -125,7 +131,8 @@ def _sport_totals(
         "ascent_m": sum(float(r["ascent_m"]) for r in rows),
         "longest_m": max(longest) if longest else None,
         "manual_sessions": sum(int(r.get("manual_sessions") or 0) for r in rows),
-        "srpe_load": sum(float(r.get("srpe_load") or 0) for r in rows),
+        "srpe_load": reduce(add_srpe, (r.get("srpe_load") for r in rows), None),
+        "without_rpe": sum(int(r.get("without_rpe") or 0) for r in rows),
     }
     values = _values(total)
     per_sport = []

@@ -46,13 +46,26 @@ def _totals_line(t: dict[str, Any]) -> str:
 
 
 def _logged_text(t: dict[str, Any]) -> str:
-    """`` · 2 logged without a watch (sRPE 940, 1 without RPE)``; empty without logged
-    sessions, so that the output stays as it was."""
+    """`` · 2 logged without a watch (sRPE 940, 1 without RPE)``, ``(no RPE)`` when none is
+    rated; empty without logged sessions, so that the output stays as it was."""
     n = t.get("manual_sessions")
     if not n:
         return ""
+    if t.get("srpe_load") is None:
+        return f" · {n} logged without a watch (no RPE)"
     rpe = f", {t['without_rpe']} without RPE" if t.get("without_rpe") else ""
     return f" · {n} logged without a watch (sRPE {t['srpe_load']}{rpe})"
+
+
+def _srpe_cell(t: dict[str, Any]) -> str:
+    """A table cell under the heading sRPE: ``720``, ``720 (1 without RPE)``, ``no RPE`` when
+    no logged session is rated, ``-`` without logged sessions."""
+    if not t.get("manual_sessions"):
+        return "-"
+    if t.get("srpe_load") is None:
+        return "no RPE"
+    unrated = t.get("without_rpe") or 0
+    return f"{t['srpe_load']}" + (f" ({unrated} without RPE)" if unrated else "")
 
 
 def _hard_label(session: dict[str, Any]) -> str:
@@ -130,6 +143,7 @@ def load(
     """
     from thresy.analysis import fmt
     from thresy.analysis import load_rolling as lr
+    from thresy.analysis.load_common import srpe_text
 
     families = c.sports(sport, json_out)
     try:
@@ -179,7 +193,7 @@ def load(
                     + " | ".join(
                         f"{s['sport']} {s['activities']} · {fmt.num(s['distance_km'], 1)} km · "
                         f"{fmt.duration(s['time_s'])} · load {s['training_load']}"
-                        + (f" · sRPE {s['srpe_load']}" if s.get("manual_sessions") else "")
+                        + (f" · {srpe_text(s)}" if s.get("manual_sessions") else "")
                         for s in w["per_sport"]
                     )
                 )
@@ -270,6 +284,7 @@ def weeks(
     """
     from thresy.analysis import fmt
     from thresy.analysis import weeks as wk
+    from thresy.analysis.load_common import srpe_text
 
     if sport is not None and all_types:
         raise fail("give --sport or --all-types, not both", as_json=json_out, code=2)
@@ -293,7 +308,9 @@ def weeks(
                 "time": fmt.duration(w["time_s"]),
                 "up": fmt.num(w["ascent_m"]),
                 "long": fmt.num(w["longest_km"], 1),
-                "logged": f"{w.get('manual_sessions', 0)} · sRPE {w.get('srpe_load', 0)}",
+                "logged": f"{w.get('manual_sessions', 0)} · {srpe_text(w)}"
+                if w.get("manual_sessions")
+                else "-",
             }
 
         rows = [row(w, f"{w['from']} (W{w['week']:02d})") for w in result["weeks"]]
@@ -407,7 +424,7 @@ def months(
                     "dkm": pct(m["change"]["distance_km_pct"]),
                     "dh": pct(m["change"]["time_s_pct"]),
                     "dload": pct(m["change"]["training_load_pct"]),
-                    "srpe": t.get("srpe_load", 0),
+                    "srpe": _srpe_cell(t),
                 }
             )
         logged = any(m["total"].get("manual_sessions") for m in r["months"])

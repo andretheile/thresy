@@ -203,7 +203,7 @@ def test_text_shows_logged_sessions(conn, test_db, monkeypatch, tmp_path) -> Non
     assert "climb 1 · 0.0 km · 1:30:00 · load 0 · sRPE 720" in load
     assert "hard sessions: 1 (climb RPE 8 03-12)" in load
     weeks = text("weeks", "--weeks", "1", "--sport", "all")
-    assert "logged · sRPE" in weeks and "2 · sRPE 720" in weeks
+    assert "logged · sRPE" in weeks and "2 · sRPE 720 (1 without RPE)" in weeks
     assert "(2 logged without a watch)" in text("consistency", "--days", "7")
     assert "· RPE 8 · by rpe" in text("quality", "--days", "7")
     data = json.loads(runner.invoke(app, ["load", "--windows", "7", "--json"]).output)
@@ -218,3 +218,62 @@ def test_recovery_text_names_the_rating() -> None:
     assert _hard_why(day) == "logged RPE 8"
     garmin = {"race": None, "planned": [], "reasons": ["zones_4_5"], "training_load": 120.0}
     assert _hard_why(garmin) == "zones 4-5, load 120"  # a day of 0.2.0 has no rpe key
+
+
+def test_unrated_sessions_are_no_zero_effort(conn, test_db, monkeypatch, tmp_path) -> None:
+    """srpe_load is null, not 0, when no logged session of a total is rated, and the text says
+    "no RPE"; with some rated it counts the unrated ones apart."""
+    from thresy.analysis.cli import app
+    from thresy.analysis.commands import common
+    from thresy.config import get_settings
+
+    logged(conn, day(1), "mobility", 30, kind="yoga")
+    logged(conn, day(2), "mobility", 20, kind="stretching")
+    logged(conn, day(1), "climb", 90, rpe=8)
+    logged(conn, day(2), "climb", 60)
+    w7 = lr.evaluate(conn, D, today=D, windows=[7])["windows"][0]
+    by = {s["sport"]: s for s in w7["per_sport"]}
+    assert (by["mobility"]["srpe_load"], by["mobility"]["without_rpe"]) == (None, 2)
+    assert (by["climb"]["srpe_load"], by["climb"]["without_rpe"]) == (720, 1)
+    assert (w7["total"]["srpe_load"], w7["total"]["without_rpe"]) == (720, 3)
+    mobility = lr.evaluate(conn, D, today=D, windows=[7], sports=["mobility"])
+    assert mobility["windows"][0]["total"]["srpe_load"] is None
+    assert (
+        wk.weeks(conn, D, 1, by_sport=True, sports=["mobility"])["weeks"][-1]["srpe_load"] is None
+    )
+    assert wk.weeks(conn, D, 1)["weeks"][-1]["srpe_load"] is None  # no logged runs
+    week = wk.weeks(conn, D, 1, by_sport=True)["weeks"][-1]
+    assert (week["srpe_load"], week["without_rpe"]) == (720, 3)
+    months = mo.months(conn, D, 1, sports=["mobility"])
+    assert {m["total"]["srpe_load"] for m in months["months"]} == {None}
+    assert months["ytd"]["total"]["srpe_load"] is None
+
+    monkeypatch.setenv("COACH_DATABASE_URL", test_db.agent_url)
+    monkeypatch.setenv("COACH_TZ", "UTC")
+    monkeypatch.setenv("COACH_WORKSPACE_DIR", str(tmp_path))
+    monkeypatch.setattr(common, "today", lambda: D)
+    get_settings.cache_clear()
+    runner = CliRunner()
+
+    def text(*args: str) -> str:
+        result = runner.invoke(app, list(args))
+        assert result.exit_code == 0, result.output
+        return result.output
+
+    load = text("load", "--windows", "7")
+    assert "climb 2 · 0.0 km · 2:30:00 · load 0 · sRPE 720 (1 without RPE)" in load
+    assert "mobility 2 · 0.0 km · 50:00 · load 0 · no RPE" in load
+    assert "· 4 logged without a watch (sRPE 720, 3 without RPE)" in load
+    assert "sRPE 0" not in load
+    only = text("load", "--windows", "7", "--sport", "mobility")
+    assert "· 2 logged without a watch (no RPE)" in only and "sRPE" not in only
+    weeks = text("weeks", "--weeks", "2", "--sport", "mobility")
+    assert "2 · no RPE" in weeks and "sRPE 0" not in weeks
+    months = text("months", "--years", "1", "--sport", "mobility")
+    march = next(line for line in months.splitlines() if line.startswith("2030-03"))
+    assert "no RPE" in march  # the sRPE column, where 0 would read as no effort
+    data = json.loads(
+        runner.invoke(app, ["load", "--windows", "7", "--json", "--sport", "mobility"]).output
+    )
+    assert data["windows"][0]["total"]["srpe_load"] is None
+    get_settings.cache_clear()

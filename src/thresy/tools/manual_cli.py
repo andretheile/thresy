@@ -232,6 +232,7 @@ def list_command(
     days: Annotated[int, typer.Option("--days", help="Days shown, up to today.", min=1)] = 28,
     json_out: JsonOption = False,
 ) -> None:
+    from thresy.analysis.load_common import srpe_text
     from thresy.tools import manual
 
     last = _today()
@@ -243,10 +244,8 @@ def list_command(
     lines += [f"  {manual.line(s)}" for s in sessions] or ["  none"]
     if sessions:
         lines.append(
-            f"total: {totals['sessions']} · {fmt_duration(totals['time_s'])} · sRPE"
-            f" {totals['srpe_load']}"
-            + (f" ({totals['without_rpe']} without RPE)" if totals["without_rpe"] else "")
-            + f" · hard (RPE {totals['hard_rpe']}+): {totals['hard']}"
+            f"total: {totals['sessions']} · {fmt_duration(totals['time_s'])} ·"
+            f" {srpe_text(totals)} · hard (RPE {totals['hard_rpe']}+): {totals['hard']}"
         )
     data = {"from": first, "to": last, "sessions": sessions, "totals": totals}
     emit(data, as_json=json_out, text="\n".join(lines))

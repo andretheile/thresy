@@ -1421,7 +1421,8 @@ class DemoSource:
             "ascent_m": round(sum(a["elev_gain_m"] or 0 for a in rows)),
             "longest_km": round(longest / 1000, 1) if longest else None,
             "manual_sessions": 0,
-            "srpe_load": 0,
+            "srpe_load": None,  # nothing rated: the demo athlete logs no sessions by hand
+            "without_rpe": 0,
         }
 
     def weeks(self, today: date, n_weeks: int) -> dict[str, Any]:

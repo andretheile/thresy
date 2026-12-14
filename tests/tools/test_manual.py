@@ -158,14 +158,16 @@ def test_invalid_input_exits_2(env, args) -> None:
 
 
 @pytest.mark.db
-def test_unknown_ids_and_empty_changes(env) -> None:
+def test_unknown_ids_and_empty_changes(env, conn) -> None:
     for args in (["change", "9", "--rpe", "5"], ["delete", "9"]):
         result = coach(["manual", *args], env)
         assert result.exit_code == 1 and "no logged session #9" in result.output
     run(env, "add", "mobility", "30", "--kind", "yoga")
     result = coach(["manual", "change", "1"], env)
     assert result.exit_code == 1 and "nothing to change" in result.output
-    assert "logged sessions" in coach(["manual", "list"], env).output
+    listed = coach(["manual", "list"], env).output
+    assert "logged sessions" in listed and "total: 1 · 30:00 · no RPE · hard" in listed
+    assert run(env, "list")["totals"]["srpe_load"] is None  # nothing rated: not 0
 
 
 @pytest.mark.db

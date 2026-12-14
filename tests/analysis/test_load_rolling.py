@@ -37,7 +37,7 @@ def test_window_totals_per_sport_and_activities_without_load(conn) -> None:
         "training_load": 180,
         "without_load": 1,
         "manual_sessions": 0,
-        "srpe_load": 0,
+        "srpe_load": None,  # nothing rated
         "without_rpe": 0,
     }
     run, ride = w7["per_sport"]  # most time first

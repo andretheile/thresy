@@ -29,8 +29,8 @@ def test_default_is_runs_with_the_old_keys(conn) -> None:
     this = r["weeks"][-1]
     # the keys of 0.2.0 in their order; the logged sessions' keys (0.3.0) after them
     assert list(this) == ["week", "from", "to", "runs", "distance_km", "time_s", "ascent_m",
-                          "longest_km", "manual_sessions", "srpe_load"]  # fmt: skip
-    assert (this["manual_sessions"], this["srpe_load"]) == (0, 0)
+                          "longest_km", "manual_sessions", "srpe_load", "without_rpe"]  # fmt: skip
+    assert (this["manual_sessions"], this["srpe_load"], this["without_rpe"]) == (0, None, 0)
     assert (this["runs"], this["distance_km"], this["longest_km"]) == (1, 10.0, 10.0)
     every = wk.weeks(conn, TODAY, 1, runs_only=False)["weeks"][-1]
     assert every["runs"] == 3 and "per_sport" not in every

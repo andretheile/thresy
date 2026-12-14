@@ -43,10 +43,13 @@ Common to the group:
   whole session on Foster's CR-10 scale × minutes; Foster et al. 2001, *A new approach to
   monitoring exercise training*, J Strength Cond Res 15(1):109-115) is reported on its own
   (`srpe_load`, `manual_sessions`, `without_rpe` for the unrated ones) and never added to
-  `training_load`: Garmin's EPOC-based load and sRPE are different units. The acute:chronic
-  ratio, monotony and strain, `distribution` and `taper` use Garmin's numbers only. Without
-  logged sessions every output is what 0.2.0 printed (`tests/analysis/test_unchanged_020.py`);
-  the text adds a column or a remark only when there are some.
+  `training_load`: Garmin's EPOC-based load and sRPE are different units. `srpe_load` is null,
+  not 0, when no logged session of a total is rated, and the text says `no RPE` (`sRPE N (k
+  without RPE)` when only some are): a missing rating does not mean a session without effort.
+  The acute:chronic ratio, monotony and strain, `distribution` and `taper` use Garmin's
+  numbers only. Without logged sessions every output is what 0.2.0 printed
+  (`tests/analysis/test_unchanged_020.py`); the text adds a column or a remark only when there
+  are some.
 - **Hard sessions** follow the rules every group shares
   ([Hard sessions](../analysis.md#hard-sessions)): a race, the planned workout's kind, or for
   an unplanned activity Garmin's intensity signals (time in zones 4-5, anaerobic training
@@ -135,8 +138,8 @@ and the text adds a table of the hours per sport and week. Without `--sport` the
 same as before.
 
 Logged sessions count like activities (a logged run as a run); each week and year-to-date
-block adds `manual_sessions` and `srpe_load`, and the text a column `logged · sRPE` when there
-are logged sessions in the table.
+block adds `manual_sessions`, `srpe_load` and `without_rpe`, and the text a column
+`logged · sRPE` when there are logged sessions in the table.
 
 ## `months`
 
