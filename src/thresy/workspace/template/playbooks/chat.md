@@ -15,7 +15,7 @@ The athlete wrote. A good answer does what was asked, with numbers from commands
 | mentions a race | `coach races list`, `playbooks/race-prep.md` |
 | says the watch has synced now | `coach sync request --wait 120`, then look |
 | asks about history, bests, volume | `coach analysis weeks` (`--sport all` for hours per sport), `bests`, `coach sql` on `personal_records`, `runs` and `training_log` (every sport) |
-| mentions a session the watch did not record (gym, climbing, a class) | take it as their report, count it in the week's load and hard days, and keep what lasts in memory |
+| mentions a session the watch did not record (gym, climbing, a class) | `coach plan show` (Garmin does not have it, it is not logged yet), then log it now: `coach manual add SPORT DURATION --kind … --rpe N` (ask once for the session RPE if they gave none) and, if it was planned, `coach plan done ID --manual SESSION`; keep what lasts in memory |
 | sends a photo or a file | open it under `inbox/` |
 
 3. **Comparisons:** say which sessions you left out and why; look up the temperature of past days with `coach weather --date` instead of calling it unknown; if you make a plot, send it, and then the text can be shorter.

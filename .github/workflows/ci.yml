@@ -69,6 +69,16 @@ jobs:
           )
           assert contract["network"]["protocol"] == "https"
           EOF
+      # The workspace template is package data: a fresh install of the core wheel (no extra;
+      # `coach workspace` needs none) must seed a workspace without a checkout.
+      - name: Seed a workspace from the installed core wheel
+        run: |
+          uv venv /tmp/thresy-workspace --python 3.13
+          uv pip install --python /tmp/thresy-workspace/bin/python --only-binary :all: /tmp/thresy-dist/*.whl
+          ws="$(mktemp -d)/workspace"
+          (cd / && /tmp/thresy-workspace/bin/coach workspace init --workspace "$ws")
+          test -f "$ws/playbooks/sports/run.md"
+          test -f "$ws/AGENTS.md"
 
   test:
     name: Tests
