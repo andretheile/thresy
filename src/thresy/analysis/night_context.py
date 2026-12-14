@@ -141,7 +141,7 @@ def day_load(conn: Any, evening: date) -> dict[str, Any]:
         "training_days": len(xs),
         "median": rc.rounded(percentile(xs, 0.5), 1),
         "p90": rc.rounded(p90, 1),
-        "at_or_above_p90": value >= p90 if p90 is not None and value > 0 else None,
+        "at_or_above_p90": value >= p90 if p90 is not None else None,
     }
 
 
