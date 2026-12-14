@@ -87,10 +87,38 @@ def test_parse_names_and_select() -> None:
     with pytest.raises(ValueError, match="unknown Garmin feed"):
         feeds.parse_names("stress,nope")
     assert [f.name for f in feeds.select(("devices", "stress"))] == ["stress", "devices"]
-    assert len(feeds.select(None, ("stress",))) == len(FEEDS) - 1
+    opt_in = [f for f in FEEDS if f.opt_in]
+    assert len(feeds.select(None, ("stress",))) == len(FEEDS) - 1 - len(opt_in)
+    everything = feeds.select(None, (), feeds.opt_in_settings())
+    assert len(everything) == len(FEEDS)
     assert feeds.method_for("training_status_history") == "get_weekly_training_status"
     with pytest.raises(ValueError):
         feeds.method_for("get_user_profile")
+
+
+def test_opt_in_feeds_are_left_out_of_all_and_refused_by_name() -> None:
+    cycle = {f.name for f in feeds.opt_in_feeds(feeds.CYCLE_TRACKING)}
+    assert cycle == {"menstrual", "pregnancy_summary"}
+    assert set(feeds.opt_in_settings()) == {feeds.CYCLE_TRACKING, feeds.LIFESTYLE_TRACKING}
+    lifestyle = {f.name for f in feeds.opt_in_feeds(feeds.LIFESTYLE_TRACKING)}
+    assert lifestyle == {"lifestyle_logging", "nutrition_food_log", "hydration", "glucose"}
+    assert "health_snapshots" in {f.name for f in feeds.select()}
+    assert not cycle & {f.name for f in feeds.select()}
+    assert cycle <= {f.name for f in feeds.select(opted_in=(feeds.CYCLE_TRACKING,))}
+    with pytest.raises(feeds.OptInError, match="menstrual is fetched only with COACH_CYCLE"):
+        feeds.select(("stress", "menstrual"))
+    assert [f.name for f in feeds.select(("menstrual",), opted_in={feeds.CYCLE_TRACKING})] == [
+        "menstrual"
+    ]
+    # The cycle-tracking settings inside the user settings go while tracking is off, and a
+    # day's log of sexual activity is never stored.
+    profile = feeds.get("user_profile")
+    raw = {"userData": {"weight": 1}, "userMenstrualCycleSettings": {"x": 1}}
+    assert feeds.strip_identity(raw, profile.drop_keys_for()) == {"userData": {"weight": 1}}
+    assert feeds.strip_identity(raw, profile.drop_keys_for({feeds.CYCLE_TRACKING})) == raw
+    day = {"daySummary": {"dayInCycle": 3}, "dayLog": {"sexualActivity": "X", "flow": "LIGHT"}}
+    kept = feeds.strip_identity(day, feeds.get("menstrual").drop_keys_for({feeds.CYCLE_TRACKING}))
+    assert kept == {"daySummary": {"dayInCycle": 3}, "dayLog": {"flow": "LIGHT"}}
 
 
 def test_activity_feeds_apply_by_sport_family_type_and_required_columns() -> None:

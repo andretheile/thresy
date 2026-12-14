@@ -43,6 +43,8 @@ EXPECTED_COACH = {
     "COACH_RUN_ID",
     "COACH_HOME_LOCATION",
     "COACH_ATHLETE_SEX",
+    "COACH_CYCLE_TRACKING",
+    "COACH_LIFESTYLE_TRACKING",
 }
 
 
@@ -90,6 +92,8 @@ def test_child_process_gets_only_the_agent_environment(make_harness, tmp_path, m
             # From the bridge itself, not from a pass-through list (COACH_CLAUDE_PASS_ENV).
             assert env["COACH_HOME_LOCATION"] == "Springfield"
             assert env["COACH_ATHLETE_SEX"] == "f"
+            assert env["COACH_CYCLE_TRACKING"] == "false"  # off unless the athlete opts in
+            assert env["COACH_LIFESTYLE_TRACKING"] == "false"
             assert env["TZ"] == "America/Chicago"
             values = "\n".join(env.values())
             for secret in (TOKEN, h.settings.database_url, "garmin-secret", "s3cret"):

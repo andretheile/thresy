@@ -3,7 +3,7 @@
 Sleep, HRV and resting heart rate: one night in detail, the trend over days and weeks, each
 measure against the athlete's own baseline, readiness in components and an illness watch. The
 commands live in `thresy.analysis.commands.recovery`, the methods in `thresy.analysis.night`,
-`wellness`, `hrv`, `rhr`, `sleep`, `readiness`, `illness` and `recovery_common`;
+`wellness`, `hrv`, `rhr`, `sleep`, `readiness`, `illness`, `cycle` and `recovery_common`;
 `coach analysis catalog --group recovery` lists them with the questions they answer.
 
 Conventions shared by every command (selecting an activity, output, plots, times) and the
@@ -159,7 +159,8 @@ JSON: `latest`, `latest_with_hrv`, `rolling7`, `baseline` (ln mean and SD, night
 date: `hrv_ms`, `ln_rmssd`, `band`, `z`, `verdict`, `below_baseline`, `rolling7_ms`,
 `rolling7_z`, `rolling7_verdict`, `normal_low_ms`, `normal_high_ms`, `cv_pct`, `first_3h_ms`,
 the baseline), `constants`. `--plot` draws the nights, the 7-night mean, Garmin's range and the
-own normal range.
+own normal range. With cycle tracking, `cycle` names the phase and the usual shift
+([cycle](#in-the-recovery-evaluations)).
 
 ## `rhr`
 
@@ -184,6 +185,8 @@ left out of every baseline and of the 7-day trend.
   whether the current run counts today's provisional value. A day without a value ends a run.
 - `latest`: the newest day with a value, with `own_history` against the final values of the
   year before (rank 1 = the lowest).
+- `cycle` (with cycle tracking): the phase of the latest day and the usual shift
+  ([cycle](#in-the-recovery-evaluations)).
 
 ## `sleep`
 
@@ -243,7 +246,9 @@ The acute load is computed here from `training_log` (every sport); the full load
 are in [load.md](load.md). `garmin` is null and `garmin_note` says why: Garmin's own training
 readiness will come from a typed view over the stored `training_readiness` feed once real
 payloads have been inspected. When the night to the day has not been synced, `synced` is false
-and `latest_synced` names the newest synced night; HRV and sleep then have no verdict.
+and `latest_synced` names the newest synced night; HRV and sleep then have no verdict. With
+cycle tracking, the HRV and resting-HR verdicts are taken after the usual shift of the phase
+([cycle](#in-the-recovery-evaluations)).
 
 ## `illness-watch`
 
@@ -280,7 +285,163 @@ values, baselines, deltas, `resting_hr_up_days`, `fired`, `match`, `provisional`
 
 The text lists every match, but of the days with a single signal only the count and the
 newest, at most 5 from the last 14 days of the period: over a long period one signal alone is
-common and the full list would not fit a chat message. JSON has every day.
+common and the full list would not fit a chat message. JSON has every day. With cycle
+tracking, each day's usual phase shift is taken out before the thresholds
+([cycle](#in-the-recovery-evaluations)).
+
+## `cycle`
+
+```sh
+coach analysis cycle                         # today: cycle day, phase, cycles, pattern, flags
+coach analysis cycle --date 2030-03-04 --cycles 12 --json
+coach athlete cycle log yesterday            # a period started (the athlete said so)
+coach athlete cycle log 2030-03-08 --kind period_end
+coach athlete cycle show --json              # the log and the merged period starts
+```
+
+**Why.** In the luteal phase, after ovulation, resting heart rate, breathing rate and skin
+temperature are usually higher and HRV lower than in the follicular phase (numbers below).
+Without the phase a coach reads a normal luteal week as fatigue or a coming illness. A period
+that stays away for three months or more can be a sign of low energy availability (RED-S) among
+other causes, and is worth a doctor's look.
+
+**Opt-in.** Everything about the menstrual cycle runs only with `COACH_CYCLE_TRACKING=true`
+(off by default; docs/deploy.md, "Privacy"). Off, the sync neither fetches nor stores Garmin's
+cycle and pregnancy feeds, and every cycle command says that tracking is off, stores nothing,
+and exits 0 (`{"enabled": false, "note": ...}` in JSON). The methods are in
+`thresy.analysis.cycle` (standard library only).
+
+### Period starts
+
+A start comes from one of two sources, and each start says which (`source`):
+
+| source | where | what is read |
+| --- | --- | --- |
+| `garmin` | the `menstrual` feed: the day views the sync stores daily, and the calendar chunks of a backfill (`menstrual_history`) | `daySummary.startDate` of a day view and `startDate` of each `cycleSummaries` entry, with the period length (`periodLength`) where given; a start marked `predictedCycle` is Garmin's guess, not a start |
+| `manual` | `cycle_log`, written by `coach athlete cycle log DATE [--kind K] [--note TEXT]` | kind `period_start`, `period_end` (gives the period length of the start before it) or `none` (no bleed this cycle, e.g. on hormonal contraception) |
+
+A logged start replaces a Garmin start within ± 3 days (`MANUAL_WINS_DAYS`): the athlete knows
+better than a watch that only knows what she entered. Two Garmin starts within 3 days are one
+start that Garmin moved: the one reported later wins. A cycle runs from one start to the next.
+It is listed but not counted (not in the lengths, the median, the flags or the pattern) when it
+is longer than 90 days (`LONG_GAP_DAYS`: a missing period, or starts that were not logged),
+holds a `none` entry, or holds a pregnancy.
+
+`show` lists the log (with ids for `delete ID`) and the merged starts; `log` stores the same
+day and kind once. The agent writes `cycle_log` with its own role (as `athlete_thresholds`).
+
+### Now
+
+`now` gives the **cycle day** (the start is day 1) and the **estimated phase** of the day, from
+the expected length of the current cycle: the median of the last 6 counted cycles
+(`basis: own_median`), or Garmin's `predictedCycleLength` while there is none
+(`garmin_predicted_cycle_length`). Ovulation is estimated 14 days before the next start
+(`LUTEAL_DAYS`), and the phases (`phase_of`) are:
+
+| phase | days | why |
+| --- | --- | --- |
+| `menstrual` | day 1 to the end of the period (its length from Garmin or a `period_end` entry, else day 5: `MENSES_DAYS`) | bleeding lasted 4.0 ± 1.5 days in 600,000 app-tracked cycles (Bull et al. 2019) |
+| `follicular` | from the end of the period to the window around ovulation | its length is what varies between cycles (Fehring et al. 2006) |
+| `around_ovulation` | the estimated ovulation day and the 2 days before it (`OVULATION_WINDOW_DAYS`) | the end of the 6-day fertile window, which ends on the day of ovulation (Wilcox et al. 2000) |
+| `luteal` | the 14 days from the day after the estimated ovulation to the next start | the luteal phase lasts about 14 days and varies little: 14.1 ± 1.4 days (Lenton et al. 1984), 12.4 ± 2.4 days by temperature (Bull et al. 2019) |
+
+The estimate is no better than about ± 2 days, the spread of the luteal phase; only a
+temperature shift or an ovulation test would place ovulation. A day later than the athlete's
+longest cycle gets no phase (`later_than_longest`). `expected_next_start` is the last start plus
+the median, `expected_range` the last start plus the shortest and the longest cycle.
+`garmin_phase` (from `currentPhase`) and `garmin_predicted_start` (Garmin's cycle start plus its
+predicted length) are shown next to the estimate when a day view of the last 14 days has them.
+
+### Cycles against FIGO
+
+`cycles` lists the last `--cycles` counted cycles (default 6) with their median, shortest,
+longest and **variation** (longest − shortest), against the normal limits of the FIGO
+classification (Munro et al. 2018): a normal frequency is **24 to 38 days** (shorter is
+`frequent`, longer `infrequent`); cycles are **regular** while the variation stays within
+**7 to 9 days**, depending on age (18–25 years ≤ 9, 26–41 ≤ 7, 42–45 ≤ 9). The age is not
+known here, so `regular` uses 9 days (`FIGO_REGULAR_MAX_DAYS`), and the variation is shown so
+that it can be read against 7. Regularity is judged from 3 counted cycles. `not_counted` lists
+the cycles left out and why.
+
+### The own pattern by phase
+
+For each night of the last 12 counted cycles (`PATTERN_CYCLES`), the shift of HRV (ln rMSSD,
+shown in percent), resting heart rate (final values only), breathing rate and, where the watch
+measures it, skin temperature (Garmin's `avgSkinTempDeviationC`) from **its own 60-night
+baseline** ([Baselines](#what-the-wellness-data-hold)); the mean per phase, with the number of
+nights (`n`) and cycles (`n_cycles`). The phase of a night in a finished cycle comes from that
+cycle's actual length. A cycle counts with at least 7 nights against a baseline; the pattern
+is shown (`available`), and adjusts the recovery evaluations (below), from **3 such cycles**
+(`MIN_PATTERN_CYCLES`, `min_cycles` in JSON). `complete_cycles` counts the counted cycles of
+the window and `n_cycles` those with nightly data; with fewer than 3 of those, `needed` says
+how many more, and `phases` is null.
+
+The studies show what to expect, not what to subtract: between the follicular and the late
+luteal phase, resting heart rate rose by 3.9 bpm, breathing rate by 0.5 per minute and wrist
+skin temperature by 0.45 °C (Goodale et al. 2019); against menses, heart rate
+was 2.4–2.5 bpm higher and rMSSD 5.5–6.0 ms lower in the mid and late luteal phase, finger
+temperature 0.20–0.24 °C higher (Alzueta et al. 2022); wrist and finger temperature rose by 0.3 °C
+after ovulation (Shilaih et al. 2018; Maijala et al. 2019), core temperature by 0.3–0.7 °C
+(Baker et al. 2020); cardiac vagal activity, the source of HRV, fell from the follicular to the
+luteal phase with an effect size d = −0.39 in a meta-analysis (Schmalenberger et al. 2019). The
+sizes differ between women, and oral contraceptives remove the cyclical swings of the body's
+own sex hormones (Elliott-Sale et al. 2020), which is why the evaluation uses the athlete's own data.
+
+### Flags
+
+Signals **worth raising with a doctor, not diagnoses**; the output stays short and neutral:
+
+| flag | when | source |
+| --- | --- | --- |
+| `no_period` | no period start for 90 days or more (`MISSING_PERIOD_DAYS`) after an earlier one, unless a pregnancy is tracked or the log has a `none` entry since | amenorrhea of 3 months or more calls for an evaluation (Gordon et al. 2017) |
+| `frequency` | 2 of the last 3 counted cycles outside 24–38 days | FIGO 2018 frequency |
+| `regularity` | variation over 9 days across the shown cycles (at least 3) | FIGO 2018 regularity |
+
+A missing or irregular period has many causes: pregnancy, breastfeeding, hormonal
+contraception, perimenopause, thyroid disease, polycystic ovary syndrome, stress, and low
+energy availability, too little energy for the training (Relative Energy Deficiency in Sport;
+missed periods are a primary indicator in the REDs Clinical Assessment Tool, Mountjoy et al.
+2023, Stellingwerff et al. 2023). Which one it is belongs to a doctor.
+
+**Pregnancy.** While Garmin tracks a pregnancy (the day view's `pregnancyCycle` or `cycleType:
+PREGNANT` within the last 14 days, else a pregnancy snapshot fetched within 3 days and up to 6
+weeks after its due date), `pregnancy.active` is true: no phase, no flags, and the recovery
+evaluations are not adjusted.
+
+JSON: `enabled`, `date`, `pregnancy`, `now`, `starts`, `cycles`, `pattern`, `flags`,
+`adjusts_recovery`, `constants`.
+
+### In the recovery evaluations
+
+`hrv`, `rhr`, `readiness` and `illness-watch` take the cycle into account only when tracking
+is on, the own pattern covers 3 cycles (`adjusts_recovery` above) and the day's phase is known;
+not in a pregnancy. Otherwise their output is exactly what it is without tracking. The shift
+used is the mean of the day's phase in the own pattern (`usual_shift`).
+
+| evaluation | what changes |
+| --- | --- |
+| `hrv`, `rhr` | context only: `cycle: {day, phase, usual_shift, n_cycles, today}`, where `today` holds the night's (the latest day's) z and verdict before and after the usual shift is taken out (`adjusted_z`, `adjusted_verdict`); one text line, e.g. "cycle day 22, luteal (estimated): your HRV in this phase is usually 8 % lower than your baseline; allowing for that, last night is normal". The verdicts of the nights do not change. |
+| `readiness` | the HRV and resting-HR verdicts are taken after the shift: `z` stays the raw value, `z_adjusted` and `verdict` are after it, `verdict_unadjusted` before it; `deviations` follow the adjusted verdicts; `cycle` lists the components whose verdict changed (`changed`), and the text says "(without your usual luteal shift: high)" there. |
+| `illness-watch` | per day with a known phase, the three deltas lose the usual shift before the thresholds: `fired` and `match` are after it, `fired_unadjusted` and `match_unadjusted` before it, the raw deltas stay and the adjusted ones (`resting_hr_delta_adjusted_bpm`, `resting_hr_up_days_adjusted`, `hrv_z_adjusted`, `resp_rate_delta_adjusted`) sit next to them; `cycle` names the phase of the newest adjusted day and the days whose match changed (`changed`), and the text lists them. |
+
+So a resting heart rate that rises in the luteal phase as it always does no longer reads as a
+coming illness, while a rise on top of the usual one still does.
+
+### What is read from Garmin
+
+All knowledge of Garmin's cycle payloads is in one function, `parse_garmin(feed, raw)`, whose
+docstring gives the shapes; anything missing or of an unexpected type gives an empty field,
+never an error. Dates are read as `"YYYY-MM-DD"` strings (also with a time) or as
+`{"date": ..., "localDate": ...}` objects. The test payloads (`tests/analysis/cycle_synth.py`)
+are synthetic, in these shapes.
+
+| payload | keys read | seen in real payloads |
+| --- | --- | --- |
+| day view (`menstrual`) | `daySummary`: `startDate`, `dayInCycle`, `periodLength`, `currentPhase`, `predictedCycleLength`, `predictedCycle`, `cycleType`, `pregnancyCycle`, `dueDate`, `numberOfWeek` | yes (python-garminconnect issue #134, the go-garminconnect test cassettes); `daySummary` is null in Garmin's "no period" mode |
+| `currentPhase` | 1 menstrual, 2 follicular, 3 ovulation (fertile window), 4 luteal, 5 pregnancy | 1, 3 and 5 seen; 2 and 4 as the open-source clients read them |
+| calendar (`menstrual_history`) | `cycleSummaries[]`: `startDate`, `periodLength`, `predictedCycle`, `pregnancyCycle`, `dueDate` | yes; it has no cycle length (taken from the next start) |
+| `pregnancy_summary` | `dueDate`, `pregnancyCycleStartDate`, `deliveryDate`, `endDate`, `stopTracking` | no: Garmin answers HTTP 204 without a pregnancy, and no example of an active one was found; the keys follow Garmin's Health API, so the day view's `pregnancyCycle` / `cycleType: PREGNANT` decides first |
+| sleep (`wellness_daily.raw_sleep`) | `skinTempDataExists`, `avgSkinTempDeviationC` (next to `dailySleepDTO`) | yes, on watches that measure skin temperature; only the flag without data |
 
 ## Sources
 
@@ -305,3 +466,46 @@ common and the full list would not fit a chat message. JSON has every day.
   data. *Nat Biomed Eng* 2020;4:1208–1220.
 - Miller DJ, Capodilupo JV, Lastella M, et al. Analyzing changes in respiratory rate to predict
   the risk of COVID-19 infection. *PLoS One* 2020;15:e0243693.
+- Munro MG, Critchley HOD, Fraser IS; FIGO Menstrual Disorders Committee. The two FIGO systems
+  for normal and abnormal uterine bleeding symptoms and classification of causes of abnormal
+  uterine bleeding in the reproductive years: 2018 revisions. *Int J Gynaecol Obstet*
+  2018;143:393–408. doi:10.1002/ijgo.12666
+- Lenton EA, Landgren BM, Sexton L. Normal variation in the length of the luteal phase of the
+  menstrual cycle: identification of the short luteal phase. *Br J Obstet Gynaecol*
+  1984;91:685–689.
+- Fehring RJ, Schneider M, Raviele K. Variability in the phases of the menstrual cycle. *J
+  Obstet Gynecol Neonatal Nurs* 2006;35:376–384.
+- Wilcox AJ, Dunson D, Baird DD. The timing of the "fertile window" in the menstrual cycle: day
+  specific estimates from a prospective study. *BMJ* 2000;321:1259–1262.
+- Bull JR, Rowland SP, Scherwitzl EB, et al. Real-world menstrual cycle characteristics of more
+  than 600,000 menstrual cycles. *NPJ Digit Med* 2019;2:83.
+- Goodale BM, Shilaih M, Falco L, et al. Wearable sensors reveal menses-driven changes in
+  physiology and enable prediction of the fertile window. *J Med Internet Res* 2019;21:e13404.
+- Alzueta E, de Zambotti M, Javitz H, et al. Tracking sleep, temperature, heart rate, and daily
+  symptoms across the menstrual cycle with the Oura Ring in healthy women. *Int J Womens Health*
+  2022;14:491–503.
+- Shilaih M, Goodale BM, Falco L, et al. Modern fertility awareness methods: wrist wearables
+  capture the changes in temperature associated with the menstrual cycle. *Biosci Rep*
+  2018;38:BSR20171279.
+- Maijala A, Kinnunen H, Koskimäki H, et al. Nocturnal finger skin temperature in menstrual
+  cycle tracking: ambulatory pilot study using a wearable Oura ring. *BMC Womens Health*
+  2019;19:150.
+- Baker FC, Siboza F, Fuller A. Temperature regulation in women: effects of the menstrual
+  cycle. *Temperature* 2020;7:226–262.
+- Schmalenberger KM, Eisenlohr-Moul TA, Würth L, et al. A systematic review and meta-analysis
+  of within-person changes in cardiac vagal activity across the menstrual cycle. *J Clin Med*
+  2019;8:1946.
+- Elliott-Sale KJ, McNulty KL, Ansdell P, et al. The effects of oral contraceptives on exercise
+  performance in women: a systematic review and meta-analysis. *Sports Med* 2020;50:1785–1812.
+- McNulty KL, Elliott-Sale KJ, Dolan E, et al. The effects of menstrual cycle phase on exercise
+  performance in eumenorrheic women: a systematic review and meta-analysis. *Sports Med*
+  2020;50:1813–1827.
+- Gordon CM, Ackerman KE, Berga SL, et al. Functional hypothalamic amenorrhea: an Endocrine
+  Society clinical practice guideline. *J Clin Endocrinol Metab* 2017;102:1413–1439.
+- Mountjoy M, Ackerman KE, Bailey DM, et al. 2023 International Olympic Committee's (IOC)
+  consensus statement on Relative Energy Deficiency in Sport (REDs). *Br J Sports Med*
+  2023;57:1073–1097.
+- Stellingwerff T, Mountjoy M, McCluskey WT, et al. Review of the scientific rationale,
+  development and validation of the International Olympic Committee Relative Energy
+  Deficiency in Sport Clinical Assessment Tool: V.2 (IOC REDs CAT2). *Br J Sports Med*
+  2023;57:1109–1118.

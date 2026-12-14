@@ -17,9 +17,9 @@ def test_version_matches_the_package_metadata() -> None:
 
 def test_packaged_migrations_are_discoverable() -> None:
     migrations = migrate.discover()
-    assert [m.version for m in migrations] == [1, 2, 3, 4, 5, 6, 7, 8]
+    assert [m.version for m in migrations] == [1, 2, 3, 4, 5, 6, 7, 8, 9]
     assert migrations[0].filename == "0001_init.sql"
-    assert migrations[-1].filename == "0008_athlete_thresholds.sql"
+    assert migrations[-1].filename == "0009_cycle_log.sql"
     assert migrations[0].path.parent == migrate.default_migrations_dir()
 
 
@@ -54,6 +54,8 @@ def test_contract_toml_is_valid_and_complete() -> None:
     assert {
         "COACH_TZ",
         "COACH_ATHLETE_SEX",
+        "COACH_CYCLE_TRACKING",
+        "COACH_LIFESTYLE_TRACKING",
         "COACH_NO_DOTENV",
         "COACH_SYNC_FEEDS",
         "COACH_SYNC_FEEDS_EXCLUDE",
@@ -73,6 +75,7 @@ def test_contract_toml_is_valid_and_complete() -> None:
         "wellness_daily",
         "garmin_payloads",
         "athlete_thresholds",
+        "cycle_log",
         "sync_state",
     } <= set(db["tables"])
     view_cols = db["view_columns"]

@@ -1,4 +1,5 @@
-"""``coach athlete thresholds show|set|history|delete``: the athlete's dated reference values.
+"""``coach athlete thresholds show|set|history|delete``: the athlete's dated reference values;
+``coach athlete cycle log|show|delete``: the period starts she reports (opt-in).
 
 Mounted at the top level of ``coach`` through :mod:`thresy.tools.cli`, next to ``coach plan``:
 like the plan, the thresholds are something the coach writes with its own role
@@ -6,6 +7,8 @@ like the plan, the thresholds are something the coach writes with its own role
 ``coach analysis`` only reads. The rules (which value is in force on a day, the observed
 fallbacks) live in :mod:`thresy.analysis.thresholds`; the zones built on them in
 :mod:`thresy.analysis.zones`. Neither imports pandas.
+The cycle log is read by :mod:`thresy.analysis.cycle`, and only while ``COACH_CYCLE_TRACKING`` is
+on.
 """
 
 from __future__ import annotations
@@ -31,7 +34,7 @@ def _help(*paragraphs: str) -> str:
 app = typer.Typer()
 
 ATHLETE_HELP = _help(
-    "What the coach knows about the athlete as numbers: thresholds now; more may follow.",
+    "What the coach knows about the athlete as numbers: thresholds, and her cycle log.",
 )
 THRESHOLDS_HELP = _help(
     """The athlete's thresholds with the day each applies from: maximum, resting and lactate
@@ -48,9 +51,20 @@ THRESHOLDS_HELP = _help(
     "Zones (heart rate, power, pace) built on them: coach athlete thresholds show --sport S.",
 )
 
+CYCLE_HELP = _help(
+    """Period starts and ends the athlete tells you about, next to what Garmin knows: log
+    one when she mentions it (coach athlete cycle log yesterday), so that coach analysis cycle
+    and the recovery evaluations know her cycle day. An entry wins over a Garmin start within 3
+    days. --kind none records a cycle without a bleed (e.g. on hormonal contraception).""",
+    """Only with COACH_CYCLE_TRACKING on (the athlete's opt-in): otherwise every command says
+    that tracking is off, stores nothing and exits 0.""",
+)
+
 thresholds_app = typer.Typer(help=THRESHOLDS_HELP, no_args_is_help=True)
+cycle_app = typer.Typer(help=CYCLE_HELP, no_args_is_help=True)
 athlete_app = typer.Typer(help=ATHLETE_HELP, no_args_is_help=True)
 athlete_app.add_typer(thresholds_app, name="thresholds")
+athlete_app.add_typer(cycle_app, name="cycle")
 app.add_typer(athlete_app, name="athlete")
 
 SportOption = Annotated[
@@ -64,24 +78,27 @@ SportOption = Annotated[
 
 
 @contextmanager
-def _db(json_out: bool) -> Iterator[Any]:
+def _db(
+    json_out: bool, table: str = "athlete_thresholds", what: str = "the thresholds"
+) -> Iterator[Any]:
     """A connection with the caller's role; known errors become a clean ``error: …`` exit."""
     import psycopg
 
     from thresy import db
+    from thresy.analysis.cycle import CycleError
     from thresy.analysis.thresholds import ThresholdError
     from thresy.config import ConfigError
 
     try:
         with db.connect() as conn:
             yield conn
-    except (ThresholdError, ConfigError) as exc:
+    except (ThresholdError, CycleError, ConfigError) as exc:
         raise fail(str(exc), as_json=json_out) from exc
     except (psycopg.errors.InsufficientPrivilege, psycopg.errors.ReadOnlySqlTransaction) as exc:
-        message = "this database role may not change the thresholds (permission denied)"
+        message = f"this database role may not change {what} (permission denied)"
         raise fail(message, as_json=json_out) from exc
     except psycopg.errors.UndefinedTable as exc:
-        message = "the table athlete_thresholds is missing: run coach db migrate"
+        message = f"the table {table} is missing: run coach db migrate"
         raise fail(message, as_json=json_out) from exc
     except psycopg.Error as exc:
         detail = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
@@ -312,3 +329,117 @@ def delete_command(
     with _db(json_out) as conn:
         gone = th.delete(conn, threshold_id)
     emit({"deleted": gone.as_dict()}, as_json=json_out, text="deleted: " + _line(gone))
+
+
+# The cycle log -------------------------------------------------------------------------------
+
+
+def _tracking_off(json_out: bool) -> bool:
+    """Whether cycle tracking is off; if so, say it (exit 0)."""
+    from thresy.analysis.cycle import OFF_NOTE
+    from thresy.config import get_settings
+
+    if get_settings().cycle_tracking:
+        return False
+    emit({"enabled": False, "note": OFF_NOTE}, as_json=json_out, text=OFF_NOTE)
+    return True
+
+
+def _entry_line(e: Any) -> str:
+    note = f" ({e.note})" if e.note else ""
+    return f"#{e.id:<5} {e.day}  {e.kind}{note}"
+
+
+@cycle_app.command(
+    "log",
+    help=_help(
+        """Store what the athlete reported: coach athlete cycle log yesterday (a period
+        started), --kind period_end (it ended), --kind none (no bleed this cycle). The same day
+        and kind twice is stored once.""",
+        "--json: {enabled, stored: bool, entry: {id, date, kind, note, created_at}}.",
+    ),
+)
+def cycle_log_command(
+    day: Annotated[str, typer.Argument(metavar="DATE", help=f"{DAY_HELP}.")],
+    kind: Annotated[
+        str, typer.Option("--kind", help="period_start, period_end or none.")
+    ] = "period_start",
+    note: Annotated[
+        str | None, typer.Option("--note", help="What she said, briefly.", show_default=False)
+    ] = None,
+    json_out: JsonOption = False,
+) -> None:
+    from thresy.analysis import cycle as cy
+
+    if _tracking_off(json_out):
+        return
+    when = _day(day, json_out)
+    if when > _day(None, json_out):
+        raise fail(f"{when} lies in the future; log what has happened", as_json=json_out, code=2)
+    try:
+        kind = cy.check_kind(kind)
+    except cy.CycleError as exc:
+        raise fail(str(exc), as_json=json_out, code=2) from exc
+    with _db(json_out, "cycle_log", "the cycle log") as conn:
+        entry, new = cy.add(conn, when, kind, note)
+    text = ("stored: " if new else "already stored: ") + _entry_line(entry)
+    data = {"enabled": True, "stored": new, "entry": entry.as_dict()}
+    emit(data, as_json=json_out, text=text)
+
+
+@cycle_app.command(
+    "show",
+    help=_help(
+        """The log, oldest first, and the period starts the coach works with: Garmin's and the
+        logged ones merged, each with its source (garmin or manual).""",
+        """--json: {enabled, entries: [{id, date, kind, note, created_at}], starts: [{date,
+        source, period_days, log_id}]}.""",
+    ),
+)
+def cycle_show_command(
+    last: Annotated[int, typer.Option("--last", help="Starts shown, newest.", min=1)] = 12,
+    json_out: JsonOption = False,
+) -> None:
+    from thresy.analysis import cycle as cy
+
+    if _tracking_off(json_out):
+        return
+    today = _day(None, json_out)
+    with _db(json_out, "cycle_log", "the cycle log") as conn:
+        from thresy.config import get_settings
+
+        model = cy.load(conn, today, zone=get_settings().zone, wellness=False)
+    starts = model.starts[-last:]
+    data = {
+        "enabled": True,
+        "entries": [e.as_dict() for e in model.log],
+        "starts": [st.as_dict() for st in starts],
+    }
+    lines = ["log:"] + [f"  {_entry_line(e)}" for e in model.log] if model.log else ["log: empty"]
+    lines.append("period starts (merged):" if starts else "period starts: none known")
+    for st in starts:
+        period = f", period {st.period_days} d" if st.period_days else ""
+        ref = f" #{st.log_id}" if st.log_id else ""
+        lines.append(f"  {st.day}  {st.source}{ref}{period}")
+    emit(data, as_json=json_out, text="\n".join(lines))
+
+
+@cycle_app.command(
+    "delete",
+    help=_help(
+        "Remove one log entry by its id (from show), e.g. one entered by mistake.",
+        "--json: {enabled, deleted: {id, date, kind, note, created_at}}.",
+    ),
+)
+def cycle_delete_command(
+    entry_id: Annotated[int, typer.Argument(metavar="ID", help="The id from show.")],
+    json_out: JsonOption = False,
+) -> None:
+    from thresy.analysis import cycle as cy
+
+    if _tracking_off(json_out):
+        return
+    with _db(json_out, "cycle_log", "the cycle log") as conn:
+        gone = cy.delete(conn, entry_id)
+    data = {"enabled": True, "deleted": gone.as_dict()}
+    emit(data, as_json=json_out, text="deleted: " + _entry_line(gone))

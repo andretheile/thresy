@@ -20,8 +20,9 @@ What it fixes compared with the old once-a-day bot:
 | `coach sync status [--json]` | Last success, last error, login and token state, pending requests, whether last night has arrived. |
 | `coach sync feeds [--json]` | Every [Garmin feed](#garmin-feeds): scope, enabled, stored rows, last fetch and change, last error, unavailable until. Database only; works with the agent's role. |
 | `coach sync feed NAME [--day DATE \| --activity ID] [--json]` | A stored feed payload, the latest by default. Database only, never Garmin; works with the agent's role. |
+| `coach sync forget FEED... [--json]` | Delete every stored payload of the named feeds, their history included, and print how many went. Asks no questions; needs the read/write role, not the agent's (see [Privacy](#privacy)). |
 
-Exit codes: 0 success, 1 failure (`feed`: nothing stored), 2 invalid arguments (`feed`: an unknown feed, or both `--day` and `--activity`), 3 not finished yet (a login waiting for its verification code, or `request --wait` timing out while the request is still pending).
+Exit codes: 0 success, 1 failure (`feed`: nothing stored; `forget`: a role that may not delete), 2 invalid arguments (`feed`, `forget`: an unknown feed; `feed`: both `--day` and `--activity`) or a settings error (`COACH_SYNC_FEEDS` names an opt-in feed whose setting is off), 3 not finished yet (a login waiting for its verification code, or `request --wait` timing out while the request is still pending).
 
 On a database that has not been migrated (a missing table or column), the commands that use it stop with one line instead of a traceback: ``error: database is not migrated (relation "agent_requests" does not exist); run `coach db migrate` ``.
 
@@ -128,7 +129,7 @@ Every payload is stored as Garmin sent it in `garmin_payloads` (`jsonb`), except
 
 The feeds step is the last of a pass and has the lowest priority. Activity feeds go first (newest activity first), then everything else, the longest overdue first, ties in registry order (training readiness, training status, max metrics, body battery, ... before profile feeds). At most `COACH_SYNC_FEEDS_PER_PASS` (10) requests per pass, and the stop check (`--budget-s`, SIGTERM) runs before each. Running out of budget among the feeds does not make the pass one that stopped early: the due feeds simply wait for the next pass.
 
-With all feeds on: about 106 requests a day for the 32 day feeds, 27 for the 21 profile feeds, and up to 7 per new activity (a run with heart rate and power): about 140 a day with one activity, next to a few hundred for the passes themselves at the default intervals. A backfill adds about 238 requests per year of history (17 feeds with a range method, 14 chunks each), about 10 minutes per year at the default 2 s pause. A first pass after installing fetches 10 feeds; everything due is fetched within about 9 passes.
+With all feeds on (the opt-in feeds included): about 106 requests a day for the 32 day feeds, 27 for the 21 profile feeds, and up to 7 per new activity (a run with heart rate and power): about 140 a day with one activity, next to a few hundred for the passes themselves at the default intervals. A backfill adds about 238 requests per year of history (17 feeds with a range method, 14 chunks each), about 10 minutes per year at the default 2 s pause. A first pass after installing fetches 10 feeds; everything due is fetched within about 9 passes.
 
 ### Errors
 
@@ -160,7 +161,7 @@ Day feeds (key: date):
 | `heart_rates` | `get_heart_rates` | 12 h | yes | |
 | `intensity_minutes` | `get_intensity_minutes_data` | 12 h | yes | |
 | `floors` | `get_floors` | 24 h | yes | |
-| `hydration` | `get_hydration_data` | 6 h | yes | |
+| `hydration` (opt-in) | `get_hydration_data` | 6 h | yes | |
 | `weigh_ins` | `get_daily_weigh_ins` | 6 h | yes | `get_weigh_ins` |
 | `blood_pressure` | `get_blood_pressure` | 12 h | yes | `get_blood_pressure` |
 | `race_predictions` | `get_race_predictions` | 24 h | yes | `get_race_predictions` |
@@ -174,12 +175,12 @@ Day feeds (key: date):
 | `critical_swim_speed` | `get_critical_swim_speed` | 24 h | yes | `get_critical_swim_speed_range` |
 | `naps` | `get_naps` | 12 h | yes | |
 | `all_day_events` | `get_all_day_events` | 12 h | yes | |
-| `lifestyle_logging` | `get_lifestyle_logging_data` | 6 h | yes | |
-| `menstrual` | `get_menstrual_data_for_date` | 24 h | yes | `get_menstrual_calendar_data` |
-| `nutrition_food_log` | `get_nutrition_daily_food_log` | 6 h | yes | |
+| `lifestyle_logging` (opt-in) | `get_lifestyle_logging_data` | 6 h | yes | |
+| `menstrual` (opt-in) | `get_menstrual_data_for_date` | 24 h | yes | `get_menstrual_calendar_data` |
+| `nutrition_food_log` (opt-in) | `get_nutrition_daily_food_log` | 6 h | yes | |
 | `health_snapshots` | `get_health_snapshots` | 12 h | yes | `get_health_snapshots_range` |
 | `jetlag_status` | `get_jetlag_status` | 24 h | no | |
-| `glucose` | `get_glucose_data` | 12 h | yes | `get_glucose_data_range` |
+| `glucose` (opt-in) | `get_glucose_data` | 12 h | yes | `get_glucose_data_range` |
 | `resting_hr` | `get_rhr_day` | 12 h | yes | |
 
 Activity feeds (key: activity id):
@@ -198,7 +199,7 @@ Activity feeds (key: activity id):
 
 The filter reads the activity's stored sport family (`activities.sport`, see `thresy.sports`); `extra_types` adds Garmin types whose family is too broad to list.
 
-Profile feeds (key: `current`): `scheduled_workouts` (`get_scheduled_workouts_by_period`, today − 7 to today + 60 days, every 4 h), and every 24 h `user_profile` (`get_user_profile`: weight, VO2max, lactate threshold, sleep times), `heart_rate_zones` (`get_heart_rate_zones_v2`), `power_zones`, `cycling_ftp`, `lactate_threshold` (two requests; the library combines them, and its first call per session also looks up the time zone), `active_training_plans`, `training_plans`, `upcoming_events`, `primary_event`, `goals` (active), `workouts` (the first 100), `courses`, `pace_bands`, `one_rep_max`, `strength_benchmarks`, `devices`, `primary_training_device`, `sensors`, `lifetime_totals`, `pregnancy_summary`. Their methods are named like the feeds (`get_<feed>`).
+Profile feeds (key: `current`): `scheduled_workouts` (`get_scheduled_workouts_by_period`, today − 7 to today + 60 days, every 4 h), and every 24 h `user_profile` (`get_user_profile`: weight, VO2max, lactate threshold, sleep times), `heart_rate_zones` (`get_heart_rate_zones_v2`), `power_zones`, `cycling_ftp`, `lactate_threshold` (two requests; the library combines them, and its first call per session also looks up the time zone), `active_training_plans`, `training_plans`, `upcoming_events`, `primary_event`, `goals` (active), `workouts` (the first 100), `courses`, `pace_bands`, `one_rep_max`, `strength_benchmarks`, `devices`, `primary_training_device`, `sensors`, `lifetime_totals`, `pregnancy_summary` (opt-in). Their methods are named like the feeds (`get_<feed>`).
 
 ### Left out
 
@@ -208,7 +209,18 @@ Not fetched because another feed already has the data: `get_morning_training_rea
 
 ### Privacy
 
-The feeds hold health data: menstrual cycle, pregnancy, blood pressure, glucose, weight, food log, lifestyle entries. `COACH_SYNC_FEEDS` and `COACH_SYNC_FEEDS_EXCLUDE` decide what is fetched (for instance `COACH_SYNC_FEEDS_EXCLUDE=menstrual,pregnancy_summary,glucose`); an unknown name stops the sync with an error rather than fetching everything. Feeds already stored stay stored when they are switched off.
+The feeds hold health data: menstrual cycle, pregnancy, blood pressure, glucose, weight, food and water intake, lifestyle entries (alcohol, caffeine). `COACH_SYNC_FEEDS` and `COACH_SYNC_FEEDS_EXCLUDE` decide what is fetched (for instance `COACH_SYNC_FEEDS_EXCLUDE=glucose`); an unknown name stops the sync with an error rather than fetching everything.
+
+**Opt-in feeds.** Some feeds are fetched only when the athlete has switched them on (`Feed.opt_in` names the setting):
+
+| Setting (default off) | Feeds | Also |
+|---|---|---|
+| `COACH_CYCLE_TRACKING` | `menstrual`, `pregnancy_summary` | `userMenstrualCycleSettings` is removed from every payload (the `user_profile` feed carries it) while the setting is off |
+| `COACH_LIFESTYLE_TRACKING` | `lifestyle_logging` (alcohol, caffeine and other entries), `nutrition_food_log`, `hydration`, `glucose` | |
+
+While its setting is off, an opt-in feed is not part of `all`, the backfill skips its history, and naming it in `COACH_SYNC_FEEDS` is a settings error (exit code 2) rather than a way round the setting. `coach sync feeds` marks such a feed `opt-in: <setting>`. Whatever the settings, the `menstrual` payloads never keep the day log's sexual activity and sex drive (`sexualActivity`, `sexDrive`): nothing needs them.
+
+Feeds already stored stay stored when they are switched off or excluded. `coach sync forget FEED...` deletes them (docs/deploy.md, "Privacy").
 
 Before storing, every payload loses, recursively and case-insensitively: display, full, first, last, nick and user names (also of owners, creators and updaters), email addresses (also as values), phone numbers, addresses, locations (`location`, `locationName`, `...Location`), birth dates, profile image URLs, serial numbers, and anything that looks like a credential (`password`, `token`, `secret`, `cookie`, `apiKey`, `authorization`). Coordinates are not removed: weather and splits may hold positions along an activity, which `activities` and `activity_records` hold anyway. Tokens and credentials are never stored.
 
@@ -218,7 +230,7 @@ Not measured yet. A guess: 20-60 MB per year with all feeds on, most of it the p
 
 ## Settings
 
-From the core settings: `COACH_TZ` (the athlete's local date decides "today"), `COACH_DATA_DIR` (FIT files), `COACH_GARMIN_EMAIL`, `COACH_GARMIN_PASSWORD`, `COACH_GARMIN_TOKEN_DIR`. The sync's own, all optional:
+From the core settings: `COACH_TZ` (the athlete's local date decides "today"), `COACH_DATA_DIR` (FIT files), `COACH_GARMIN_EMAIL`, `COACH_GARMIN_PASSWORD`, `COACH_GARMIN_TOKEN_DIR`, and the opt-in settings of the [feeds](#privacy) (`COACH_CYCLE_TRACKING`, `COACH_LIFESTYLE_TRACKING`, default off). The sync's own, all optional:
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -238,7 +250,7 @@ From the core settings: `COACH_TZ` (the athlete's local date decides "today"), `
 | `COACH_SYNC_RATE_LIMIT_BACKOFF_S` / `_MAX_S` | 300 / 21600 | Back-off after HTTP 429. |
 | `COACH_SYNC_FAIL_EVENT_AFTER` | 3 | Failed passes in a row before `sync_failed`. |
 | `COACH_SYNC_BACKFILL_PAUSE_S` | 2 | Pause before each backfill request. |
-| `COACH_SYNC_FEEDS` | `all` | Garmin feeds to fetch: `all` or a comma list of names (`coach sync feeds`). An unknown name is an error. |
+| `COACH_SYNC_FEEDS` | `all` | Garmin feeds to fetch: `all` or a comma list of names (`coach sync feeds`). An unknown name is an error, and so is an opt-in feed whose setting is off. |
 | `COACH_SYNC_FEEDS_EXCLUDE` | (none) | Comma list of feeds never to fetch, applied after `COACH_SYNC_FEEDS`. |
 | `COACH_SYNC_FEEDS_PER_PASS` | 10 | Feed requests per pass at most; 0 switches the feeds off in passes. |
 
@@ -260,7 +272,7 @@ From the core settings: `COACH_TZ` (the athlete's local date decides "today"), `
 | `thresy.sync.agent_requests` | `sync_now` requests |
 | `thresy.sync.backfill` | History import |
 | `thresy.sync.fitfiles` | FIT extraction and the file layout |
-| `thresy.sync.feeds` | Due feeds, the pass's feeds step, backfill helpers, `coach sync feeds`/`feed` |
+| `thresy.sync.feeds` | Due feeds, the pass's feeds step, backfill helpers, `coach sync feeds`/`feed`/`forget` |
 | `thresy.sync.segments` | Segment efforts of newly stored activities |
 
 ## What is verified, and what is not

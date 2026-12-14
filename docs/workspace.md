@@ -17,6 +17,7 @@ playbooks/
   routes.md          planning a route, reading one sent        read on demand
   onboarding.md      a new athlete with empty memory           read on demand
   scripts.md         writing and keeping analysis scripts      read on demand
+  cycle.md           the menstrual cycle (opt-in)              read on demand
 memory/              athlete.md, places.md, fitness.md, preferences.md, goals.md, journal.md
 scripts/             analysis scripts the coach keeps (see "Kept analysis scripts")
 out/                 files the agent makes (plots); `coach send` accepts files only from here
@@ -227,7 +228,7 @@ phone length, padding or announcements, and whether memory and the plan were upd
    `LANG`, `TMPDIR`), with `COACH_CLAUDE_BIN` set and the agent's variables in
    `COACH_CLAUDE_ENV`: `COACH_DATABASE_URL` (the `coach_agent` URL), `COACH_DATABASE_URL_RO`,
    `COACH_DATA_DIR`, `COACH_WORKSPACE_DIR`, `COACH_TZ` and `TZ`, `COACH_LANGUAGE`, `COACH_NAME`,
-   `COACH_RUN_ID`, `COACH_HOME_LOCATION`, `COACH_ATHLETE_SEX` if set. Do not run it from inside another Claude Code session
+   `COACH_RUN_ID`, `COACH_HOME_LOCATION`, `COACH_ATHLETE_SEX` if set, `COACH_CYCLE_TRACKING` and `COACH_LIFESTYLE_TRACKING` (`true` or `false`). Do not run it from inside another Claude Code session
    without `env -i`: that session's `CLAUDE_*` variables would pass through.
 5. **Read the transcript**: the runner's JSON lines give the final answer and cost; the harness's
    own transcript (for Claude Code `~/.claude/projects/<encoded cwd>/<session id>.jsonl`) shows

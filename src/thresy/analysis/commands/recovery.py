@@ -2,8 +2,9 @@
 
 ``night`` (one night in detail), ``wellness`` (the trend over N days), ``hrv`` (HRV against
 Garmin's band and the own baseline), ``rhr`` (resting heart rate against its baselines),
-``sleep`` (duration, stages, timing, debt), ``readiness`` (today in components) and
-``illness-watch`` (the early-warning pattern). Definitions: docs/analysis/recovery.md.
+``sleep`` (duration, stages, timing, debt), ``readiness`` (today in components),
+``illness-watch`` (the early-warning pattern) and ``cycle`` (the menstrual cycle, opt-in).
+Definitions: docs/analysis/recovery.md.
 """
 
 from __future__ import annotations
@@ -323,8 +324,50 @@ HRV_HELP = c.paragraphs(
     place among the nights of the year, and for each race and hard day (a hard or long session,
     or an intense or big one whatever the plan said) the nights until HRV was back in the range
     and back to the baseline.""",
-    """Definitions and sources: docs/analysis/recovery.md (hrv).""",
+    """With cycle tracking on and 3 cycles of data, one line names the menstrual phase and
+    how HRV usually shifts in it (coach analysis cycle). Definitions and sources:
+    docs/analysis/recovery.md (hrv).""",
 )
+
+
+CYCLE_PHASE_NAMES = {
+    "menstrual": "menstrual",
+    "follicular": "follicular",
+    "around_ovulation": "around ovulation",
+    "luteal": "luteal",
+}
+
+
+def _cycle_model(conn: Any, day: date, settings: Any) -> Any:
+    """The cycle model the recovery evaluations take into account: None unless cycle tracking
+    is on and the athlete's own pattern covers 3 cycles (docs/analysis/recovery.md, cycle)."""
+    if not settings.cycle_tracking:
+        return None
+    from thresy.analysis import cycle as cy
+
+    return cy.recovery_context(conn, day, zone=settings.zone)
+
+
+def _cycle_head(cyc: dict[str, Any]) -> str:
+    return f"cycle day {cyc['day']}, {CYCLE_PHASE_NAMES[cyc['phase']]} (estimated)"
+
+
+def _usual(shift: float | None, unit: str, digits: int = 0) -> str:
+    """``usually 5 % lower than your baseline``; ``close to`` when it rounds to zero."""
+    if shift is None or round(shift, digits) == 0:
+        return "usually close to your baseline"
+    size = f"{abs(shift):.{digits}f}"
+    return f"usually {size}{unit} {'lower' if shift < 0 else 'higher'} than your baseline"
+
+
+def _cycle_today(cyc: dict[str, Any], what: str) -> str:
+    t = cyc.get("today")
+    if not t:
+        return ""
+    return (
+        f"; allowing for that, {what} is {t['adjusted_verdict']} (z {_signed(t['adjusted_z'])}"
+        f" instead of {_signed(t['z'])})"
+    )
 
 
 @catalog.evaluation(
@@ -344,6 +387,7 @@ HRV_HELP = c.paragraphs(
         "recovery",
         "nights",
         "own_history",
+        "cycle",
     ),
     doc="docs/analysis/recovery.md#hrv",
 )
@@ -361,7 +405,8 @@ def hrv(
     last = _period(days, end, json_out)
     settings = c.settings()
     with c.session(json_out) as conn:
-        result = hv.analyze(conn, last, days, zone=settings.zone)
+        cycle = _cycle_model(conn, last, settings)
+        result = hv.analyze(conn, last, days, zone=settings.zone, cycle=cycle)
     path = None
     if plot:
         from thresy.analysis import recovery_plots
@@ -403,6 +448,12 @@ def hrv(
             hist = _history(lt["own_history"], lambda x: f"{x:.0f}")
             if hist:
                 lines.append(hist)
+        if "cycle" in r:
+            cyc = r["cycle"]
+            lines.append(
+                f"{_cycle_head(cyc)}: your HRV in this phase is"
+                f" {_usual(cyc['usual_shift']['hrv_pct'], ' %')}" + _cycle_today(cyc, "last night")
+            )
         w = r["rolling7"]
         lines.append(
             f"7-night mean {fmt.num(w['mean_ms'])} ms ({c.quantity(w['nights'], 'night')}) · z "
@@ -479,7 +530,8 @@ RHR_HELP = c.paragraphs(
     against the 60-day mean and the days in a row elevated.""",
     """Today's value (and a recent day's until the sync has read its stats again after the day
     ended) is provisional: Garmin recomputes it during the day. It is marked * and left out of
-    every baseline. Definitions: docs/analysis/recovery.md (rhr).""",
+    every baseline. With cycle tracking on and 3 cycles of data, one line names the menstrual
+    phase and its usual shift. Definitions: docs/analysis/recovery.md (rhr).""",
 )
 
 
@@ -491,7 +543,15 @@ RHR_HELP = c.paragraphs(
     ),
     group="recovery",
     sports="all",
-    outputs=("latest", "trend", "streaks", "daily", "provisional_resting_hr", "own_history"),
+    outputs=(
+        "latest",
+        "trend",
+        "streaks",
+        "daily",
+        "provisional_resting_hr",
+        "own_history",
+        "cycle",
+    ),
     doc="docs/analysis/recovery.md#rhr",
 )
 @app.command(help=RHR_HELP)
@@ -508,7 +568,8 @@ def rhr(
     last = _period(days, end, json_out)
     settings = c.settings()
     with c.session(json_out) as conn:
-        result = rh.analyze(conn, last, days, zone=settings.zone)
+        cycle = _cycle_model(conn, last, settings)
+        result = rh.analyze(conn, last, days, zone=settings.zone, cycle=cycle)
     path = None
     if plot:
         from thresy.analysis import recovery_plots
@@ -542,6 +603,13 @@ def rhr(
             hist = _history(lt["own_history"], lambda x: f"{x:.0f}")
             if hist:
                 lines.append(hist)
+        if "cycle" in r:
+            cyc = r["cycle"]
+            lines.append(
+                f"{_cycle_head(cyc)}: your resting HR in this phase is"
+                f" {_usual(cyc['usual_shift']['resting_hr_bpm'], ' bpm', 1)}"
+                + _cycle_today(cyc, "it")
+            )
         t = r["trend"]
         lines.append(
             f"last 7 days without provisional values: mean {fmt.num(t['mean_7_bpm'], 1)} bpm"
@@ -735,8 +803,10 @@ READINESS_HELP = c.paragraphs(
     nights), acute load (the 7 days before against the own 7-day sums of the year) and days
     since the last race or hard day (a hard or long session, or an intense or big one whatever
     the plan said).""",
-    """No combined score; Garmin's own training readiness is not read yet (garmin: null).
-    Definitions: docs/analysis/recovery.md (readiness).""",
+    """No combined score; Garmin's own training readiness is not read yet (garmin: null). With
+    cycle tracking on and 3 cycles of data, the usual shift of the menstrual phase is taken out
+    of HRV and resting HR before their verdicts. Definitions: docs/analysis/recovery.md
+    (readiness).""",
 )
 
 
@@ -749,7 +819,7 @@ READINESS_HELP = c.paragraphs(
     ),
     group="recovery",
     sports="all",
-    outputs=("components", "deviations", "missing", "garmin"),
+    outputs=("components", "deviations", "missing", "garmin", "cycle"),
     doc="docs/analysis/recovery.md#readiness",
 )
 @app.command(help=READINESS_HELP)
@@ -764,8 +834,17 @@ def readiness(
     from thresy.analysis import readiness as rd
 
     day = _period(1, on, json_out)
+    settings = c.settings()
     with c.session(json_out) as conn:
-        result = rd.readiness(conn, day, zone=c.settings().zone)
+        cycle = _cycle_model(conn, day, settings)
+        result = rd.readiness(conn, day, zone=settings.zone, cycle=cycle)
+
+    def unadjusted(comp: dict[str, Any]) -> str:
+        """`` (without the usual luteal shift: low)`` when the cycle changed the verdict."""
+        if "cycle" not in result or comp.get("verdict_unadjusted") == comp["verdict"]:
+            return ""
+        phase = CYCLE_PHASE_NAMES[result["cycle"]["phase"]]
+        return f" (without your usual {phase} shift: {comp['verdict_unadjusted'] or '-'})"
 
     def text() -> str:
         r = result
@@ -778,6 +857,13 @@ def readiness(
             comp["days_since_hard"],
         )
         lines = [f"readiness {r['date']}: each component against the athlete's own normal"]
+        if "cycle" in r:
+            cyc, shift = r["cycle"], r["cycle"]["usual_shift"]
+            lines.append(
+                f"{_cycle_head(cyc)}: your usual shift in this phase (HRV"
+                f" {_pct(shift['hrv_pct'])}, resting HR {_signed(shift['resting_hr_bpm'])} bpm)"
+                " is taken out before the HRV and resting-HR verdicts"
+            )
         if not r["synced"]:
             seen = r["latest_synced"]
             lines.append(
@@ -796,7 +882,7 @@ def readiness(
             lines.append(
                 f"HRV: {fmt.num(h['hrv_ms'])} ms {_night(r['date'])}, z {_signed(h['z'])}"
                 f" against the 60-night baseline ({fmt.num(h['baseline_ms'])} ms):"
-                f" {h['verdict'] or '-'}"
+                f" {h['verdict'] or '-'}{unadjusted(h)}"
                 f" · 7-night mean {fmt.num(h['rolling7_ms'])} ms, z {_signed(h['rolling7_z'])}:"
                 f" {h['trend_verdict'] or '-'}{band}"
             )
@@ -807,7 +893,7 @@ def readiness(
             lines.append(
                 f"resting HR: {fmt.num(rh_['resting_hr'])} bpm{prov}, 60-day mean "
                 f"{fmt.num(rh_['baseline_60_bpm'], 1)}, z {_signed(rh_['z'])}: "
-                f"{rh_['verdict'] or '-'}"
+                f"{rh_['verdict'] or '-'}{unadjusted(rh_)}"
             )
         if sl["sleep_s"] is None:
             lines.append("sleep: no night synced")
@@ -877,7 +963,8 @@ ILLNESS_HELP = c.paragraphs(
     """Per wake date: resting HR at least 5 bpm above its 60-day mean on 2 or more days in a row;
     HRV below its baseline (z < -1); the night's breathing rate at least 1 per minute above its
     60-night mean (left out when the stored sleep data hold none). A day matches when 2 or more
-    fire. Definitions: docs/analysis/recovery.md (illness-watch).""",
+    fire. With cycle tracking on and 3 cycles of data, the usual shift of each day's menstrual
+    phase is taken out first. Definitions: docs/analysis/recovery.md (illness-watch).""",
 )
 
 
@@ -889,7 +976,7 @@ ILLNESS_HELP = c.paragraphs(
     ),
     group="recovery",
     sports="all",
-    outputs=("matches", "daily", "components", "thresholds", "latest"),
+    outputs=("matches", "daily", "components", "thresholds", "latest", "cycle"),
     doc="docs/analysis/recovery.md#illness-watch",
 )
 @app.command("illness-watch", help=ILLNESS_HELP)
@@ -903,20 +990,25 @@ def illness_watch(
     from thresy.analysis import illness as il
 
     last = _period(days, end, json_out)
+    settings = c.settings()
     with c.session(json_out) as conn:
-        result = il.watch(conn, last, days, zone=c.settings().zone)
+        cycle = _cycle_model(conn, last, settings)
+        result = il.watch(conn, last, days, zone=settings.zone, cycle=cycle)
 
     def signals(d: dict[str, Any]) -> str:
+        # On a day adjusted for the cycle, the values after the usual shift was taken out.
+        adj = "_adjusted" if "match_unadjusted" in d else ""
         parts = []
         if "resting_hr" in d["fired"]:
             parts.append(
-                f"resting HR {_signed(d['resting_hr_delta_bpm'], 0)} bpm,"
-                f" {c.quantity(d['resting_hr_up_days'], 'day')}" + ("*" if d["provisional"] else "")
+                f"resting HR {_signed(d[f'resting_hr_delta{adj}_bpm'], 0)} bpm,"
+                f" {c.quantity(d[f'resting_hr_up_days{adj}'], 'day')}"
+                + ("*" if d["provisional"] else "")
             )
         if "hrv" in d["fired"]:
-            parts.append(f"HRV z {_signed(d['hrv_z'])}")
+            parts.append(f"HRV z {_signed(d[f'hrv_z{adj}'])}")
         if "resp_rate" in d["fired"]:
-            parts.append(f"breathing {_signed(d['resp_rate_delta'])}/min")
+            parts.append(f"breathing {_signed(d[f'resp_rate_delta{adj}'])}/min")
         return ", ".join(parts)
 
     def text() -> str:
@@ -948,6 +1040,199 @@ def illness_watch(
             lines.append(line)
         if any(d["provisional"] and "resting_hr" in d["fired"] for d in matched + shown):
             lines.append("* includes a provisional resting HR (Garmin can still change it)")
+        if "cycle" in r:
+            cyc = r["cycle"]
+            lines.append(
+                "cycle: your usual shift of each day's phase"
+                f" ({c.quantity(cyc['n_cycles'], 'cycle')}) is taken out before the thresholds;"
+                f" {cyc['wake_date']} is {_cycle_head(cyc)}"
+            )
+            by_day = {d["wake_date"]: d for d in r["daily"]}
+            dropped = [d for d in cyc["changed"] if by_day[d]["match_unadjusted"]]
+            added = [d for d in cyc["changed"] if by_day[d]["match"]]
+            if dropped:
+                lines.append(
+                    "no match once the usual shift is taken out (it would match without):"
+                    f" {', '.join(str(d) for d in dropped)}"
+                )
+            if added:
+                lines.append(
+                    "a match only once the usual shift is taken out:"
+                    f" {', '.join(str(d) for d in added)}"
+                )
+        return "\n".join(lines)
+
+    c.out(result, json_out, text)
+
+
+# cycle ---------------------------------------------------------------------------------------
+
+CYCLE_HELP = c.paragraphs(
+    """The menstrual cycle, from Garmin's cycle data and the starts logged with coach athlete
+    cycle log: today's cycle day and estimated phase (menstrual, follicular, around ovulation,
+    luteal) with Garmin's own phase, the next start expected from her own median cycle, her
+    last cycles against FIGO's normal limits, and her own HRV, resting heart rate, breathing
+    rate and skin temperature by phase (from 3 complete cycles).""",
+    """Flags worth raising with a doctor, not diagnoses: no period for 90 days or more, 2 of the
+    last 3 cycles outside 24-38 days, a cycle length that varies by more than 9 days. None
+    during a pregnancy Garmin tracks.""",
+    """Only with COACH_CYCLE_TRACKING on (the athlete's opt-in); otherwise it says that tracking
+    is off. Definitions and sources: docs/analysis/recovery.md (cycle).""",
+)
+
+
+def _pct(value: float | None) -> str:
+    return "-" if value is None else f"{_signed(value, 0)} %"
+
+
+def _nights(phase: dict[str, Any]) -> int:
+    """Nights behind a phase of the pattern (those with HRV, else with a resting HR)."""
+    return int((phase.get("hrv_pct") or phase.get("resting_hr_bpm") or {}).get("n", 0))
+
+
+@catalog.evaluation(
+    "coach analysis cycle [--date D] [--cycles N]",
+    question=(
+        "Where in her menstrual cycle is the athlete (cycle day, estimated phase, next start),"
+        " how regular are her cycles against FIGO's limits, how do her HRV, resting heart rate"
+        " and breathing rate usually shift by phase, and is anything worth raising with a"
+        " doctor?"
+    ),
+    group="recovery",
+    sports="all",
+    outputs=("enabled", "now", "cycles", "pattern", "flags", "pregnancy", "starts"),
+    doc="docs/analysis/recovery.md#cycle",
+)
+@app.command("cycle", help=CYCLE_HELP)
+def cycle(
+    on: Annotated[
+        str | None, typer.Option("--date", help="The day YYYY-MM-DD (default: today).")
+    ] = None,
+    cycles: Annotated[
+        int, typer.Option("--cycles", help="Complete cycles shown.", min=1, max=24)
+    ] = 6,
+    json_out: JsonOption = False,
+) -> None:
+    """The menstrual cycle: day and phase, cycle lengths, the own pattern by phase, flags."""
+    from thresy.analysis import cycle as cy
+    from thresy.analysis import fmt
+
+    settings = c.settings()
+    if not settings.cycle_tracking:
+        c.out({"enabled": False, "note": cy.OFF_NOTE}, json_out, lambda: cy.OFF_NOTE)
+        return
+    day = _period(1, on, json_out)
+    with c.session(json_out) as conn:
+        result = cy.analyze(conn, day, zone=settings.zone, cycles=cycles)
+
+    def text() -> str:
+        r = result
+        now, cyc, pat, preg = r["now"], r["cycles"], r["pattern"], r["pregnancy"]
+        lines: list[str] = []
+        if preg["active"]:
+            due = f", due {preg['due_date']}" if preg["due_date"] else ""
+            week = f", week {preg['week']}" if preg["week"] else ""
+            lines.append(
+                f"cycle {r['date']}: a pregnancy is tracked in Garmin{week}{due}; no phase, no"
+                " flags, and the recovery evaluations are not adjusted"
+            )
+        elif now["last_start"] is None:
+            lines.append(
+                f"cycle {r['date']}: no period start known yet (log one with coach athlete"
+                " cycle log DATE, or track it in Garmin Connect)"
+            )
+        else:
+            est = now["estimate"]
+            if now["phase"]:
+                how = {
+                    "own_median": f"from your median cycle of {fmt.num(est['cycle_days'])} days"
+                    f" ({c.quantity(est['cycles'], 'cycle')})",
+                    "garmin_predicted_cycle_length": "from Garmin's predicted cycle length of"
+                    f" {fmt.num(est['cycle_days'])} days",
+                    None: "from the period length",
+                }[est["basis"]]
+                phase = f"{CYCLE_PHASE_NAMES[now['phase']]}, estimated {how}"
+            elif now["later_than_longest"]:
+                phase = "later than your longest cycle: phase not estimated"
+            else:
+                phase = "phase not estimated (no cycle length known)"
+            lines.append(f"cycle {r['date']}: day {now['cycle_day']}, {phase}")
+            last = now["last_start"]
+            parts = [f"last start {last['date']} ({last['source']})"]
+            if now["expected_next_start"]:
+                rng = now["expected_range"]
+                span = (
+                    f" (range {rng['from']} to {rng['to']})"
+                    if rng and rng["from"] != rng["to"]
+                    else ""
+                )
+                parts.append(f"next expected {now['expected_next_start']}{span}")
+            if now["garmin_phase"] or now["garmin_predicted_start"]:
+                g = [x for x in (now["garmin_phase"], now["garmin_predicted_start"]) if x]
+                parts.append("Garmin: " + ", next ".join(str(x) for x in g))
+            lines.append(" · ".join(parts))
+        if cyc["n"]:
+            fig = cyc["figo"]
+            regular = {
+                True: "regular",
+                False: "irregular",
+                None: f"regularity from {cy.MIN_REGULARITY_CYCLES} cycles",
+            }[fig["regular"]]
+            counts = fig["frequency_counts"]
+            lines.append(
+                f"cycles (last {cyc['n']}): {', '.join(str(n) for n in cyc['lengths_days'])} days"
+                f" · median {fmt.num(cyc['median_days'])}, shortest {cyc['shortest_days']},"
+                f" longest {cyc['longest_days']}, variation {fmt.num(cyc['variation_days'])} days"
+                f" · FIGO: {counts['normal']} of {cyc['n']} within the normal 24-38 days;"
+                f" {regular} (variation within 7-9 days, by age)"
+            )
+        if cyc["not_counted"]:
+            lines.append(
+                "not counted: "
+                + "; ".join(
+                    f"{x['start']} ({x['length_days']} days: {x['not_counted']})"
+                    for x in cyc["not_counted"]
+                )
+            )
+        if not preg["active"]:
+            if pat["available"]:
+                lines.append(
+                    f"your pattern by phase, as the shift from your 60-day baseline"
+                    f" ({c.quantity(pat['n_cycles'], 'cycle')} with nightly data):"
+                )
+                rows = []
+                for phase in cy.PHASES:
+                    p = pat["phases"][phase]
+
+                    def mean(key: str, p: dict[str, Any] = p) -> float | None:
+                        return (p.get(key) or {}).get("mean")
+
+                    rows.append(
+                        {
+                            "phase": CYCLE_PHASE_NAMES[phase],
+                            "hrv": _pct(mean("hrv_pct")),
+                            "rhr": _signed(mean("resting_hr_bpm")),
+                            "resp": _signed(mean("resp_rate_per_min")),
+                            "skin": _signed(mean("skin_temp_c"), 2),
+                            "n": str(_nights(p)),
+                        }
+                    )
+                columns = [("phase", "phase"), ("hrv", "HRV"), ("rhr", "RHR bpm")]
+                columns += [("resp", "breaths/min")]
+                if pat["skin_temp_available"]:
+                    columns += [("skin", "skin °C")]
+                columns += [("n", "nights")]
+                lines.append(fmt.table(rows, columns))
+                lines.append("hrv, rhr, readiness and illness-watch take this pattern into account")
+            else:
+                lines.append(
+                    f"your pattern by phase: needs {pat['min_cycles']} complete cycles with"
+                    f" nightly data; {c.quantity(pat['complete_cycles'], 'cycle')},"
+                    f" {pat['n_cycles']} with data ({pat['needed']} more needed)"
+                )
+        if r["flags"]:
+            lines.append("worth raising with a doctor (a signal, not a diagnosis):")
+            lines += [f"  {f['text']}" for f in r["flags"]]
         return "\n".join(lines)
 
     c.out(result, json_out, text)

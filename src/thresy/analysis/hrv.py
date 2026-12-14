@@ -192,8 +192,12 @@ def analyze(
     *,
     zone: ZoneInfo,
     now: datetime | None = None,
+    cycle: Any = None,
 ) -> dict[str, Any]:
-    """HRV of the wake dates ``end - days + 1`` to ``end`` (see the module docstring)."""
+    """HRV of the wake dates ``end - days + 1`` to ``end`` (see the module docstring).
+
+    ``cycle`` (a :class:`thresy.analysis.cycle.CycleModel` with a pattern, or None) adds the
+    ``cycle`` object when the phase of ``end`` is known: context only, no verdict changes."""
     del zone, now  # HRV is final once synced; kept for the common signature
     start = end - timedelta(days=days - 1)
     history_start = end - timedelta(days=rc.OWN_HISTORY_DAYS)
@@ -283,7 +287,7 @@ def analyze(
         if with_hrv
         else None,
     }
-    return {
+    result = {
         "from": start,
         "to": end,
         "days": days,
@@ -315,3 +319,9 @@ def analyze(
             "first_hours": FIRST_HOURS,
         },
     }
+    adj = cycle.adjustment(end) if cycle is not None else None
+    if adj is not None:
+        from thresy.analysis import cycle as cy
+
+        result["cycle"] = cy.hrv_context(adj, nights_obj.ln, end)
+    return result

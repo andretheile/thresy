@@ -104,6 +104,9 @@ services:
       COACH_DATA_DIR: /data
       COACH_TZ: ${COACH_TZ:-UTC}
       COACH_GARMIN_TOKEN_DIR: /garmin
+      # Opt-in health data (docs/deploy.md, "Privacy"): off unless set to true in .env.
+      COACH_CYCLE_TRACKING:
+      COACH_LIFESTYLE_TRACKING:
       # Needed only until the first successful login (docs/deploy.md); then remove them.
       COACH_GARMIN_EMAIL:
       COACH_GARMIN_PASSWORD:
@@ -159,6 +162,8 @@ services:
       COACH_NAME: ${COACH_NAME:-Thresy}
       COACH_HOME_LOCATION: # handed to the agent by the bridge (for `coach weather`)
       COACH_ATHLETE_SEX: # m or f, handed to the agent (`coach analysis effort --sex`)
+      COACH_CYCLE_TRACKING: # opt-in, handed to the agent (docs/deploy.md, "Privacy")
+      COACH_LIFESTYLE_TRACKING: # opt-in, handed to the agent (docs/deploy.md, "Privacy")
       # `coach route` (docs/routes.md), handed to the agent by the bridge when set.
       COACH_ROUTE_PROVIDER:
       COACH_ROUTE_URL:

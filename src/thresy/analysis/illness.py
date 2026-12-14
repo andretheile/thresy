@@ -15,6 +15,11 @@ Per wake date, three components (docs/analysis/recovery.md, ``illness-watch``):
 
 A day **matches** when at least :data:`MIN_COMPONENTS` components fire on it.
 
+With a menstrual-cycle model (``cycle``: tracking on and the athlete's own pattern from 3
+cycles; :mod:`thresy.analysis.cycle`), a day whose phase is known has the usual shift of its
+phase taken out of the three deltas before the thresholds: ``fired`` and ``match`` are after
+the adjustment, ``fired_unadjusted`` and ``match_unadjusted`` before it, and the raw values stay.
+
 Standard library only.
 """
 
@@ -52,6 +57,7 @@ def watch(
     *,
     zone: ZoneInfo,
     now: datetime | None = None,
+    cycle: Any = None,
 ) -> dict[str, Any]:
     """The components of every wake date from ``end - days + 1`` to ``end`` and the days that
     match (see the module docstring)."""
@@ -72,24 +78,49 @@ def watch(
         delta = value - base.mean
         return delta >= RHR_UP_BPM, base.mean, delta
 
+    def fire(up_run: int, hrv_z: float | None, r_delta: float | None) -> list[str]:
+        fired = []
+        if up_run >= RHR_MIN_DAYS:
+            fired.append("resting_hr")
+        if hrv_z is not None and hrv_z < -HRV_Z:
+            fired.append("hrv")
+        if r_delta is not None and r_delta >= RESP_RATE_UP:
+            fired.append("resp_rate")
+        return fired
+
     out = []
-    run = 0
+    run = run_adj = 0
     for day in rc.date_range(start - timedelta(days=RHR_MIN_DAYS - 1), end):
         up, base_mean, delta = rhr_up(day)
+        adj = cycle.adjustment(day) if cycle is not None else None
+        delta_adj = delta - adj.resting_hr_bpm if adj and delta is not None else delta
         run = run + 1 if up else 0
+        run_adj = run_adj + 1 if delta_adj is not None and delta_adj >= RHR_UP_BPM else 0
         if day < start:
             continue
         n = nights.night(day)
         rb = rc.baseline(resp, day)
         r_value = resp.get(day)
         r_delta = r_value - rb.mean if r_value is not None and rb else None
-        fired = []
-        if up and run >= RHR_MIN_DAYS:
-            fired.append("resting_hr")
-        if n["_z"] is not None and n["_z"] < -HRV_Z:
-            fired.append("hrv")
-        if r_delta is not None and r_delta >= RESP_RATE_UP:
-            fired.append("resp_rate")
+        fired = fire(run, n["_z"], r_delta)
+        row: dict[str, Any] = {}
+        if adj is not None:
+            base_ln = rc.baseline(nights.ln, day)
+            z_adj = n["_z"]
+            if z_adj is not None and base_ln is not None and base_ln.sd:
+                z_adj -= adj.hrv_ln / base_ln.sd
+            r_adj = r_delta - adj.resp_rate if r_delta is not None else None
+            row = {
+                "cycle_day": adj.cycle_day,
+                "cycle_phase": adj.phase,
+                "resting_hr_delta_adjusted_bpm": rc.rounded(delta_adj, 1),
+                "resting_hr_up_days_adjusted": run_adj,
+                "hrv_z_adjusted": rc.rounded(z_adj, 2),
+                "resp_rate_delta_adjusted": rc.rounded(r_adj, 1),
+                "fired_unadjusted": fired,
+                "match_unadjusted": len(fired) >= MIN_COMPONENTS,
+            }
+            fired = fire(run_adj, z_adj, r_adj)
         out.append(
             {
                 "wake_date": day,
@@ -105,10 +136,11 @@ def watch(
                 "resp_rate_delta": rc.rounded(r_delta, 1),
                 "fired": fired,
                 "match": len(fired) >= MIN_COMPONENTS,
+                **row,
             }
         )
     matches = [d["wake_date"] for d in out if d["match"]]
-    return {
+    result = {
         "from": start,
         "to": end,
         "days": days,
@@ -127,3 +159,13 @@ def watch(
         },
         "note": NOTE,
     }
+    adjusted = [d for d in out if "match_unadjusted" in d]
+    if adjusted:  # the phase of the newest adjusted day, and the days the shift changed
+        newest = adjusted[-1]["wake_date"]
+        result["cycle"] = {
+            **cycle.adjustment(newest).as_dict(),
+            "wake_date": newest,
+            "adjusted_days": len(adjusted),
+            "changed": [d["wake_date"] for d in adjusted if d["match"] != d["match_unadjusted"]],
+        }
+    return result

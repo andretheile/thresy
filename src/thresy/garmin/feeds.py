@@ -21,6 +21,11 @@ Scopes:
 ``profile``
     One current payload (key: ``current``), fetched every :attr:`Feed.refresh_h`.
 
+A feed with :attr:`Feed.opt_in` holds data that is fetched only when the athlete has switched
+it on: the setting it names (e.g. ``COACH_CYCLE_TRACKING``) is off by default, and
+:func:`select` leaves the feed out of ``all`` until it is on. Keys of :data:`OPT_IN_KEYS` are
+removed from every payload while their setting is off (:meth:`Feed.drop_keys_for`).
+
 A day feed with :attr:`Feed.history` has a range method that ``coach sync backfill`` uses to
 import the past in chunks; those payloads are stored under the history's own name
 (``<feed>_history``, key ``<start>/<end>``), because a range payload is shaped differently from
@@ -157,6 +162,24 @@ IDENTITY_PATTERN = re.compile(
 )
 _EMAIL_VALUE = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
 
+# Opt-in settings ------------------------------------------------------------------------------
+
+CYCLE_TRACKING = "COACH_CYCLE_TRACKING"
+"""Menstrual cycle and pregnancy data (special-category health data under the GDPR)."""
+LIFESTYLE_TRACKING = "COACH_LIFESTYLE_TRACKING"
+"""What the athlete logs about intake: alcohol, caffeine and other lifestyle entries, food,
+water, and blood glucose."""
+OPT_IN_KEYS: dict[str, frozenset[str]] = {
+    # The user settings (``user_profile``) carry the cycle-tracking settings; the library reads
+    # them there (garminconnect 0.3.20, ``update_menstrual_settings``).
+    CYCLE_TRACKING: frozenset({"usermenstrualcyclesettings"}),
+}
+"""Keys (lower case) that belong to an opt-in setting: removed recursively from the payload of
+every feed while the setting is off."""
+# What the cycle feed needs is the cycle and its phase; a day's log of sexual activity and sex
+# drive is never stored, whatever the settings say.
+CYCLE_DROP_KEYS = IDENTITY_KEYS | {"sexualactivity", "sexdrive"}
+
 
 @dataclass(frozen=True)
 class Feed:
@@ -188,10 +211,20 @@ class Feed:
     requests: int = 1
     """HTTP requests one call makes (some library methods combine several endpoints)."""
     note: str = ""
+    opt_in: str | None = None
+    """The setting (an environment variable, e.g. :data:`CYCLE_TRACKING`) that must be on for
+    the feed to be fetched; None: fetched unless excluded."""
 
     @property
     def history_name(self) -> str | None:
         return f"{self.name}{HISTORY_SUFFIX}" if self.history else None
+
+    def drop_keys_for(self, opted_in: Iterable[str] = ()) -> frozenset[str]:
+        """:attr:`drop_keys` plus the :data:`OPT_IN_KEYS` of every opt-in setting that is not
+        in ``opted_in`` (the settings that are on)."""
+        on = set(opted_in)
+        extra = [keys for setting, keys in OPT_IN_KEYS.items() if setting not in on]
+        return self.drop_keys.union(*extra)
 
     def call(self, ctx: CallContext) -> tuple[tuple[Any, ...], dict[str, Any]]:
         """The arguments of the feed's call for ``ctx``."""
@@ -256,7 +289,8 @@ FEEDS: tuple[Feed, ...] = (
     _day("heart_rates", "get_heart_rates", 12),
     _day("intensity_minutes", "get_intensity_minutes_data", 12),
     _day("floors", "get_floors", 24),
-    _day("hydration", "get_hydration_data", 6),
+    _day("hydration", "get_hydration_data", 6, opt_in=LIFESTYLE_TRACKING,
+         note="logged water intake"),
     _day("weigh_ins", "get_daily_weigh_ins", 6, history=_range("get_weigh_ins")),
     _day("blood_pressure", "get_blood_pressure", 12, history=_range("get_blood_pressure")),
     _day("race_predictions", "get_race_predictions", 24, args=(DAY, DAY, "daily"),
@@ -277,15 +311,18 @@ FEEDS: tuple[Feed, ...] = (
     _day("naps", "get_naps", 12),
     _day("all_day_events", "get_all_day_events", 12,
          note="auto-detected activities, also those not recorded on the watch"),
-    _day("lifestyle_logging", "get_lifestyle_logging_data", 6,
+    _day("lifestyle_logging", "get_lifestyle_logging_data", 6, opt_in=LIFESTYLE_TRACKING,
          note="logged alcohol, caffeine and other lifestyle entries"),
     _day("menstrual", "get_menstrual_data_for_date", 24, kwargs=(("today_date", TODAY),),
-         history=_range("get_menstrual_calendar_data")),
-    _day("nutrition_food_log", "get_nutrition_daily_food_log", 6),
+         history=_range("get_menstrual_calendar_data"), opt_in=CYCLE_TRACKING,
+         drop_keys=CYCLE_DROP_KEYS,
+         note="the cycle day view; history: the cycles of each chunk"),
+    _day("nutrition_food_log", "get_nutrition_daily_food_log", 6, opt_in=LIFESTYLE_TRACKING),
     _day("health_snapshots", "get_health_snapshots", 12,
          history=_range("get_health_snapshots_range")),
     _day("jetlag_status", "get_jetlag_status", 24, final_after_day=False),
-    _day("glucose", "get_glucose_data", 12, history=_range("get_glucose_data_range")),
+    _day("glucose", "get_glucose_data", 12, history=_range("get_glucose_data_range"),
+         opt_in=LIFESTYLE_TRACKING),
     _day("resting_hr", "get_rhr_day", 12),
     # Activity feeds ----------------------------------------------------------------------
     _activity("activity", "get_activity",
@@ -330,7 +367,7 @@ FEEDS: tuple[Feed, ...] = (
     _profile("primary_training_device", "get_primary_training_device"),
     _profile("sensors", "get_sensors"),
     _profile("lifetime_totals", "get_lifetime_totals"),
-    _profile("pregnancy_summary", "get_pregnancy_summary"),
+    _profile("pregnancy_summary", "get_pregnancy_summary", opt_in=CYCLE_TRACKING),
 )  # fmt: skip
 
 BY_NAME: dict[str, Feed] = {f.name: f for f in FEEDS}
@@ -386,13 +423,64 @@ def parse_names(value: str | Iterable[str] | None) -> tuple[str, ...] | None:
     return names
 
 
-def select(include: Iterable[str] | None = None, exclude: Iterable[str] = ()) -> tuple[Feed, ...]:
-    """The enabled feeds, in registry (priority) order."""
+class OptInError(ValueError):
+    """Feeds named explicitly whose opt-in setting is off."""
+
+
+def opt_in_settings() -> tuple[str, ...]:
+    """Every opt-in setting a feed or :data:`OPT_IN_KEYS` names, in registry order."""
+    names = [f.opt_in for f in FEEDS if f.opt_in] + list(OPT_IN_KEYS)
+    return tuple(dict.fromkeys(names))
+
+
+def opt_in_feeds(setting: str) -> tuple[Feed, ...]:
+    """The feeds that ``setting`` switches on."""
+    return tuple(f for f in FEEDS if f.opt_in == setting)
+
+
+def check_opt_in(names: Iterable[str], opted_in: Iterable[str] = ()) -> None:
+    """Raise :class:`OptInError` when ``names`` holds a feed whose opt-in setting is not in
+    ``opted_in``: naming it explicitly does not switch it on."""
+    on = set(opted_in)
+    blocked: dict[str, list[str]] = {}
+    for name in names:
+        setting = get(name).opt_in
+        if setting is not None and setting not in on:
+            blocked.setdefault(setting, []).append(name)
+    if blocked:
+        parts = [
+            f"{', '.join(found)} {'is' if len(found) == 1 else 'are'} fetched only with"
+            f" {setting}=true"
+            for setting, found in blocked.items()
+        ]
+        raise OptInError(
+            "COACH_SYNC_FEEDS names opt-in feeds: " + "; ".join(parts) + " (off by default:"
+            " docs/deploy.md, Privacy). Switch the setting on, or take the names out."
+        )
+
+
+def select(
+    include: Iterable[str] | None = None,
+    exclude: Iterable[str] = (),
+    opted_in: Iterable[str] = (),
+) -> tuple[Feed, ...]:
+    """The enabled feeds, in registry (priority) order.
+
+    ``opted_in`` are the opt-in settings that are on (:attr:`Feed.opt_in`). A feed whose setting
+    is off is left out of ``all``; naming it in ``include`` raises :class:`OptInError`."""
     wanted = None if include is None else set(include)
     skip = set(exclude)
     for name in (wanted or set()) | skip:
         get(name)
-    return tuple(f for f in FEEDS if (wanted is None or f.name in wanted) and f.name not in skip)
+    on = set(opted_in)
+    check_opt_in(wanted or (), on)
+    return tuple(
+        f
+        for f in FEEDS
+        if (wanted is None or f.name in wanted)
+        and f.name not in skip
+        and (f.opt_in is None or f.opt_in in on)
+    )
 
 
 # Identity -------------------------------------------------------------------------------------

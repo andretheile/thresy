@@ -126,6 +126,20 @@ def test_athlete_sex_is_m_or_f(monkeypatch) -> None:
         Settings(_env_file=None)
 
 
+@pytest.mark.parametrize("field", ["cycle_tracking", "lifestyle_tracking"])
+def test_opt_in_settings_are_off_unless_set(monkeypatch, field: str) -> None:
+    env = f"COACH_{field.upper()}"
+    monkeypatch.delenv(env, raising=False)
+    assert getattr(Settings(_env_file=None), field) is False
+    monkeypatch.setenv(env, "true")
+    assert getattr(Settings(_env_file=None), field) is True
+    monkeypatch.setenv(env, "")  # as copied from .env.example: unset
+    assert getattr(Settings(_env_file=None), field) is False
+    monkeypatch.setenv(env, "perhaps")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
 def test_no_dotenv_switch_ignores_cwd_env_file(tmp_path: Path, monkeypatch) -> None:
     from thresy.sync.config import SyncSettings
 
