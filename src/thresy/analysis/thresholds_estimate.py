@@ -37,15 +37,21 @@ read on its own (records one activity at a time).
   form; a note says when it is older than :data:`PACE_RECENT_DAYS` (90). The fastest of the
   window is shown as context (``fastest``).
 
-**FTP** (rides): :data:`FTP_SHARE` (95 %) of the best 20-minute power in the window (Garmin's
-``maxAvgPower_1200``), Coggan's 20-minute test. A 20 minutes that was not all-out gives a low
-value.
+**FTP** (rides): :func:`thresy.analysis.ride_power.ftp_estimate`, the function ``coach
+analysis power-curve`` shows too: :data:`FTP_SHARE` (95 %) of the best 20-minute power in the
+window (Coggan's 20-minute test) from the rides' records, or Garmin's ``maxAvgPower_1200`` for a
+ride without power in its records; ``low`` confidence when the best 20 minutes fall clearly short
+of what the 3-15 min bests predict (not all-out). Without a 20-minute best, critical power
+(Monod & Scherrer) from the 3-20 min bests, ``low``. The critical power of the 3-20 min bests
+is given with it as the alternative.
 
-**CSS** (swims), critical swim speed after Wakayoshi et al. (1992) as coaches use it: from the
-fastest 200 m and 400 m of continuous freestyle in pool swims of the window (consecutive active
-lengths whose stroke is freestyle or unknown, a rest or another stroke breaks the run; the pool
-length must divide the distance), ``CSS pace per 100 m = (T400 - T200) / 2``. Bests from two
-different sessions are less sound than a test of both on one day; the output says which.
+**CSS** (swims), critical swim speed after Wakayoshi et al. (1992) as coaches use it:
+:func:`thresy.analysis.swim_css.from_bests`, the function ``coach analysis css`` uses without a
+test: from the fastest 200 m and 400 m of continuous freestyle in pool swims of the window
+(consecutive active lengths whose stroke is freestyle or unknown, a rest or another stroke
+breaks the run; the pool length must divide the distance), ``CSS pace per 100 m = (T400 -
+T200) / 2``. Bests from two different sessions are less sound than a test of both on one day;
+the output says which, and ``low`` when the pair does not look like two maximal efforts.
 """
 
 from __future__ import annotations
@@ -76,9 +82,7 @@ LTHR_METHODS = {
 }
 RIEGEL_EXPONENT = 1.06
 FTP_SHARE = 0.95
-FTP_KEY = "maxAvgPower_1200"
 CSS_DISTANCES_M = (200.0, 400.0)
-FREESTYLE = ("freestyle", None)
 SPORTS = ("run", "ride", "swim")
 
 
@@ -223,10 +227,12 @@ def envelope_bests(conn: Any, today: date, days: int, seen: set[int]) -> list[di
     return out
 
 
-def _command(metric: str, value: str, sport: str, day: date, note: str) -> str:
+def _command(
+    metric: str, value: str, sport: str, day: date, note: str, source: str = "estimate"
+) -> str:
     return (
         f"coach athlete thresholds set {metric} {value} --sport {sport} --from {day.isoformat()}"
-        f' --source estimate --note "{note}"'
+        f' --source {source} --note "{note}"'
     )
 
 
@@ -351,118 +357,97 @@ def run_suggestions(
 # Rides: FTP -------------------------------------------------------------------------------------
 
 
-def ftp_suggestion(conn: Any, since: date, until: date, today: date) -> dict[str, Any] | None:
-    from thresy.analysis import bests as bs
+def ftp_suggestion(
+    conn: Any, since: date, until: date, today: date, *, curve: Any = None
+) -> dict[str, Any] | None:
+    """The FTP suggestion from the rides of the window (``curve``: a
+    :class:`thresy.analysis.ride_power.Curve` of the same window already computed)."""
+    from thresy.analysis import ride_power
 
-    found = bs.window_bests(conn, bs.KINDS["ride"], since, until).get(FTP_KEY)
-    if not found:
+    found = ride_power.ftp_estimate(curve or ride_power.period_curve(conn, since, until))
+    if found is None:
         return None
-    twenty = float(found["value"])
-    value = round(twenty * FTP_SHARE)
-    note = f"95 % of the best 20 min, {twenty:.0f} W on {found['local_date']}"
+    value = found["value_w"]
+    if found["method"] == ride_power.COGGAN:
+        best = found["best_20min"]
+        note = f"95 % of the best 20 min, {found['power_20min_w']:.0f} W on {best['local_date']}"
+        evidence = [
+            {
+                "activity_id": best["activity_id"],
+                "local_date": best["local_date"],
+                "name": best["name"],
+                "power_20min_w": found["power_20min_w"],
+                "source": best["source"],
+            }
+        ]
+    else:
+        note = f"critical power from the 3-20 min bests to {found['valid_from']}, no 20-min best"
+        evidence = found["critical_power"]["points"]
     return {
         "metric": "ftp_w",
         "sport": "ride",
         "value": value,
         "text": f"{value} W",
-        "valid_from": found["local_date"],
-        "method": "coggan_95pct_20min",
-        "method_text": "Coggan: 95 % of the best 20-minute power",
-        "confidence": "normal",
-        "evidence": [
-            {
-                "activity_id": found["activity_id"],
-                "local_date": found["local_date"],
-                "name": found["name"],
-                "power_20min_w": round(twenty, 1),
-            }
-        ],
+        "valid_from": found["valid_from"],
+        "method": found["method"],
+        "method_text": found["method_text"],
+        "confidence": found["confidence"],
+        "confidence_note": found["confidence_note"],
+        "evidence": evidence,
+        "critical_power": found["critical_power"],
+        "max_effort_check": found["max_effort_check"],
         "current": _current(conn, "ftp_w", "ride", today),
-        "command": _command("ftp_w", str(value), "ride", found["local_date"], note),
+        "command": _command("ftp_w", str(value), "ride", found["valid_from"], note),
     }
 
 
 # Swims: CSS -------------------------------------------------------------------------------------
 
 
-def swim_bests(conn: Any, since: date, until: date) -> dict[float, dict[str, Any]]:
-    """The fastest continuous freestyle over each of :data:`CSS_DISTANCES_M` in the window."""
-    rows = conn.execute(
-        """SELECT l.activity_id, a.local_date, a.name, a.pool_length_m, l.length_no,
-                  l.length_type, l.stroke, l.duration_s
-             FROM activity_lengths l JOIN activities a ON a.id = l.activity_id
-            WHERE a.sport = 'swim' AND a.pool_length_m > 0
-              AND a.local_date BETWEEN %s AND %s
-            ORDER BY l.activity_id, l.length_no""",
-        (since, until),
-    ).fetchall()
-    by_activity: dict[int, list[dict[str, Any]]] = {}
-    for r in rows:
-        by_activity.setdefault(r["activity_id"], []).append(r)
-    best: dict[float, dict[str, Any]] = {}
-    for activity_id, lengths in by_activity.items():
-        pool = float(lengths[0]["pool_length_m"])
-        runs, current = [], []
-        for x in lengths:
-            ok = (
-                x["length_type"] == "active"
-                and (x["stroke"] or None) in FREESTYLE
-                and x["duration_s"]
-            )
-            if ok:
-                current.append(float(x["duration_s"]))
-            elif current:
-                runs.append(current)
-                current = []
-        if current:
-            runs.append(current)
-        for metres in CSS_DISTANCES_M:
-            k = round(metres / pool)
-            if k < 1 or abs(k * pool - metres) > 0.5:
-                continue
-            for run in runs:
-                for i in range(len(run) - k + 1):
-                    seconds = sum(run[i : i + k])
-                    if metres not in best or seconds < best[metres]["time_s"]:
-                        best[metres] = {
-                            "time_s": round(seconds, 1),
-                            "activity_id": activity_id,
-                            "local_date": lengths[0]["local_date"],
-                            "name": lengths[0]["name"],
-                            "pool_length_m": pool,
-                        }
-    return best
+def css_suggestion(
+    conn: Any, since: date, until: date, today: date, *, found: dict[str, Any] | None = None
+) -> dict[str, Any] | None:
+    """The CSS suggestion: from the swim bests of the window, or from ``found`` (a result of
+    :func:`thresy.analysis.swim_css.from_tests`)."""
+    from thresy.analysis import fmt, swim_css
 
-
-def css_suggestion(conn: Any, since: date, until: date, today: date) -> dict[str, Any] | None:
-    from thresy.analysis import fmt
-
-    best = swim_bests(conn, since, until)
-    if 200.0 not in best or 400.0 not in best:
+    if found is None:
+        found = swim_css.from_bests(conn, since, until)
+    if found is None or found.get("pace_s_per_100m") is None:
         return None
-    t200, t400 = best[200.0]["time_s"], best[400.0]["time_s"]
-    if t400 <= t200:
-        return None
+    t200, t400 = found["t200_s"], found["t400_s"]
     value = round((t400 - t200) / 2)
     text = fmt.pace(value)
-    same = best[200.0]["activity_id"] == best[400.0]["activity_id"]
-    newest = max(best[200.0]["local_date"], best[400.0]["local_date"])
-    note = f"200 m {fmt.duration(t200)}, 400 m {fmt.duration(t400)}" + (
-        " in one session" if same else " from two sessions"
-    )
+    if found["source"] == "test":
+        note = f"CSS test: 400 m {fmt.duration(t400)}, 200 m {fmt.duration(t200)}"
+    else:
+        note = f"200 m {fmt.duration(t200)}, 400 m {fmt.duration(t400)}" + (
+            " in one session" if found["same_session"] else " from two sessions"
+        )
     return {
         "metric": "css_s_per_100m",
         "sport": "swim",
         "value": value,
         "text": f"{text}/100m",
-        "valid_from": newest,
-        "method": "css_t400_t200",
-        "method_text": "critical swim speed: (T400 - T200) / 2 per 100 m",
-        "confidence": "normal" if same else "lower",
-        "same_session": same,
-        "evidence": [{"distance_m": d, **best[d]} for d in CSS_DISTANCES_M],
+        "valid_from": found["valid_from"],
+        "method": swim_css.METHOD,
+        "method_text": swim_css.METHOD_TEXT,
+        "confidence": found["confidence"],
+        "same_session": found["same_session"],
+        "source": found["source"],
+        "css_mps": found["css_mps"],
+        "ratio_400_200": found["ratio"],
+        "notes": found["notes"],
+        "evidence": found["evidence"],
         "current": _current(conn, "css_s_per_100m", "swim", today),
-        "command": _command("css_s_per_100m", text, "swim", newest, note),
+        "command": _command(
+            "css_s_per_100m",
+            text,
+            "swim",
+            found["valid_from"],
+            note,
+            source="manual" if found["source"] == "test" else "estimate",
+        ),
     }
 
 
@@ -537,6 +522,15 @@ def format_text(result: dict[str, Any]) -> str:
             lines.append(
                 f"  no maximal effort in the last {PACE_RECENT_DAYS} days: this one is older,"
                 " form may have changed"
+            )
+        if s.get("confidence") == "low":
+            why = s.get("confidence_note") or "; ".join(s.get("notes") or [])
+            lines.append(f"  confidence low: {why}")
+        cp = s.get("critical_power") or {}
+        if cp.get("cp_w") is not None and s.get("method") != "critical_power":
+            lines.append(
+                f"  alternative: critical power {cp['cp_w']:.0f} W (Monod & Scherrer, {cp['n']}"
+                " bests of 3-20 min)"
             )
         lines.append(f"  {s['command']}")
     rows = [*result["efforts"], *result["bests"]]
