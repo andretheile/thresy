@@ -19,8 +19,11 @@ Definitions (docs/analysis/recovery.md, ``readiness``):
   (:func:`thresy.analysis.hard.hard_days`), today included: low at 0 or 1, high
   above the 90th percentile of the athlete's own gaps between hard days over the year.
 
-``garmin`` is None: Garmin's own training readiness comes later, from a typed view over the
-stored ``training_readiness`` feed.
+``garmin_readiness`` is Garmin's own training readiness of the day, beside the components and
+never part of them (:func:`garmin_readiness`): its score, level and factors from the
+``garmin_training_readiness`` view (the wake-up calculation), against the athlete's own median
+of Garmin's score over the 60 days before. None when Garmin's readiness of the day is not
+stored.
 
 Standard library only.
 """
@@ -55,10 +58,16 @@ GAP_HIGH_Q = 0.9
 """Days since the last hard day above this percentile of the own gaps are ``high``."""
 MIN_GAPS = 5
 """Gaps between hard days needed for the ``high`` verdict."""
-GARMIN_NOTE = (
-    "Garmin's training readiness is not read yet: it will come from a typed view over the"
-    " stored training_readiness feed"
+GARMIN_FACTORS: tuple[tuple[str, str, str], ...] = (
+    ("sleep", "sleep_factor_pct", "sleep_factor"),
+    ("sleep_history", "sleep_history_factor_pct", "sleep_history_factor"),
+    ("recovery_time", "recovery_factor_pct", "recovery_factor"),
+    ("hrv", "hrv_factor_pct", "hrv_factor"),
+    ("acute_load", "acwr_factor_pct", "acwr_factor"),
+    ("stress_history", "stress_history_factor_pct", "stress_history_factor"),
 )
+"""Garmin's readiness factors: name, percent column, feedback column (garmin_training_readiness)."""
+GARMIN_SOURCE = "Garmin's own estimate (training readiness, the wake-up calculation)"
 
 
 def hrv_component(rows: dict[date, dict[str, Any]], day: date) -> dict[str, Any]:
@@ -192,6 +201,50 @@ def days_since_hard(conn: Any, day: date) -> dict[str, Any]:
     }
 
 
+def garmin_readiness(conn: Any, day: date) -> dict[str, Any] | None:
+    """Garmin's own training readiness of ``day``, or None when it is not stored.
+
+    Score, level, Garmin's feedback and its factors (each with Garmin's percent and word,
+    lowest percent first), against the median of Garmin's score over the
+    :data:`thresy.analysis.recovery_common.BASELINE_DAYS` days before (at least
+    ``MIN_BASELINE_VALUES`` scores, else no median)."""
+    from thresy.analysis import garmin_views as gv
+
+    row = gv.readiness(conn, day)
+    if row is None:
+        return None
+    first = day - timedelta(days=rc.BASELINE_DAYS)
+    history = list(gv.readiness_scores(conn, first, day - timedelta(days=1)).values())
+    enough = len(history) >= rc.MIN_BASELINE_VALUES
+    median = statistics.median(history) if enough else None
+    factors = [
+        {"factor": name, "pct": rc.rounded(row[pct], 0), "feedback": row[word]}
+        for name, pct, word in GARMIN_FACTORS
+        if row[pct] is not None or row[word] is not None
+    ]
+    factors.sort(key=lambda f: (f["pct"] is None, f["pct"] if f["pct"] is not None else 0))
+    score = row["score"]
+    return {
+        "date": day,
+        "score": score,
+        "level": row["level"],
+        "feedback": row["feedback_short"],
+        "feedback_long": row["feedback_long"],
+        "context": row["input_context"],
+        "time_local": row["timestamp_local"],
+        "factors": factors,
+        "sleep_score": row["sleep_score"],
+        "recovery_time_min": row["recovery_time_min"],
+        "hrv_weekly_avg": row["hrv_weekly_avg"],
+        "acute_load": row["acute_load"],
+        "median_60": rc.rounded(median, 1),
+        "baseline_days": len(history),
+        "diff": rc.rounded(score - median, 1) if median is not None and score is not None else None,
+        "own_history": own_history(score, history, better="higher", digits=1) if enough else None,
+        "source": GARMIN_SOURCE,
+    }
+
+
 def readiness(
     conn: Any, day: date, *, zone: ZoneInfo, now: datetime | None = None, cycle: Any = None
 ) -> dict[str, Any]:
@@ -229,8 +282,7 @@ def readiness(
         "components": components,
         "deviations": deviations,
         "missing": [name for name, c in components.items() if c["verdict"] is None],
-        "garmin": None,
-        "garmin_note": GARMIN_NOTE,
+        "garmin_readiness": garmin_readiness(conn, day),
         "constants": {
             "baseline_days": rc.BASELINE_DAYS,
             "hrv_night_z_limit": hv.NIGHT_Z_LIMIT,

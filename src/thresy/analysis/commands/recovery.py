@@ -986,8 +986,10 @@ READINESS_HELP = c.paragraphs(
     nights), acute load (the 7 days before against the own 7-day sums of the year) and days
     since the last race or hard day (a hard or long session, or an intense or big one whatever
     the plan said).""",
-    """No combined score; Garmin's own training readiness is not read yet (garmin: null). With
-    cycle tracking on and 3 cycles of data, the usual shift of the menstrual phase is taken out
+    """No combined score. Garmin's own training readiness (the wake-up calculation) follows on
+    its own line, with its main factors and against its own median over 60 days
+    (garmin_readiness); it is Garmin's estimate, not one of the components. With cycle
+    tracking on and 3 cycles of data, the usual shift of the menstrual phase is taken out
     of HRV and resting HR before their verdicts. Definitions: docs/analysis/recovery.md
     (readiness).""",
     """context: when last night is below normal (HRV low, resting HR high or sleep low), whether
@@ -1007,7 +1009,7 @@ READINESS_HELP = c.paragraphs(
     ),
     group="recovery",
     sports="all",
-    outputs=("components", "deviations", "missing", "garmin", "cycle", "context"),
+    outputs=("components", "deviations", "missing", "garmin_readiness", "cycle", "context"),
     doc="docs/analysis/recovery.md#readiness",
 )
 @app.command(help=READINESS_HELP)
@@ -1116,10 +1118,50 @@ def readiness(
             "away from normal: " + (", ".join(r["deviations"]) if r["deviations"] else "nothing")
         )
         lines += _context_lines(r["context"])
-        lines.append("Garmin training readiness: not read yet")
+        lines.append(_garmin_readiness_line(r["date"], r["garmin_readiness"]))
         return "\n".join(lines)
 
     c.out(result, json_out, text)
+
+
+GARMIN_FACTOR_NAMES = {
+    "sleep": "sleep",
+    "sleep_history": "sleep history",
+    "recovery_time": "recovery time",
+    "hrv": "HRV",
+    "acute_load": "acute load",
+    "stress_history": "stress history",
+}
+
+
+def _garmin_words(code: str | None) -> str:
+    """Garmin's code as words: ``LISTEN_TO_YOUR_BODY`` -> ``listen to your body``."""
+    return code.replace("_", " ").lower() if code else "-"
+
+
+def _garmin_readiness_line(day: Any, g: dict[str, Any] | None) -> str:
+    """The text line of Garmin's own training readiness (readiness)."""
+    from thresy.analysis import fmt
+
+    if g is None:
+        return f"Garmin training readiness: none stored for {day}"
+    factors = ", ".join(
+        f"{GARMIN_FACTOR_NAMES.get(f['factor'], f['factor'])} {fmt.num(f['pct'])} %"
+        f" {_garmin_words(f['feedback'])}"
+        for f in g["factors"]
+    )
+    median = (
+        f" · your 60-day median {fmt.num(g['median_60'], 1)} ({g['baseline_days']} days):"
+        f" {_signed(g['diff'])}"
+        if g["median_60"] is not None
+        else f" · {c.quantity(g['baseline_days'], 'earlier day')} stored, too few for a median"
+    )
+    return (
+        f"Garmin training readiness (Garmin's own estimate): {fmt.num(g['score'])}"
+        f" {_garmin_words(g['level'])}, {_garmin_words(g['feedback'])}"
+        + (f" · factors, lowest first: {factors}" if factors else "")
+        + median
+    )
 
 
 def _one_signal(

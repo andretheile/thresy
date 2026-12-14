@@ -102,7 +102,7 @@ def test_sleep(env, data) -> None:
 @pytest.mark.db
 def test_readiness(env, data) -> None:
     r = as_json("readiness", "--date", D.isoformat())
-    assert r["garmin"] is None and "hrv low" in r["deviations"]
+    assert r["garmin_readiness"] is None and "hrv low" in r["deviations"]
     assert set(r["components"]) == {
         "hrv",
         "resting_hr",
@@ -112,10 +112,43 @@ def test_readiness(env, data) -> None:
     }
     text = run("readiness", "--date", D.isoformat()).output
     assert f"HRV: 45 ms the night to {D}" in text and "(provisional, can still change)" in text
-    assert "days since hard: 2" in text and "Garmin training readiness: not read yet" in text
+    assert "days since hard: 2" in text
+    assert text.rstrip().endswith(f"Garmin training readiness: none stored for {D}")
     assert "load 150 (top decile)" in text
     later = run("readiness", "--date", (D + timedelta(days=1)).isoformat()).output
     assert f"not synced yet (latest synced night: {D})" in later
+
+
+@pytest.mark.db
+def test_readiness_with_garmins_own(env, data) -> None:
+    from tests import garmin_synth as gs
+
+    conn = data
+    for day in before(D, 60):
+        gs.put(conn, "training_readiness", day.isoformat(),
+               [gs.readiness_record(day, 50 + day.toordinal() % 11)], day=day)  # fmt: skip
+    today = [
+        gs.readiness_record(D, 62, sleep_pct=82, recovery_pct=35, hrv_pct=55, acwr_pct=95,
+                            sleep_history_pct=70, stress_history_pct=88),
+        gs.readiness_record(D, 40, context="AFTER_POST_EXERCISE_RESET", hour=13),
+    ]  # fmt: skip
+    gs.put(conn, "training_readiness", D.isoformat(), today, day=D)
+    g = as_json("readiness", "--date", D.isoformat())["garmin_readiness"]
+    assert (g["score"], g["level"], g["context"]) == (62, "MODERATE", "AFTER_WAKEUP_RESET")
+    assert [f["factor"] for f in g["factors"]][:2] == ["recovery_time", "hrv"]
+    assert g["factors"][0] == {"factor": "recovery_time", "pct": 35, "feedback": "POOR"}
+    assert g["baseline_days"] == 60 and g["median_60"] == 55 and g["diff"] == 7
+    assert g["own_history"]["n"] == 60 and g["source"].startswith("Garmin's own estimate")
+    text = run("readiness", "--date", D.isoformat()).output
+    line = text.rstrip().splitlines()[-1]
+    assert line == (
+        "Garmin training readiness (Garmin's own estimate): 62 moderate, listen to your body ·"
+        " factors, lowest first: recovery time 35 % poor, HRV 55 % moderate, sleep history 70 %"
+        " good, sleep 82 % good, stress history 88 % very good, acute load 95 % very good ·"
+        " your 60-day median 55.0 (60 days): +7.0"
+    )
+    # The components do not change with Garmin's numbers.
+    assert "hrv low" in as_json("readiness", "--date", D.isoformat())["deviations"]
 
 
 @pytest.mark.db

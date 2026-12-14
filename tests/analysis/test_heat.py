@@ -128,3 +128,51 @@ def test_a_watch_without_temperature(env, conn) -> None:
     assert "no heat curve: the watch recorded no temperature" in text and "'weather'" in text
     adjusted = runner.invoke(app, ["efficiency", "--heat-adjust", "--json"]).output
     assert "the watch recorded no temperature" in json.loads(adjusted)["heat"]["text"]
+
+
+@pytest.mark.db
+def test_the_air_temperature_of_garmins_weather_when_the_watch_has_none(env, conn) -> None:
+    from tests import garmin_synth as gs
+
+    conn.execute(
+        "INSERT INTO athlete_thresholds (sport, metric, value, valid_from, source)"
+        " VALUES ('run', 'lthr', 170, '2029-01-01', 'manual')"
+    )
+    temps = [7, 8, 9, 11, 12, 13, 16, 17, 18, 21, 22, 23, 27]
+    for k, t in enumerate(temps):
+        day = TODAY - timedelta(days=5 * k)
+        summary(conn, k + 1, day, averageHR=140.0, avgGradeAdjustedSpeed=ef_at(t) * 140 / 60)
+        # Garmin sends °F: the dew point 6 °C below and its humidity make that clear.
+        weather = gs.weather(day, gs.fahrenheit(t), gs.fahrenheit(t - 6), 67)
+        gs.put(conn, "weather", str(k + 1), weather, activity_id=k + 1)
+    out = ht.heat(conn, "run", today=TODAY, months=12)
+    assert (out["temp_source"], out["temp_used"], out["no_temperature"]) == (
+        "summary",
+        "weather",
+        None,
+    )
+    assert [b["n"] for b in out["bins"]] == [3, 3, 3, 3, 1]
+    assert out["best_bin"] == {"from_c": 10.0, "to_c": 15.0, "n": 3}
+    text = runner.invoke(app, ["heat"]).output
+    assert "against temperature (air, Garmin's activity weather: the watch recorded none)" in text
+    explicit = json.loads(runner.invoke(app, ["heat", "--temp-source", "weather", "--json"]).output)
+    assert explicit["temp_used"] == "weather" and len(explicit["bins"]) == 5
+    adjusted = json.loads(runner.invoke(app, ["efficiency", "--heat-adjust", "--json"]).output)
+    heat = adjusted["heat"]
+    assert heat["temp_used"] == "weather" and heat["adjusted"] == 13
+    assert "(air, Garmin's activity weather: the watch recorded none)" in heat["text"]
+    # A watch with temperatures keeps them: watch and air degrees are never mixed.
+    summary(conn, 1, TODAY, averageHR=140.0, avgGradeAdjustedSpeed=ef_at(7) * 140 / 60,
+            minTemperature=9.0)  # fmt: skip
+    mixed = ht.heat(conn, "run", today=TODAY, months=12)
+    assert mixed["temp_used"] == "summary" and mixed["sessions_with_temp"] == 1
+    assert runner.invoke(app, ["heat", "--temp-source", "air"]).exit_code == 2
+
+
+@pytest.mark.db
+def test_weather_asked_for_but_not_stored(env, sessions) -> None:
+    out = ht.heat(sessions, "run", today=TODAY, months=12, temp_source="weather")
+    missing = out["no_temperature"]
+    assert out["temp_used"] is None and missing["in_weather"] == 0
+    assert missing["reason"].endswith("has Garmin's activity weather stored: try --temp-source"
+                                      " summary")  # fmt: skip
