@@ -45,7 +45,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from thresy.analysis import fitness_common as fc
+from thresy.analysis import fmt, periods, shared
 from thresy.analysis.output import speed_fields
 from thresy.analysis.own_history import own_history
 
@@ -63,7 +63,7 @@ UNITS = {"run": "m per beat", "ride": "W per bpm"}
 
 
 def _zone_sql() -> str:
-    return ", ".join(f"{fc.raw_number(f'hrTimeInZone_{k}')} AS z{k}" for k in range(1, 6))
+    return ", ".join(f"{shared.raw_number(f'hrTimeInZone_{k}')} AS z{k}" for k in range(1, 6))
 
 
 def sessions(conn: Any, sport: str, since: date, until: date) -> list[dict[str, Any]]:
@@ -74,8 +74,8 @@ def sessions(conn: Any, sport: str, since: date, until: date) -> list[dict[str, 
                    coalesce(a.moving_s, a.duration_s) AS time_s, a.distance_m,
                    a.avg_speed_mps, a.avg_gap_speed_mps, a.norm_power_w, a.avg_power_w,
                    {_zone_sql()},
-                   {fc.raw_number("minTemperature")} AS temp_min_c,
-                   {fc.raw_number("maxTemperature")} AS temp_max_c
+                   {shared.raw_number("minTemperature")} AS temp_min_c,
+                   {shared.raw_number("maxTemperature")} AS temp_max_c
               FROM activities a
              WHERE a.sport = %s AND a.local_date BETWEEN %s AND %s AND a.avg_hr > 0
              ORDER BY a.local_date, a.start_utc, a.id""",
@@ -179,7 +179,7 @@ def session_row(s: dict[str, Any], sport: str) -> dict[str, Any]:
     else:
         out.update(power_w=s["power_w"], power_source=s["power_source"])
     if "ef_adjusted" in s:
-        out["ef_adjusted"] = fc.rounded(s["ef_adjusted"], 3)
+        out["ef_adjusted"] = fmt.rounded(s["ef_adjusted"], 3)
         out["temp_c"] = s.get("temp_c")
     return out
 
@@ -192,8 +192,8 @@ def trend(kept: list[dict[str, Any]], key: str = "ef") -> dict[str, Any]:
     if max(days) - min(days) < 2 * DAYS_PER_MONTH:
         return {"n": len(kept), "note": "needs sessions over at least two months"}
     values = [s[key] for s in kept]
-    slope = fc.theil_sen(days, values)
-    mid = fc.median(values)
+    slope = shared.theil_sen(days, values)
+    mid = shared.median(values)
     if slope is None or not mid:
         return {"n": len(kept), "note": "no slope"}
     per_month = slope * DAYS_PER_MONTH
@@ -217,20 +217,20 @@ def monthly(
 ) -> list[dict[str, Any]]:
     by_month: dict[str, list[dict[str, Any]]] = {}
     for s in kept:
-        by_month.setdefault(fc.month_key(s["local_date"]), []).append(s)
+        by_month.setdefault(periods.month_key(s["local_date"]), []).append(s)
     out = []
-    for month in fc.month_list(since, until):
+    for month in periods.month_list(since, until):
         items = by_month.get(month, [])
         row: dict[str, Any] = {
             "month": month,
             "n": len(items),
-            "ef_median": fc.rounded(fc.median(s[key] for s in items), 3),
-            "avg_hr_median": fc.rounded(fc.median(s["avg_hr"] for s in items)),
+            "ef_median": fmt.rounded(shared.median(s[key] for s in items), 3),
+            "avg_hr_median": fmt.rounded(shared.median(s["avg_hr"] for s in items)),
         }
         if sport == "run":
-            row.update(speed_fields(fc.median(s["speed_mps"] for s in items), sport))
+            row.update(speed_fields(shared.median(s["speed_mps"] for s in items), sport))
         else:
-            row["power_w_median"] = fc.rounded(fc.median(s["power_w"] for s in items))
+            row["power_w_median"] = fmt.rounded(shared.median(s["power_w"] for s in items))
         out.append(row)
     return out
 
@@ -245,7 +245,7 @@ def efficiency(
     temp_source: str = "summary",
 ) -> dict[str, Any]:
     """EF of the steady sessions of the last ``months`` months: by month, trend, own history."""
-    since = fc.months_back(today, months)
+    since = periods.months_back(today, months)
     kept, filt = steady_sessions(conn, sport, since, today)
     key = "ef"
     heat_info = None
@@ -340,7 +340,8 @@ def format_text(result: dict[str, Any]) -> str:
     t = result["trend"]
     if "direction" in t:
         lines.append(
-            f"trend: {t['slope_pct_per_month']:+.1f} % per month over {t['n']} sessions"
+            f"trend: {t['slope_pct_per_month']:+.1f} % per month over"
+            f" {fmt.quantity(t['n'], 'session')}"
             f" (Theil-Sen): {t['direction']}"
         )
     else:

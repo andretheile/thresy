@@ -24,8 +24,9 @@ from typing import Any
 from psycopg.rows import dict_row
 
 from thresy.analysis import adherence
-from thresy.analysis.load_common import HARD_KINDS, LONG_KIND, Conn, sport_clause, sports_label
+from thresy.analysis.load_common import HARD_KINDS, LONG_KIND, Conn
 from thresy.analysis.own_history import own_history
+from thresy.analysis.shared import sport_clause, sports_label
 
 DEFAULT_DAYS = 14
 SHORT_DAYS = 7

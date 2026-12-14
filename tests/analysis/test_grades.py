@@ -346,7 +346,7 @@ def drawn(monkeypatch) -> list:
     from thresy.analysis import plots
 
     figures: list = []
-    save = plots._save
+    save = plots.save
 
     def keep(fig, name, out_dir):
         from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -356,7 +356,7 @@ def drawn(monkeypatch) -> list:
         figures.append(fig)
         return path
 
-    monkeypatch.setattr(plots, "_save", keep)
+    monkeypatch.setattr(plots, "save", keep)
     return figures
 
 

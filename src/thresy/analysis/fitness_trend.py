@@ -21,7 +21,7 @@ from datetime import date
 from typing import Any
 
 from thresy.analysis import bests as bs
-from thresy.analysis import fitness_common as fc
+from thresy.analysis import fmt, periods
 from thresy.analysis.own_history import own_history
 
 SPORTS = ("run", "ride")
@@ -85,20 +85,20 @@ def fitness(conn: Any, sport: str, *, today: date, months: int) -> dict[str, Any
     """Markers by month for ``sport`` over the last ``months`` calendar months."""
     from thresy.analysis import efficiency as ef
 
-    since = fc.months_back(today, months)
+    since = periods.months_back(today, months)
     vo2 = vo2max_by_month(conn, sport, since, today)
     best = bests_by_month(conn, sport, since, today)
     kept, filt = ef.steady_sessions(conn, sport, since, today)
     ef_months = {m["month"]: m for m in ef.monthly(kept, sport, since, today)}
     rows = []
-    for month in fc.month_list(since, today):
+    for month in periods.month_list(since, today):
         v = vo2.get(month)
         e = ef_months.get(month)
         rows.append(
             {
                 "month": month,
-                "vo2max_median": fc.rounded(v["median"]) if v else None,
-                "vo2max_last": fc.rounded(v["last"]) if v else None,
+                "vo2max_median": fmt.rounded(v["median"]) if v else None,
+                "vo2max_last": fmt.rounded(v["last"]) if v else None,
                 "vo2max_n": v["n"] if v else 0,
                 "ef_median": e["ef_median"] if e else None,
                 "ef_n": e["n"] if e else 0,
@@ -118,7 +118,7 @@ def fitness(conn: Any, sport: str, *, today: date, months: int) -> dict[str, Any
             "first": with_vo2[0]["vo2max_median"],
             "last_month": last["month"],
             "last": last["vo2max_last"],
-            "change": fc.rounded(last["vo2max_last"] - with_vo2[0]["vo2max_median"]),
+            "change": fmt.rounded(last["vo2max_last"] - with_vo2[0]["vo2max_median"]),
             "own_history": own_history(
                 last["vo2max_last"], [r["vo2max"] for r in every], better="higher", digits=1
             ),

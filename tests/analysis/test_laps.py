@@ -10,8 +10,7 @@ import pytest
 
 from tests.analysis.synth import T0, Phase, lap, put_activity, records
 from thresy.analysis import laps as lp
-from thresy.analysis.data import get_activity, load_laps
-from thresy.analysis.session_common import load_frame
+from thresy.analysis.data import get_activity, load_laps, load_records
 
 PHASES = [
     Phase(300, speed=3.0, hr=(120, 150), grade=0.04, cad=170, power=260),  # 900 m, +36 m
@@ -38,7 +37,7 @@ def put(conn, activity_id: int = 701, **kw) -> None:
 
 def table(conn, activity_id: int = 701, sport: str = "run") -> dict:
     activity = get_activity(conn, activity_id)
-    df = load_frame(conn, activity_id)
+    df = load_records(conn, activity_id)
     laps = load_laps(conn, activity_id, df["ts"].iloc[0])
     return lp.lap_rows(activity, sport, df, laps)
 

@@ -46,7 +46,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Any
 
-from thresy.analysis import fitness_common as fc
+from thresy.analysis import fmt, shared
 from thresy.analysis.errors import AnalysisError
 from thresy.analysis.own_history import own_history
 
@@ -330,7 +330,7 @@ def recovery(conn: Any, day: date, today: date) -> dict[str, Any]:
         below += 1
     out["nights_below"] = below
     if out["back_on"] is None:
-        out["note"] = f"still below the range after {below} night(s) with data"
+        out["note"] = f"still below the range after {fmt.quantity(below, 'night')} with data"
     return out
 
 
@@ -345,10 +345,9 @@ def review(conn: Any, ref: str, *, today: date, workspace: Any) -> dict[str, Any
     activity = get_activity(conn, activity_id)
     if activity is None:
         raise AnalysisError(f"no activity with id {activity_id}")
-    sport = conn.execute("SELECT sport FROM activities WHERE id = %s", (activity_id,)).fetchone()
-    if sport["sport"] != "run":
+    if activity.sport != "run":
         raise AnalysisError(
-            f"race-review covers runs; activity {activity_id} is a {sport['sport']}"
+            f"race-review covers runs; activity {activity_id} is a {activity.sport}"
         )
     day = race["date"] if race else activity.local_date
     result = (race or {}).get("result") or {}
@@ -358,8 +357,7 @@ def review(conn: Any, ref: str, *, today: date, workspace: Any) -> dict[str, Any
     if not time_s or not distance:
         raise AnalysisError(f"activity {activity_id} has no time or distance")
     temp = conn.execute(
-        "SELECT (raw->>'minTemperature')::float AS t FROM activities WHERE id = %s"
-        " AND jsonb_typeof(raw->'minTemperature') = 'number'",
+        f"SELECT {shared.raw_number('minTemperature', None)} AS t FROM activities WHERE id = %s",
         (activity_id,),
     ).fetchone()
     temp_c = temp["t"] if temp else None
@@ -375,7 +373,7 @@ def review(conn: Any, ref: str, *, today: date, workspace: Any) -> dict[str, Any
         },
         "date": day,
         "distance_m": round(distance, 1),
-        "label": fc.distance_label(distance),
+        "label": shared.distance_label(distance),
         "time_s": round(time_s, 1),
         "time_source": time_source,
         "pace_s_per_km": round(time_s / distance * 1000, 1),
@@ -523,8 +521,8 @@ def format_text(r: dict[str, Any]) -> str:
             f" ({fmt.duration(p['low_s'])} to {fmt.duration(p['high_s'])}); result"
             f" {fmt.signed_duration(p['result_vs_prediction_s'])}"
             f" ({p['result_vs_prediction_pct']:+.1f} %), {inside} the range;"
-            f" {p['n_inputs']} input(s), {p['n_left_out']} left out (coach analysis predict"
-            f" --date {r['date']} lists them)"
+            f" {fmt.quantity(p['n_inputs'], 'input')}, {p['n_left_out']} left out"
+            f" (coach analysis predict --date {r['date']} lists them)"
         )
     else:
         lines.append("prediction: " + "; ".join(p["notes"]))
@@ -563,7 +561,8 @@ def format_text(r: dict[str, Any]) -> str:
     rec = r["recovery"]
     if rec["nights"]:
         back = (
-            f"back in range on {rec['back_on']} after {rec['nights_below']} night(s) below"
+            f"back in range on {rec['back_on']} after"
+            f" {fmt.quantity(rec['nights_below'], 'night')} below"
             if rec["back_on"]
             else rec["note"]
         )

@@ -39,7 +39,7 @@ from thresy.analysis.data import (
     resolve_activity,
 )
 from thresy.analysis.output import speed_fields
-from thresy.analysis.session_common import activity_extras, cadence_column, moving_mask
+from thresy.analysis.session_common import cadence_column, moving_mask
 from thresy.sports import RUN, SWIM, WALK, display_metric
 
 DEFAULT_SPLIT_M = 1000.0
@@ -61,11 +61,7 @@ def select(
     per-second data (pool swims are read from the summary and the lengths)."""
     if ref is not None and ref.strip().isdigit():
         activity = get_activity(conn, int(ref))
-        if (
-            activity is not None
-            and not activity.has_records
-            and activity_extras(conn, activity.id)["sport"] == SWIM
-        ):
+        if activity is not None and not activity.has_records and activity.sport == SWIM:
             return Selected(activity, "id")
     return resolve_activity(conn, ref, last=last, on_date=on_date, runs_only=runs_only)
 

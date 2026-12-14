@@ -193,10 +193,13 @@ New commands follow these rules (helpers in `thresy.analysis.output`):
 - **Text and JSON.** Text for the chat by default, short enough to read on a phone; `--json`
   prints everything with keys that stay stable once published (add keys, do not rename them).
   Errors are `error: …` on stderr, `{"error": …}` with `--json`; exit code 2 for bad options.
-- **Units in key names**: `_s`, `_min`, `_m`, `_km`, `_bpm`, `_w`, `_s_per_km`, `_s_per_100m`,
-  `_s_per_500m`, `_mps`, `_kmh`, `_m_per_km`, `_pct` (0–100), `_spm`, `_rpm`
-  (`output.UNIT_SUFFIXES`); a fraction from 0 to 1 is a `share`. Keys named after a database
-  column keep its name (`avg_hr`, `max_hr` are bpm).
+- **Units in key names**: `_s`, `_ms`, `_min`, `_m`, `_km`, `_bpm`, `_w`, `_s_per_km`,
+  `_s_per_100m`, `_s_per_500m`, `_mps`, `_kmh`, `_m_per_km`, `_pct` (0–100), `_spm`, `_rpm`,
+  `_per_min` (`output.UNIT_SUFFIXES`); a fraction from 0 to 1 is a `share`. Rates per minute
+  name what is counted: `_bpm` heartbeats, `_spm` steps, `_rpm` revolutions or strokes
+  (cadence, stroke rate), `_per_min` anything else (breaths). Keys named after a database
+  column or a Garmin value keep its name (`avg_hr`, `max_hr` are bpm, `resp_rate` breaths per
+  minute).
 - **Dates** are the athlete's local dates (`local_date`, `wake_date`; "today" in `COACH_TZ`);
   local times are naive ISO strings in keys ending `_local`, UTC only in keys ending `_utc`.
 - **Plots.** `--plot` writes a PNG to `COACH_WORKSPACE_DIR/out/` with a deterministic name,
@@ -207,6 +210,12 @@ New commands follow these rules (helpers in `thresy.analysis.output`):
   `pace_s_per_100m`, `pace_s_per_500m`) and `speed_text`.
 - **Aggregate in SQL.** Commands over many activities filter, aggregate and sort in the
   database and never load many activities' per-second samples into Python.
+- **Shared helpers** instead of a group's own copy: `thresy.analysis.shared` (`--sport`
+  parsing, distances and durations such as `5k` or `20min`, numbers in Garmin's JSON,
+  Theil-Sen), `thresy.analysis.periods` (weeks, months, seasons, year over year),
+  `thresy.analysis.commands.common` (options, `date_window` for `--days`/`--end` against
+  `--since`/`--until`, `doc_help`, `quantity` for "1 day" against "2 days") and
+  `thresy.analysis.plots` (`pyplot`, `legend`, `suptitle`, `save`).
 - **Compared with the athlete's own history**, a value carries an `own_history` object (below).
 
 ## Own history

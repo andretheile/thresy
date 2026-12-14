@@ -1,11 +1,10 @@
 """Helpers shared by the session evaluations (laps, timeline, stretch, drift, zones, effort,
-compare, similar): sport-aware record frames, positions in an activity, and stretch statistics.
+compare, similar): the sport columns of an activity, positions in an activity, and stretch
+statistics.
 
-* :func:`load_frame` loads the records like :func:`thresy.analysis.data.load_records` plus the
-  revolutions-per-minute cadence (``cad_rpm``, ``activity_records.cadence_rpm``), which rides,
-  swims, rowing and paddling record instead of steps.
 * :func:`activity_extras` reads what :class:`thresy.analysis.data.Activity` leaves out: the
-  sport family and the sport columns of ``activities`` (migration 0006).
+  sport columns of ``activities`` (migration 0006) and Garmin's temperatures.
+* :func:`cadence_column` says which cadence a sport shows (steps, or revolutions and strokes).
 * :func:`parse_point` and :func:`parse_range` read positions in an activity: a local clock time
   ``HH:MM:SS`` (two colons), a timer time ``m:ss`` (one colon; minutes may exceed 59) or a
   distance in km (a number, ``km`` optional). :func:`point_t` turns one into seconds since the
@@ -28,45 +27,25 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from psycopg.rows import tuple_row
 
 from thresy.analysis.data import (
     MOVING_SPEED_MPS,
-    RECORD_COLUMNS,
     Activity,
     AnalysisError,
     Conn,
     ascent_profile,
     first_reach,
-    prepare,
     smooth_altitude,
 )
 from thresy.analysis.output import speed_fields
-from thresy.sports import PADDLE, RIDE, ROW, RUN, SWIM, display_metric
+from thresy.analysis.shared import raw_number
+from thresy.sports import PADDLE, RIDE, ROW, SWIM
 
 RPM_SPORTS = frozenset({RIDE, SWIM, ROW, PADDLE})
 """Families whose cadence is revolutions or strokes per minute (``cadence_rpm``)."""
 
-FRAME_COLUMNS = {**RECORD_COLUMNS, "cadence_rpm": "cad_rpm"}
-"""Database column -> short name of the frames of :func:`load_frame`."""
 
-
-# Loading ----------------------------------------------------------------------------------------
-
-
-def load_frame(conn: Conn, activity_id: int) -> pd.DataFrame:
-    """Per-second records of one activity with every column of
-    :func:`thresy.analysis.data.load_records`, plus ``cad_rpm`` (revolutions or strokes per
-    minute). Empty frame without records."""
-    db_cols = list(FRAME_COLUMNS)
-    sql = f"SELECT {', '.join(db_cols)} FROM activity_records WHERE activity_id = %s ORDER BY ts"
-    with conn.cursor(row_factory=tuple_row) as cur:
-        cur.execute(sql, (activity_id,))
-        rows = cur.fetchall()
-    df = pd.DataFrame(rows, columns=[FRAME_COLUMNS[c] for c in db_cols])
-    df["cad_rpm"] = pd.to_numeric(df["cad_rpm"], errors="coerce").astype("float64")
-    return prepare(df)
-
+# The sport columns ----------------------------------------------------------------------------
 
 EXTRA_COLUMNS = (
     "sport",
@@ -97,8 +76,8 @@ def activity_extras(conn: Conn, activity_id: int) -> dict[str, Any]:
     ``maxTemperature`` (``min_temp_c``, ``max_temp_c``) from the summary."""
     row = conn.execute(
         f"""SELECT {", ".join(EXTRA_COLUMNS)},
-                   (raw->>'minTemperature')::float AS min_temp_c,
-                   (raw->>'maxTemperature')::float AS max_temp_c
+                   {raw_number("minTemperature", None)} AS min_temp_c,
+                   {raw_number("maxTemperature", None)} AS max_temp_c
               FROM activities WHERE id = %s""",
         (activity_id,),
     ).fetchone()
@@ -116,33 +95,6 @@ def cadence_column(df: pd.DataFrame, sport: str) -> tuple[str, str]:
     if sport in RPM_SPORTS or (has_rpm and not has_spm):
         return "cad_rpm", "cadence_rpm"
     return "cad", "cadence_spm"
-
-
-def speed_unit_text(sport: str) -> str:
-    """Column header for the sport's speed: ``pace``, ``km/h``, ``/100m``, ``/500m``."""
-    metric = display_metric(sport)
-    return {
-        "pace_per_km": "pace",
-        "speed_kmh": "km/h",
-        "pace_per_100m": "/100m",
-        "pace_per_500m": "/500m",
-    }.get(metric, "speed")
-
-
-def speed_cell(speed_mps: float | None, sport: str) -> str:
-    """A speed for a text table: ``4:35`` (per km), ``28.4`` (km/h), ``1:45`` (per 100 m)."""
-    if speed_mps is None or not math.isfinite(speed_mps) or speed_mps <= 0:
-        return "-"
-    metric = display_metric(sport)
-    if metric == "speed_kmh":
-        return f"{speed_mps * 3.6:.1f}"
-    per = {"pace_per_km": 1000.0, "pace_per_100m": 100.0, "pace_per_500m": 500.0}.get(metric)
-    if per is None:
-        return "-"
-    seconds = round(per / speed_mps)
-    if seconds > 3600:
-        return "-"
-    return f"{seconds // 60}:{seconds % 60:02d}"
 
 
 # Positions in an activity -------------------------------------------------------------------------
@@ -373,19 +325,6 @@ class Track:
         if "stop_s" not in self.df or j <= i:
             return 0.0
         return float(self.df["stop_s"].to_numpy()[i:j].sum())
-
-
-def sport_note(sport: str) -> str | None:
-    """A word on how speed is shown, for sports that are not runs."""
-    if sport == RUN:
-        return None
-    metric = display_metric(sport)
-    return {
-        "speed_kmh": "speed in km/h",
-        "pace_per_100m": "pace per 100 m",
-        "pace_per_500m": "pace per 500 m",
-        "pace_per_km": "pace per km",
-    }.get(metric, "time only")
 
 
 def side_by_side(

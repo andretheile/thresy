@@ -15,6 +15,8 @@ from datetime import date, timedelta
 from typing import Any
 
 from thresy.analysis.data import Conn
+from thresy.analysis.periods import monday_of, same_day_last_year
+from thresy.analysis.shared import sports_label
 
 _AGG = """
 SELECT count(*) AS runs,
@@ -104,24 +106,20 @@ def weeks(
             return _sport_totals(conn, start, end, sports)
         return _totals(conn, start, end, runs_only)
 
-    monday = today - timedelta(days=today.weekday())
+    monday = monday_of(today)
     out = []
     for k in range(n_weeks - 1, -1, -1):
         start = monday - timedelta(weeks=k)
         end = min(start + timedelta(days=6), today)
         out.append({"week": start.isocalendar().week, **block(start, end)})
     year_start = date(today.year, 1, 1)
-    try:
-        same_day_last_year = today.replace(year=today.year - 1)
-    except ValueError:  # 29 February
-        same_day_last_year = today.replace(year=today.year - 1, day=28)
     result: dict[str, Any] = {
         "today": today,
         "runs_only": runs_only and not by_sport,
         "weeks": out,
         "ytd": block(year_start, today),
-        "ytd_last_year": block(date(today.year - 1, 1, 1), same_day_last_year),
+        "ytd_last_year": block(date(today.year - 1, 1, 1), same_day_last_year(today)),
     }
     if by_sport:
-        result["sport"] = "all" if sports is None else list(sports)
+        result["sport"] = sports_label(sports)
     return result

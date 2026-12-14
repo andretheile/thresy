@@ -88,8 +88,14 @@ def table(rows: Sequence[Mapping[str, Any]], columns: Sequence[tuple[str, str]])
     return "\n".join([line(headers), *(line(r) for r in cells)])
 
 
+def quantity(count: Any, word: str, plural: str | None = None) -> str:
+    """``1 day``, ``2 days``, ``0 days``: the count with the noun in the singular for exactly 1
+    (``plural`` for irregular nouns: ``quantity(n, "activity", "activities")``)."""
+    return f"{count} {word if count == 1 else plural or word + 's'}"
+
+
 def rounded(value: float | None, digits: int = 1) -> float | None:
-    """Round for JSON output, keeping ``None`` (and turning NaN into ``None``)."""
-    if _missing(value):
+    """Round for JSON output, keeping ``None`` (and turning NaN and infinities into ``None``)."""
+    if _missing(value) or not math.isfinite(value):  # type: ignore[arg-type]
         return None
     return round(float(value), digits)  # type: ignore[arg-type]

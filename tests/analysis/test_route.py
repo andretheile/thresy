@@ -87,5 +87,9 @@ def test_find_same_course_and_compare_from_the_database(conn) -> None:
     assert found[0]["coverage"] > 0.95
     partial = rt.find_same_course(conn, ref, min_coverage=0.2)
     assert {m["activity_id"] for m in partial} == {302, 303}
+    assert rt.coverage(conn, 301, 302) == pytest.approx(found[0]["coverage"], abs=0.005)
+    assert rt.coverage(conn, 301, 303) == pytest.approx(0.5, abs=0.05)  # out and back, 1st km
+    assert rt.coverage(conn, 301, 304) == 0.0  # far away
+    assert rt.coverage(conn, 301, 399) is None and rt.coverage(conn, 399, 301) is None
     result = rt.compare(conn, ref, get_activity(conn, 302))
     assert result["delta_s"] == pytest.approx(60, abs=4)

@@ -19,7 +19,7 @@ from datetime import date
 from typing import Any
 
 from thresy.analysis import bests as bs
-from thresy.analysis import fitness_common as fc
+from thresy.analysis import fmt
 from thresy.analysis.output import speed_fields
 
 PR_DISTANCES: dict[str, int] = {
@@ -136,7 +136,6 @@ def records(conn: Any, sport: str, today: date) -> dict[str, Any]:
 
 
 def format_text(result: dict[str, Any]) -> str:
-    from thresy.analysis import fmt
 
     kind = bs.KINDS[result["sport"]]
     year = result["season"]["from"].year
@@ -185,7 +184,7 @@ def format_text(result: dict[str, Any]) -> str:
             if o["unit"] == "m" and o["distance_km"] is not None:
                 value = f"{o['distance_km']:.1f} km"
             else:
-                value = fc.rounded(o["value"], 0)
+                value = fmt.rounded(o["value"], 0)
                 value = f"{value:g} {o['unit']}" if value is not None else "-"
             parts.append(f"{o['label']} {value} ({fmt.when(o['local_date'])})")
         lines.append("other records: " + "; ".join(parts))

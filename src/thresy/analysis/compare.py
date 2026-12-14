@@ -24,9 +24,15 @@ import pandas as pd
 
 from thresy.analysis import activity as act
 from thresy.analysis import sensor
-from thresy.analysis.data import MOVING_SPEED_MPS, AnalysisError, Conn, resolve_activity
+from thresy.analysis.data import (
+    MOVING_SPEED_MPS,
+    AnalysisError,
+    Conn,
+    load_records,
+    resolve_activity,
+)
 from thresy.analysis.output import speed_fields
-from thresy.analysis.session_common import Track, activity_extras, load_frame
+from thresy.analysis.session_common import Track, activity_extras
 
 MAX_SESSIONS = 8
 
@@ -58,7 +64,7 @@ def session_row(conn: Conn, ref: str) -> dict[str, Any]:
     activity = resolve_activity(conn, ref).activity
     extras = activity_extras(conn, activity.id)
     sport = extras["sport"]
-    df = load_frame(conn, activity.id)
+    df = load_records(conn, activity.id)
     if df.empty:
         raise AnalysisError(f"activity {activity.id} has no per-second data")
     track = Track(df, activity, sport)

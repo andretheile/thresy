@@ -1,11 +1,21 @@
 """Options and helpers shared by the ``coach analysis`` command modules.
 
+* Options: :data:`ActivityArg`, :data:`LastOption`, :data:`DateOption`, :data:`PlotOption`,
+  :data:`AllTypesOption`; :func:`sports` reads ``--sport`` (bad values exit with code 2) and
+  :func:`date_window` the period of ``--days``/``--end`` or ``--since``/``--until``.
+* Running: :func:`session` (a connection; known errors become ``error: ...``), :func:`out`
+  (text or JSON), :func:`clean`, :func:`today`, :func:`select` (an activity).
+* Text: :func:`doc_help` (the docstring as ``--help``, one line per paragraph),
+  :func:`paragraphs`, :func:`quantity` (``1 day``, ``2 days``), :func:`sport_text`,
+  :func:`selected_line`, :func:`plot_line`.
+
 Heavy imports (pandas, numpy, matplotlib) happen inside the functions, so importing this module
 stays cheap.
 """
 
 from __future__ import annotations
 
+import inspect
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -16,6 +26,7 @@ from typing import Annotated, Any
 
 import typer
 
+from thresy.analysis.fmt import quantity as quantity  # re-exported for the command modules
 from thresy.cli import emit, fail
 
 ActivityArg = Annotated[
@@ -134,3 +145,67 @@ def paragraphs(*texts: str) -> str:
     """One line per paragraph, so the terminal wraps it cleanly. No square brackets: the help
     renderer would read them as markup."""
     return "\n\n".join(" ".join(p.split()) for p in texts)
+
+
+def doc_help[F: Callable[..., Any]](function: F) -> F:
+    """Decorator: the command's docstring as one line per paragraph (:func:`paragraphs`), so
+    ``--help`` wraps it cleanly. Put it below ``@app.command()``."""
+    doc = inspect.cleandoc(function.__doc__ or "")
+    function.__doc__ = paragraphs(*doc.split("\n\n"))
+    return function
+
+
+def sports(text: str | None, json_out: bool) -> list[str] | None:
+    """``--sport`` as :func:`thresy.analysis.shared.parse_sports` reads it (None: every
+    family); a bad value exits with code 2."""
+    from thresy.analysis.shared import parse_sports
+
+    try:
+        return parse_sports(text)
+    except ValueError as exc:
+        raise fail(str(exc), as_json=json_out, code=2) from exc
+
+
+def sport_text(label: Any) -> str:
+    """The ``sport`` of a result for the text: ``every sport`` or ``run, ride``."""
+    if label is None or label == "all":
+        return "every sport"
+    return label if isinstance(label, str) else ", ".join(label)
+
+
+MAX_DAYS = 3660
+"""The longest period :func:`date_window` accepts (about ten years)."""
+
+
+def date_window(
+    days: int | None,
+    end: str | None,
+    since: str | None = None,
+    until: str | None = None,
+    *,
+    default_days: int,
+) -> tuple[date, int]:
+    """The last day and the number of days from ``--days``/``--end`` or ``--since``/``--until``.
+
+    ``--until`` is ``--end`` under another name; ``--since`` replaces ``--days``. Raises
+    ``ValueError`` (a bad option) for both of a pair, a date range that runs backwards, or a
+    period outside 1 to :data:`MAX_DAYS` days."""
+    from thresy.analysis.errors import AnalysisError
+
+    if end and until and end != until:
+        raise ValueError("give --end or --until, not both")
+    if since and days is not None:
+        raise ValueError("give --since or --days, not both")
+    try:
+        last = parse_date(until or end) or today()
+        first = parse_date(since)
+    except AnalysisError as exc:
+        raise ValueError(str(exc)) from exc
+    if first is not None:
+        if first > last:
+            raise ValueError(f"--since {first} lies after the last day {last}")
+        days = (last - first).days + 1
+    days = default_days if days is None else days
+    if not 1 <= days <= MAX_DAYS:
+        raise ValueError(f"the period must be 1 to {MAX_DAYS} days, not {days}")
+    return last, days

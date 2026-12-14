@@ -93,7 +93,7 @@ def activity(
     from thresy.analysis import fmt
     from thresy.analysis import session_activity as sa
     from thresy.analysis.data import load_records
-    from thresy.analysis.session_common import activity_extras, load_frame
+    from thresy.analysis.session_common import activity_extras
 
     if split_m is not None and split_m <= 0:
         raise fail("--split-m must be above 0", as_json=json_out, code=2)
@@ -106,10 +106,7 @@ def activity(
         if sport == "swim":
             result = sa.swim_summary(conn, sel.activity, extras)
         else:
-            if sport == "run":
-                df = load_records(conn, sel.activity.id)
-            else:
-                df = load_frame(conn, sel.activity.id)
+            df = load_records(conn, sel.activity.id)
             result = act.summarize(
                 sel.activity, df, split_m=split_m, climb_min_gain_m=min_climb_m, descents=descents
             )
@@ -129,6 +126,7 @@ def activity(
             result["climbs"],
             lang=c.settings().language,
             name=f"activity-{sel.activity.id}",
+            sport=sport,
         )
         result["plot"] = str(path)
 
@@ -258,7 +256,7 @@ def _sport_activity_text(
 ) -> str:
     """The text of ``activity`` for a sport other than running."""
     from thresy.analysis import fmt
-    from thresy.analysis.session_common import speed_cell, speed_unit_text
+    from thresy.analysis.output import speed_cell, speed_unit_text
 
     t = result["totals"] or {}
     cad_key = "cadence_rpm" if "cadence_rpm" in t else "cadence_spm"
@@ -600,7 +598,7 @@ def intervals(
         if not result["reps"]:
             lines.append(f"no intervals found ({result['note'] or result['source']})")
             return "\n".join(lines)
-        lines.append(f"{len(result['reps'])} reps from {how}")
+        lines.append(f"{c.quantity(len(result['reps']), 'rep')} from {how}")
         top = result.get("top")
         if top:
             where = f"the end of lap {top['lap']}" if top["lap"] else "the given point"
@@ -729,7 +727,7 @@ def intervals_compare(
     def text() -> str:
         lines = [
             f"sessions with >= {min_reps} reps of {kind} (±{tolerance:.0%}); analysed "
-            f"{result['analysed']} of {result['scanned']} runs with per-second data"
+            f"{result['analysed']} of {c.quantity(result['scanned'], 'run')} with per-second data"
             + (f"; first {first} reps averaged" if first else "")
         ]
         lines.append(
@@ -918,13 +916,12 @@ def laps(
     """
     from thresy.analysis import fmt
     from thresy.analysis import laps as lp
-    from thresy.analysis.data import AnalysisError, load_laps
-    from thresy.analysis.session_common import activity_extras, load_frame
+    from thresy.analysis.data import AnalysisError, load_laps, load_records
 
     with c.session(json_out) as conn:
         sel = c.select(conn, ref, last, on_date, runs_only=not all_types)
-        sport = activity_extras(conn, sel.activity.id)["sport"]
-        df = load_frame(conn, sel.activity.id)
+        sport = sel.activity.sport
+        df = load_records(conn, sel.activity.id)
         rows = load_laps(conn, sel.activity.id, df["ts"].iloc[0] if len(df) else None)
         if rows.empty:
             raise AnalysisError(f"activity {sel.activity.id} has no laps")
@@ -932,13 +929,14 @@ def laps(
     result["selected"] = sel.how
 
     def text() -> str:
-        from thresy.analysis.session_common import speed_cell, speed_unit_text
+        from thresy.analysis.output import speed_cell, speed_unit_text
 
         s = result["summary"]
         cad_key = "cadence_rpm" if result["cadence_unit"] == "rpm" else "cadence_spm"
         lines = [
             c.selected_line(sel),
-            f"{s['n']} laps · {fmt.km(s['dist_m'])} km in {fmt.duration(s['time_s'])} · "
+            f"{c.quantity(s['n'], 'lap')} · {fmt.km(s['dist_m'])} km in"
+            f" {fmt.duration(s['time_s'])} · "
             f"{s.get('speed_text') or '-'}"
             + (f" · {s['with_workout_steps']} workout steps" if s["with_workout_steps"] else "")
             + (f" · {s['manual']} ended by the lap button" if s["manual"] else ""),
@@ -1043,14 +1041,9 @@ def timeline(
     """
     from thresy.analysis import fmt
     from thresy.analysis import timeline as tl
-    from thresy.analysis.data import AnalysisError
-    from thresy.analysis.session_common import (
-        activity_extras,
-        load_frame,
-        parse_point,
-        speed_cell,
-        speed_unit_text,
-    )
+    from thresy.analysis.data import AnalysisError, load_records
+    from thresy.analysis.output import speed_cell, speed_unit_text
+    from thresy.analysis.session_common import parse_point
 
     try:
         by_value, size = tl.parse_bin(bin_text, by)
@@ -1060,8 +1053,8 @@ def timeline(
         raise fail(str(exc), as_json=json_out, code=2) from exc
     with c.session(json_out) as conn:
         sel = c.select(conn, ref, last, on_date, runs_only=not all_types)
-        sport = activity_extras(conn, sel.activity.id)["sport"]
-        df = load_frame(conn, sel.activity.id)
+        sport = sel.activity.sport
+        df = load_records(conn, sel.activity.id)
         result = tl.timeline(
             sel.activity, sport, df, by=by_value, bin_size=size, start=p_from, end=p_to
         )
@@ -1343,18 +1336,9 @@ SportOption = Annotated[
 ]
 
 
-def _check_sport(sport: str | None, json_out: bool) -> None:
-    """Refuse an unknown family in --sport with exit code 2."""
-    from thresy.sports import SPORTS
-
-    items = [s.strip().lower() for s in (sport or "").split(",") if s.strip()]
-    unknown = [s for s in items if s != "all" and s not in SPORTS]
-    if unknown:
-        raise fail(
-            f"unknown sport {', '.join(unknown)}; use {', '.join(SPORTS)} or all",
-            as_json=json_out,
-            code=2,
-        )
+def _period_sports(sport: str | None, json_out: bool) -> list[str] | None:
+    """The families of --sport with --days (None: every family); runs without the option."""
+    return c.sports(sport, json_out) if sport is not None else ["run"]
 
 
 @catalog.evaluation(
@@ -1410,14 +1394,14 @@ def zones(
         raise fail("--days must be at least 1", as_json=json_out, code=2)
     if limit < 1:
         raise fail("--limit must be at least 1", as_json=json_out, code=2)
-    _check_sport(sport, json_out)
+    families = _period_sports(sport, json_out)
     if days is not None:
         with c.session(json_out) as conn:
             result = sz.period_zones(
                 conn,
                 days=days,
                 end=c.today(),
-                sport=sport or "run",
+                sports=families,
                 own=own,
                 limit=limit,
                 hr_model=hr_model,
@@ -1425,13 +1409,11 @@ def zones(
         c.out(result, json_out, lambda: _period_zones_text(result))
         return
     from thresy.analysis.data import load_records
-    from thresy.analysis.session_common import activity_extras
 
     with c.session(json_out) as conn:
         sel = c.select(conn, ref, last, on_date, runs_only=not all_types)
-        family = activity_extras(conn, sel.activity.id)["sport"]
         df = load_records(conn, sel.activity.id, ["dist", "speed", "hr", "power"])
-        result = sz.activity_zones(conn, sel.activity, family, df, hr_model=hr_model)
+        result = sz.activity_zones(conn, sel.activity, sel.activity.sport, df, hr_model=hr_model)
     result["selected"] = sel.how
     c.out(result, json_out, lambda: c.selected_line(sel) + "\n" + _zones_text(result))
 
@@ -1461,7 +1443,8 @@ def _zones_text(result: dict[str, Any]) -> str:
 def _period_zones_text(result: dict[str, Any]) -> str:
     p = result["period"]
     head = (
-        f"time in zones {p['start']} to {p['end']} ({p['days']} days), sport {result['sport']}, "
+        f"time in zones {p['start']} to {p['end']} ({c.quantity(p['days'], 'day')}),"
+        f" {c.sport_text(result['sport'])}, "
         + (
             "Garmin's own zones from the activity summaries"
             if result["source"] == "garmin"
@@ -1474,9 +1457,12 @@ def _period_zones_text(result: dict[str, Any]) -> str:
         item = result.get(kind)
         if not item:
             continue
-        lines.append(f"{kind} ({item['activities']} activities): {_zone_line(item)}")
+        n = c.quantity(item["activities"], "activity", "activities")
+        lines.append(f"{kind} ({n}): {_zone_line(item)}")
         for zs in item.get("zone_sets", []):
-            lines.append(f"  {zs['text']} ({zs['activities']} activities)")
+            lines.append(
+                f"  {zs['text']} ({c.quantity(zs['activities'], 'activity', 'activities')})"
+            )
     if len(lines) == 1:
         lines.append("no time in zones in this period")
     return "\n".join(lines)
@@ -1536,18 +1522,19 @@ def effort(
         raise fail("--sport goes with --days", as_json=json_out, code=2)
     if days is not None and days < 1:
         raise fail("--days must be at least 1", as_json=json_out, code=2)
-    _check_sport(sport, json_out)
+    families = _period_sports(sport, json_out)
     if days is not None:
         with c.session(json_out) as conn:
-            result = ef.period_effort(conn, days=days, end=c.today(), sport=sport or "run", sex=sex)
+            result = ef.period_effort(conn, days=days, end=c.today(), sports=families, sex=sex)
         c.out(result, json_out, lambda: _period_effort_text(result))
         return
-    from thresy.analysis.session_common import activity_extras, load_frame
+    from thresy.analysis.data import load_records
+    from thresy.analysis.session_common import activity_extras
 
     with c.session(json_out) as conn:
         sel = c.select(conn, ref, last, on_date, runs_only=not all_types)
         extras = activity_extras(conn, sel.activity.id)
-        df = load_frame(conn, sel.activity.id) if sel.activity.has_records else None
+        df = load_records(conn, sel.activity.id) if sel.activity.has_records else None
         result = ef.session_effort(conn, sel.activity, extras, df, sex=sex)
     result["selected"] = sel.how
     c.out(result, json_out, lambda: c.selected_line(sel) + "\n" + _effort_text(result))
@@ -1607,8 +1594,9 @@ def _period_effort_text(result: dict[str, Any]) -> str:
     p = result["period"]
     t = result["totals"]
     lines = [
-        f"{t['n']} sessions {p['start']} to {p['end']} ({p['days']} days), sport"
-        f" {result['sport']}: time {fmt.duration(t['time_s'])} · training load"
+        f"{c.quantity(t['n'], 'session')} {p['start']} to {p['end']}"
+        f" ({c.quantity(p['days'], 'day')}), {c.sport_text(result['sport'])}: time"
+        f" {fmt.duration(t['time_s'])} · training load"
         f" {fmt.num(t['training_load'])} · TRIMP {fmt.num(t['trimp'])} · hrTSS"
         f" {fmt.num(t['hr_tss'])} · TSS {fmt.num(t['tss'])}",
         "TRIMP and hrTSS from the average heart rate; thresholds "
@@ -1784,15 +1772,15 @@ def similar(
 
 def _similar_text(result: dict[str, Any]) -> str:
     from thresy.analysis import fmt
+    from thresy.analysis.output import speed_unit_text
     from thresy.analysis.own_history import own_history_text
-    from thresy.analysis.session_common import speed_unit_text
 
     f = result["filters"]
     sport = result["sport"]
     lo, hi = f["distance_km"]
     gain = f["ascent_m_per_km"]
     lines = [
-        f"{result['count']} similar {sport} sessions ({lo:.1f}-{hi:.1f} km"
+        f"{c.quantity(result['count'], f'similar {sport} session')} ({lo:.1f}-{hi:.1f} km"
         + (f", {max(gain[0], 0):.0f}-{gain[1]:.0f} m/km ascent" if gain else "")
         + (", same course" if f["same_route"] else "")
         + (f", since {f['since']}" if f["since"] else "")

@@ -16,7 +16,8 @@ from typing import Any
 
 from psycopg.rows import dict_row
 
-from thresy.analysis.load_common import TOTALS_SQL, Conn, sport_clause, sports_label, totals
+from thresy.analysis.load_common import TOTALS_SQL, Conn, totals
+from thresy.analysis.shared import sport_clause, sports_label
 
 TAPER_DAYS = 21
 """The taper: the three weeks before the race day."""

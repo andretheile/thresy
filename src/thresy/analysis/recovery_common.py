@@ -25,6 +25,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from thresy.analysis import provisional
+from thresy.analysis.shared import json_number
 
 BASELINE_DAYS = 60
 """A day's baseline is taken over the wake dates before it: ``day - 60`` to ``day - 1``."""
@@ -72,16 +73,11 @@ DAY_COLUMNS = (
 
 _DTO = "raw_sleep->'dailySleepDTO'"
 
-
-def _json_number(key: str) -> str:
-    return f"CASE WHEN jsonb_typeof({_DTO}->'{key}') = 'number' THEN ({_DTO}->>'{key}')::float8 END"
-
-
 DAY_SQL = f"""
 SELECT {", ".join(DAY_COLUMNS)},
-       {_json_number("sleepStartTimestampLocal")} - {_json_number("sleepStartTimestampGMT")}
-         AS offset_ms,
-       CASE WHEN sleep_s > 0 THEN {_json_number("averageRespirationValue")} END AS resp_rate
+       {json_number(_DTO, "sleepStartTimestampLocal")}
+         - {json_number(_DTO, "sleepStartTimestampGMT")} AS offset_ms,
+       CASE WHEN sleep_s > 0 THEN {json_number(_DTO, "averageRespirationValue")} END AS resp_rate
 FROM wellness_daily
 WHERE wake_date BETWEEN %s AND %s
 ORDER BY wake_date

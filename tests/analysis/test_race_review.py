@@ -155,5 +155,5 @@ def test_race_review_command(env, season) -> None:
     assert set(out) >= {"pacing", "heart_rate", "prediction", "comparable", "recovery"}
     text = runner.invoke(app, ["race-review", "2030-05-01"]).output
     assert "Hilly 10k" in text and "vs even effort" in text and "inside the range" in text
-    assert "back in range on 2030-05-04 after 2 night(s) below" in text
+    assert "back in range on 2030-05-04 after 2 nights below" in text
     assert runner.invoke(app, ["race-review", "May"]).exit_code == 1

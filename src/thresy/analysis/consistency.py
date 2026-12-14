@@ -17,7 +17,8 @@ from typing import Any
 
 from psycopg.rows import dict_row
 
-from thresy.analysis.load_common import TIME_SQL, Conn, sport_clause, sports_label
+from thresy.analysis.load_common import TIME_SQL, Conn
+from thresy.analysis.shared import sport_clause, sports_label
 
 DEFAULT_DAYS = 84
 """``--days``: twelve weeks, so every weekday occurs equally often."""

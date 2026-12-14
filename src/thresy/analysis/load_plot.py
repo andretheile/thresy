@@ -46,7 +46,7 @@ def plot_load(
     if not series or not series["dates"]:
         return None
     lab = LABELS.get((lang or "en").lower()[:2], LABELS["en"])
-    plt = plots._plt()
+    plt = plots.pyplot()
     fig, (ax_l, ax_r) = plt.subplots(
         2, 1, figsize=(11, 7), sharex=True, gridspec_kw={"height_ratios": [2, 1]}
     )
@@ -57,7 +57,7 @@ def plot_load(
     ax_l.plot(dates, series["acute"], color=plots.SERIES[0], label=lab["acute"])
     ax_l.plot(dates, series["chronic"], color=plots.SERIES[1], label=lab["chronic"])
     ax_l.set_ylabel(lab["load"])
-    plots._legend(ax_l)
+    plots.legend(ax_l)
 
     def values(key: str) -> list[float]:
         return [v if v is not None else float("nan") for v in series[key]]
@@ -67,10 +67,10 @@ def plot_load(
     ax_r.axhline(1.0, color=plots.MUTED, linewidth=0.8)
     ax_r.set_ylabel(lab["ratio"])
     ax_r.set_xlabel(lab["date"])
-    plots._legend(ax_r)
+    plots.legend(ax_r)
     fig.autofmt_xdate()
     sport = lab["all"] if result["sport"] == "all" else ", ".join(result["sport"])
-    plots._title(fig, lab["title"].format(date=result["date"], sport=sport))
+    plots.suptitle(fig, lab["title"].format(date=result["date"], sport=sport))
     fig.tight_layout()
     suffix = "" if result["sport"] == "all" else "-" + "-".join(result["sport"])
-    return plots._save(fig, f"load-{result['date'].isoformat()}{suffix}", out_dir)
+    return plots.save(fig, f"load-{result['date'].isoformat()}{suffix}", out_dir)

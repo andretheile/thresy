@@ -33,16 +33,9 @@ from typing import Any
 
 import numpy as np
 
-from thresy.analysis.data import AnalysisError, Conn, resolve_activity
+from thresy.analysis.data import AnalysisError, Conn, load_records, resolve_activity
 from thresy.analysis.output import speed_fields
-from thresy.analysis.session_common import (
-    RangeSpec,
-    Track,
-    activity_extras,
-    index_range,
-    load_frame,
-    point_t,
-)
+from thresy.analysis.session_common import RangeSpec, Track, index_range, point_t
 
 SKIP_S = 120.0
 """Default timer seconds skipped at the start of a block before it is halved."""
@@ -207,8 +200,8 @@ def drift_blocks(
     for activity_id in dict.fromkeys(a.id for _, a in resolved):
         group = [(k, s, a) for k, (s, a) in enumerate(resolved) if a.id == activity_id]
         activity = group[0][2]
-        sport = activity_extras(conn, activity_id)["sport"]
-        df = load_frame(conn, activity_id)
+        sport = activity.sport
+        df = load_records(conn, activity_id)
         track = Track(df, activity, sport)
         check = sensor.check(df, activity)
         for k, spec, _ in group:

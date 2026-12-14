@@ -86,10 +86,9 @@ def test_period_from_garmin_summaries(conn) -> None:
     assert out["hr"]["activities"] == 2 and out["hr"]["total_s"] == 3000
     assert out["hr"]["zones"][4]["share"] == pytest.approx(1000 / 3000, abs=0.001)
     assert out["power"]["activities"] == 1 and out["power"]["total_s"] == 300
-    every = sz.period_zones(conn, days=7, end=D, sport="all")
+    every = sz.period_zones(conn, days=7, end=D, sports=None)
     assert every["activities"] == 3 and every["hr"]["zones"][0]["time_s"] == 200 + 999
-    with pytest.raises(ValueError, match="unknown sport"):
-        sz.period_zones(conn, days=7, end=D, sport="running")
+    assert out["sport"] == ["run"] and every["sport"] == "all"
 
 
 @pytest.mark.db

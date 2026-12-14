@@ -53,7 +53,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Any
 
-from thresy.analysis import fitness_common as fc
+from thresy.analysis import fmt, shared
 from thresy.analysis.errors import AnalysisError
 
 WINDOW_DAYS = 365
@@ -130,8 +130,8 @@ def read_effort(conn: Any, e: dict[str, Any]) -> dict[str, Any]:
         "origin": e["origin"],
         "sport": e["sport"],
         "activity_type": e.get("type"),
-        "distance_m": fc.rounded(distance),
-        "time_s": fc.rounded(time_s),
+        "distance_m": fmt.rounded(distance),
+        "time_s": fmt.rounded(time_s),
         "time_source": result.get("source", "watch") if result.get("time_s") else "watch",
         "timer_s": None,
         "terrain_factor": None,
@@ -254,13 +254,17 @@ def run_suggestions(
     method = FRIEL if any(r["lthr_method"] == FRIEL for r in with_hr) else LONG_RACE
     lthr = [r for r in with_hr if r["lthr_method"] == method]
     if lthr:
-        value = round(fc.median(r["lthr_bpm"] for r in lthr))
+        value = round(shared.median(r["lthr_bpm"] for r in lthr))
         newest = max(r["local_date"] for r in lthr)
         if method == FRIEL:
-            note = f"median HR of the last 20 min of {len(lthr)} race(s) of 30-60 min, to {newest}"
+            note = (
+                f"median HR of the last 20 min of {fmt.quantity(len(lthr), 'race')} of 30-60 min,"
+                f" to {newest}"
+            )
         else:
             note = (
-                f"median HR from min 10 of {len(lthr)} race(s) of 60-100 min, to {newest};"
+                f"median HR from min 10 of {fmt.quantity(len(lthr), 'race')} of 60-100 min,"
+                f" to {newest};"
                 " a lower estimate"
             )
         out.append(
@@ -294,7 +298,7 @@ def run_suggestions(
         value = round(chosen["pace60_s_per_km"])
         text = fmt.pace(value)
         note = (
-            f"{fc.distance_label(chosen['distance_m'])} in {fmt.duration(chosen['time_s'])} on"
+            f"{shared.distance_label(chosen['distance_m'])} in {fmt.duration(chosen['time_s'])} on"
             f" {chosen['local_date']}, carried to 1 h with Riegel 1.06"
         )
         out.append(
@@ -526,7 +530,7 @@ def format_text(result: dict[str, Any]) -> str:
         if s.get("fastest"):
             f = s["fastest"]
             lines.append(
-                f"  fastest in the window: {f['text']} ({fc.distance_label(f['distance_m'])} in"
+                f"  fastest in the window: {f['text']} ({shared.distance_label(f['distance_m'])} in"
                 f" {fmt.duration(f['time_s'])} on {f['local_date']})"
             )
         if s.get("recent") is False:

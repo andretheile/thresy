@@ -57,7 +57,7 @@ def plot_drift(
 ) -> Path:
     """Heart rate and breathing (centred rolling mean over ``window`` samples) over timer
     minutes from each block's start, one line per block; the skipped start is shaded."""
-    plt = plots._plt()
+    plt = plots.pyplot()
     lab = labels(lang)
     has_resp = any(np.isfinite(b["_series"]["resp"]).any() for b in blocks)
     panels = ["hr", "resp"] if has_resp else ["hr"]
@@ -77,8 +77,8 @@ def plot_drift(
     for ax, panel in zip(axes, panels, strict=True):
         ax.axvspan(0, skip_s / 60, color=plots.BAND, linewidth=0)
         ax.set_ylabel(lab[panel])
-        plots._legend(ax)
+        plots.legend(ax)
     axes[-1].set_xlabel(lab["minutes"])
-    plots._title(fig, lab["drift_title"])
+    plots.suptitle(fig, lab["drift_title"])
     fig.tight_layout()
-    return plots._save(fig, name, out_dir)
+    return plots.save(fig, name, out_dir)

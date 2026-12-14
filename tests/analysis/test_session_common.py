@@ -10,6 +10,7 @@ import pytest
 
 from tests.analysis.synth import T0, Phase, frame, records
 from thresy.analysis.data import Activity, AnalysisError
+from thresy.analysis.output import speed_cell
 from thresy.analysis.session_common import (
     Point,
     Track,
@@ -19,7 +20,6 @@ from thresy.analysis.session_common import (
     parse_range,
     point_t,
     sample_durations,
-    speed_cell,
 )
 
 

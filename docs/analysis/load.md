@@ -4,7 +4,7 @@ Training volume and load over days, weeks, months and years; how intensity was d
 how regularly the athlete trains; how much of the plan was done; how hard sessions were spaced;
 and how tapers before races went. The commands live in `thresy.analysis.commands.load`, the
 library in `thresy.analysis` (`load_rolling`, `weeks`, `months`, `distribution`, `consistency`,
-`adherence`, `quality`, `taper`, with shared pieces in `load_common`);
+`adherence`, `quality`, `taper`, with shared pieces in `load_common`, `periods` and `shared`);
 `coach analysis catalog --group load` lists them with the questions they answer.
 
 Conventions shared by every command (selecting an activity, output, plots, times) and the

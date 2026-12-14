@@ -21,6 +21,7 @@ activities with per-second data in the period, one at a time.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date, timedelta
 from typing import Any
 
@@ -30,7 +31,7 @@ import pandas as pd
 from thresy.analysis import zones as zn
 from thresy.analysis.data import Activity, Conn, find_activities, load_records
 from thresy.analysis.session_common import sample_durations
-from thresy.sports import SPORTS
+from thresy.analysis.shared import sports_label
 
 OWN_LIMIT = 20
 """Default number of activities for the own zones over a period."""
@@ -105,21 +106,13 @@ def activity_zones(
 # A period ----------------------------------------------------------------------------------------
 
 
-def _sports_filter(sport: str | None) -> list[str] | None:
-    if sport is None or sport == "all":
-        return None
-    items = [s.strip().lower() for s in sport.split(",") if s.strip()]
-    unknown = [s for s in items if s not in SPORTS]
-    if unknown:
-        raise ValueError(f"unknown sport {', '.join(unknown)}; use {', '.join(SPORTS)} or all")
-    return items
-
-
-def garmin_period(conn: Conn, start: date, end: date, sports: list[str] | None) -> dict[str, Any]:
+def garmin_period(
+    conn: Conn, start: date, end: date, sports: Sequence[str] | None
+) -> dict[str, Any]:
     """Garmin's time in its own zones, summed over the activities of the period (SQL)."""
-    params: dict[str, Any] = {"start": start, "end": end, "sports": sports}
+    params: dict[str, Any] = {"start": start, "end": end, "sports": list(sports or ())}
     where = "a.local_date BETWEEN %(start)s AND %(end)s"
-    if sports:
+    if sports is not None:
         where += " AND a.sport = ANY(%(sports)s)"
     total = conn.execute(f"SELECT count(*) AS n FROM activities a WHERE {where}", params).fetchone()
     rows = conn.execute(
@@ -167,7 +160,7 @@ def own_period(
     conn: Conn,
     start: date,
     end: date,
-    sports: list[str] | None,
+    sports: Sequence[str] | None,
     *,
     limit: int = OWN_LIMIT,
     hr_model: str | None = None,
@@ -177,13 +170,8 @@ def own_period(
     found = find_activities(
         conn, since=start, until=end, runs_only=False, with_records=True, limit=None
     )
-    ids = [a.id for a in found]
-    sport_of = {
-        r["id"]: r["sport"]
-        for r in conn.execute("SELECT id, sport FROM activities WHERE id = ANY(%s)", (ids,))
-    }
-    if sports:
-        found = [a for a in found if sport_of.get(a.id) in sports]
+    if sports is not None:
+        found = [a for a in found if a.sport in sports]
     considered = len(found)
     found = found[:limit]
     sums: dict[str, dict[int, float]] = {"hr": {}, "power": {}, "pace": {}}
@@ -191,12 +179,12 @@ def own_period(
     per_activity = []
     for activity in found:
         df = load_records(conn, activity.id, ["dist", "speed", "hr", "power"])
-        result = activity_zones(conn, activity, sport_of[activity.id], df, hr_model=hr_model)
+        result = activity_zones(conn, activity, activity.sport, df, hr_model=hr_model)
         del df
         row: dict[str, Any] = {
             "id": activity.id,
             "local_date": activity.local_date,
-            "sport": sport_of[activity.id],
+            "sport": activity.sport,
         }
         for kind in sums:
             item = result.get(kind)
@@ -242,16 +230,16 @@ def period_zones(
     *,
     days: int,
     end: date,
-    sport: str | None = "run",
+    sports: Sequence[str] | None = ("run",),
     own: bool = False,
     limit: int = OWN_LIMIT,
     hr_model: str | None = None,
 ) -> dict[str, Any]:
-    """Time in zones over the ``days`` days up to ``end`` (see the module docstring)."""
+    """Time in zones over the ``days`` days up to ``end`` (see the module docstring) of the
+    families ``sports`` (None: every family)."""
     if days < 1:
         raise ValueError("--days must be at least 1")
     start = end - timedelta(days=days - 1)
-    sports = _sports_filter(sport)
     body = (
         own_period(conn, start, end, sports, limit=limit, hr_model=hr_model)
         if own
@@ -259,7 +247,7 @@ def period_zones(
     )
     return {
         "period": {"start": start, "end": end, "days": days},
-        "sport": sport or "all",
+        "sport": sports_label(sports),
         "source": "own" if own else "garmin",
         **body,
     }

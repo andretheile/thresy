@@ -33,11 +33,10 @@ from thresy.analysis.load_common import (
     Conn,
     add_totals,
     empty_totals,
-    sport_clause,
-    sports_label,
     totals,
 )
 from thresy.analysis.own_history import own_history
+from thresy.analysis.shared import sport_clause, sports_label
 
 DEFAULT_WINDOWS: tuple[int, ...] = (7, 28)
 """``--windows``: the window lengths in days."""

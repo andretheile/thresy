@@ -47,7 +47,7 @@ def plot_hrv(
     out_dir: Path | None = None,
 ) -> Path:
     """Nightly HRV, its 7-night mean, Garmin's balanced range and the own normal range."""
-    plt = plots._plt()
+    plt = plots.pyplot()
     lab = _labels(lang)
     fig, ax = plt.subplots(figsize=(11, 5))
     dates = [pd.Timestamp(n["wake_date"]) for n in nights]
@@ -71,18 +71,18 @@ def plot_hrv(
     ax.plot(dates, _col(nights, "rolling7_ms"), color=plots.SERIES[1], label=lab["rolling7"])
     ax.set_ylabel(lab["hrv"])
     ax.set_xlabel(lab["wake_date"])
-    plots._legend(ax)
+    plots.legend(ax)
     fig.autofmt_xdate()
-    plots._title(fig, title)
+    plots.suptitle(fig, title)
     fig.tight_layout()
-    return plots._save(fig, name, out_dir)
+    return plots.save(fig, name, out_dir)
 
 
 def plot_rhr(
     title: str, days: Sequence[dict[str, Any]], *, lang: str, name: str, out_dir: Path | None = None
 ) -> Path:
     """Daily resting heart rate against its 60-day mean ± 1 SD; provisional values hollow."""
-    plt = plots._plt()
+    plt = plots.pyplot()
     lab = _labels(lang)
     fig, ax = plt.subplots(figsize=(11, 4.5))
     dates = [pd.Timestamp(d["wake_date"]) for d in days]
@@ -108,8 +108,8 @@ def plot_rhr(
         )
     ax.set_ylabel(lab["rhr"])
     ax.set_xlabel(lab["wake_date"])
-    plots._legend(ax)
+    plots.legend(ax)
     fig.autofmt_xdate()
-    plots._title(fig, title)
+    plots.suptitle(fig, title)
     fig.tight_layout()
-    return plots._save(fig, name, out_dir)
+    return plots.save(fig, name, out_dir)

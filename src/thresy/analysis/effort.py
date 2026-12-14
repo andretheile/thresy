@@ -26,6 +26,7 @@ There is no session RPE in the data (no column or Garmin summary key holds one),
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from datetime import date, timedelta
 from typing import Any
 
@@ -36,7 +37,7 @@ from thresy.analysis import thresholds as th
 from thresy.analysis.data import Activity, Conn
 from thresy.analysis.own_history import own_history
 from thresy.analysis.session_common import sample_durations
-from thresy.sports import SPORTS
+from thresy.analysis.shared import sports_label
 
 TRIMP_COEFFICIENTS: dict[str, tuple[float, float]] = {"m": (0.64, 1.92), "f": (0.86, 1.67)}
 """Banister's weighting ``a * exp(b * x)`` by sex (men, women)."""
@@ -215,20 +216,19 @@ def _power(
 
 
 def period_effort(
-    conn: Conn, *, days: int, end: date, sport: str | None = "run", sex: str = "m"
+    conn: Conn,
+    *,
+    days: int,
+    end: date,
+    sports: Sequence[str] | None = ("run",),
+    sex: str = "m",
 ) -> dict[str, Any]:
-    """Every session of the ``days`` days up to ``end`` with Garmin's load and power figures and
-    TRIMP and hrTSS from the average heart rate and the moving time (no records are read), plus
-    the totals."""
+    """Every session of the ``days`` days up to ``end`` of the families ``sports`` (None: every
+    family) with Garmin's load and power figures and TRIMP and hrTSS from the average heart rate
+    and the moving time (no records are read), plus the totals."""
     if days < 1:
         raise ValueError("--days must be at least 1")
     start = end - timedelta(days=days - 1)
-    sports = None
-    if sport and sport != "all":
-        sports = [s.strip().lower() for s in sport.split(",") if s.strip()]
-        unknown = [s for s in sports if s not in SPORTS]
-        if unknown:
-            raise ValueError(f"unknown sport {', '.join(unknown)}; use {', '.join(SPORTS)} or all")
     rows = conn.execute(
         """SELECT id, local_date, sport, type, name, avg_hr,
                   coalesce(moving_s, duration_s) AS time_s, distance_m, training_load, tss,
@@ -237,7 +237,7 @@ def period_effort(
             WHERE local_date BETWEEN %(start)s AND %(end)s
               AND (%(sports)s::text[] IS NULL OR sport = ANY(%(sports)s::text[]))
             ORDER BY start_utc, id""",
-        {"start": start, "end": end, "sports": sports},
+        {"start": start, "end": end, "sports": list(sports) if sports is not None else None},
     ).fetchall()
     cache: dict[tuple[date, str], dict[str, th.Threshold | None]] = {}
     sessions = []
@@ -281,7 +281,7 @@ def period_effort(
     }
     return {
         "period": {"start": start, "end": end, "days": days},
-        "sport": sport or "all",
+        "sport": sports_label(sports),
         "sex": sex,
         "trimp_method": "average_hr",
         "threshold_sources": sources,

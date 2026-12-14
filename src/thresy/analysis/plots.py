@@ -9,6 +9,9 @@ series.
 
 Every function returns the path of the written file, ``<COACH_WORKSPACE_DIR>/out/<name>.png``
 by default. Names are deterministic, so plotting the same thing again overwrites the file.
+
+The group modules draw their own figures with the same helpers: :func:`pyplot` (matplotlib in
+this style), :func:`legend`, :func:`suptitle` and :func:`save`, with the colours below.
 """
 
 from __future__ import annotations
@@ -21,6 +24,8 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+
+from thresy.sports import PACE_PER_500M, PACE_PER_KM, RUN, SPEED_KMH, display_metric
 
 # Colours (light chart surface) ----------------------------------------------------------------
 SURFACE = "#fcfcfb"
@@ -50,9 +55,12 @@ LABELS: dict[str, dict[str, str]] = {
         "distance": "Distance [km]",
         "time_min": "Time [min]",
         "pace": "Pace [min/km]",
+        "pace_500m": "Pace [min/500 m]",
+        "speed_kmh": "Speed [km/h]",
         "hr": "Heart rate [bpm]",
         "altitude": "Altitude [m]",
         "cadence": "Cadence [spm]",
+        "cadence_rpm": "Cadence [rpm]",
         "resp": "Breathing rate [/min]",
         "power": "Power [W]",
         "since_rep": "Time since rep start [s]",
@@ -113,9 +121,12 @@ LABELS: dict[str, dict[str, str]] = {
         "distance": "Strecke [km]",
         "time_min": "Zeit [min]",
         "pace": "Pace [min/km]",
+        "pace_500m": "Pace [min/500 m]",
+        "speed_kmh": "Geschwindigkeit [km/h]",
         "hr": "Herzfrequenz [bpm]",
         "altitude": "Höhe [m]",
         "cadence": "Schrittfrequenz [spm]",
+        "cadence_rpm": "Frequenz [rpm]",
         "resp": "Atemfrequenz [/min]",
         "power": "Leistung [W]",
         "since_rep": "Zeit seit Intervallbeginn [s]",
@@ -178,7 +189,8 @@ def labels(lang: str | None) -> dict[str, str]:
     return LABELS.get((lang or "en").lower()[:2], LABELS["en"])
 
 
-def _plt() -> Any:
+def pyplot() -> Any:
+    """``matplotlib.pyplot`` with the non-interactive backend and this module's style."""
     import matplotlib
 
     logging.getLogger("matplotlib").setLevel(logging.WARNING)
@@ -226,7 +238,9 @@ def default_dir() -> Path:
     return get_settings().workspace_dir / "out"
 
 
-def _save(fig: Any, name: str, out_dir: Path | None) -> Path:
+def save(fig: Any, name: str, out_dir: Path | None) -> Path:
+    """Write ``fig`` to ``<out_dir>/<name>.png`` (default :func:`default_dir`), close it and
+    return the path."""
     directory = Path(out_dir) if out_dir else default_dir()
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{name}.png"
@@ -249,20 +263,24 @@ def _pace_axis(ax: Any, values: np.ndarray) -> None:
     ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{int(v)}:{round(v % 1 * 60):02d}"))
 
 
-def _pace_series(df: pd.DataFrame, window_s: int = 10) -> np.ndarray:
+def _pace_series(df: pd.DataFrame, window_s: int = 10, per_m: float = 1000.0) -> np.ndarray:
+    """Pace in minutes per ``per_m`` metres, from the speed smoothed over ``window_s`` samples;
+    NaN below 1 m/s."""
     speed = df["speed"].astype(float).rolling(window_s, center=True, min_periods=1).mean()
-    pace = 1000.0 / speed / 60.0
+    pace = per_m / speed / 60.0
     return pace.where(speed >= 1.0).to_numpy()
 
 
 TITLE_PT = 13.0
 
 
-def _title(fig: Any, text: str, size: float = TITLE_PT) -> None:
+def suptitle(fig: Any, text: str, size: float = TITLE_PT) -> None:
+    """The figure's title, left-aligned at the top."""
     fig.suptitle(text, x=0.01, ha="left", fontsize=size, fontweight="bold", color=INK)
 
 
-def _legend(ax: Any) -> None:
+def legend(ax: Any) -> None:
+    """A legend on ``ax`` when it has two or more labelled series."""
     handles, _ = ax.get_legend_handles_labels()
     if len(handles) >= 2:
         ax.legend(loc="best")
@@ -279,45 +297,71 @@ def plot_activity(
     lang: str,
     name: str,
     out_dir: Path | None = None,
+    sport: str = RUN,
 ) -> Path:
-    """Pace, heart rate, altitude and cadence over distance; climbs shaded."""
-    plt = _plt()
+    """Over distance, one panel each: the sport's speed (pace per km for runs and walks, km/h
+    for rides, skiing and paddling, pace per 500 m for rowing; none for swims and the sports
+    shown by time only), heart rate, power (when the records have it), altitude and cadence
+    (steps, or revolutions and strokes per minute for rides, swims, rowing and paddling).
+    Climbs are shaded."""
+    from thresy.analysis.session_common import cadence_column
+
+    plt = pyplot()
     lab = labels(lang)
+    speed_panel = {PACE_PER_KM: "pace", SPEED_KMH: "speed_kmh", PACE_PER_500M: "pace_500m"}
+    cad_col, cad_key = cadence_column(df, sport)
+
+    def has(column: str) -> bool:
+        return column in df and bool(df[column].notna().any())
+
     panels = [
-        ("pace", True),
-        ("hr", "hr" in df and df["hr"].notna().any()),
-        ("alt", "alt" in df and df["alt"].notna().any()),
-        ("cad", "cad" in df and df["cad"].notna().any()),
+        (speed_panel.get(display_metric(sport)), "speed" in df),
+        ("hr", has("hr")),
+        ("power", has("power") and bool(df["power"].gt(0).any())),
+        ("alt", has("alt")),
+        ("cad", has(cad_col)),
     ]
-    panels = [p for p, ok in panels if ok]
-    fig, axes = plt.subplots(len(panels), 1, figsize=(11, 2.3 * len(panels) + 0.6), sharex=True)
+    shown = [p for p, ok in panels if p is not None and ok]
+    if not shown:
+        from thresy.analysis.errors import AnalysisError
+
+        raise AnalysisError("nothing to plot: the records have no speed, heart rate or altitude")
+    fig, axes = plt.subplots(len(shown), 1, figsize=(11, 2.3 * len(shown) + 0.6), sharex=True)
     axes = np.atleast_1d(axes)
     km = df["dist"].to_numpy() / 1000
-    for ax, panel in zip(axes, panels, strict=True):
-        if panel == "pace":
-            pace = _pace_series(df)
+    for ax, panel in zip(axes, shown, strict=True):
+        if panel in ("pace", "pace_500m"):
+            pace = _pace_series(df, per_m=1000.0 if panel == "pace" else 500.0)
             ax.plot(km, pace, color=SERIES[0], linewidth=1.5)
             _pace_axis(ax, pace)
-            ax.set_ylabel(lab["pace"])
+            ax.set_ylabel(lab[panel])
+        elif panel == "speed_kmh":
+            speed = df["speed"].astype(float).rolling(10, center=True, min_periods=1).mean()
+            ax.plot(km, speed * 3.6, color=SERIES[0], linewidth=1.5)
+            ax.set_ylabel(lab["speed_kmh"])
         elif panel == "hr":
             ax.plot(km, df["hr"].rolling(5, center=True, min_periods=1).mean(), color=SERIES[0])
             ax.set_ylabel(lab["hr"])
+        elif panel == "power":
+            power = df["power"].rolling(10, center=True, min_periods=1).mean()
+            ax.plot(km, power, color=SERIES[0], linewidth=1.5)
+            ax.set_ylabel(lab["power"])
         elif panel == "alt":
             alt = df["alt"].interpolate(limit_direction="both")
             ax.fill_between(km, alt, alt.min() - 5, color=RAMP[0], alpha=0.5, linewidth=0)
             ax.plot(km, alt, color=SERIES[0], linewidth=1.5)
             ax.set_ylabel(lab["altitude"])
         else:
-            cad = df["cad"].where(df["cad"] > 0).rolling(10, center=True, min_periods=1).mean()
+            cad = df[cad_col].where(df[cad_col] > 0).rolling(10, center=True, min_periods=1).mean()
             ax.plot(km, cad, color=SERIES[0], linewidth=1.5)
-            ax.set_ylabel(lab["cadence"])
+            ax.set_ylabel(lab["cadence_rpm" if cad_key == "cadence_rpm" else "cadence"])
         for c in climbs:
             if c.get("direction", "up") == "up":
                 ax.axvspan(c["start_km"], c["end_km"], color=SERIES[1], alpha=0.10, linewidth=0)
     axes[-1].set_xlabel(lab["distance"])
-    _title(fig, title)
+    suptitle(fig, title)
     fig.tight_layout()
-    return _save(fig, name, out_dir)
+    return save(fig, name, out_dir)
 
 
 # Intervals ------------------------------------------------------------------------------------
@@ -334,7 +378,7 @@ def plot_intervals(
 ) -> Path:
     """Top: pace and heart rate of the session with the reps shaded. Bottom: heart rate of each
     rep against time since the rep started (ordinal colours, light = first)."""
-    plt = _plt()
+    plt = pyplot()
     lab = labels(lang)
     fig = plt.figure(figsize=(11, 8.4))
     grid = fig.add_gridspec(3, 1, height_ratios=[1, 1, 1.3], hspace=0.45)
@@ -386,15 +430,15 @@ def plot_intervals(
     ax_o.set_ylabel(lab["hr"])
     if 2 <= n <= 12:
         ax_o.legend(ncol=min(n, 6), loc="lower center")
-    _title(fig, title)
-    return _save(fig, name, out_dir)
+    suptitle(fig, title)
+    return save(fig, name, out_dir)
 
 
 def plot_sessions(
     title: str, sessions: Sequence[dict], *, lang: str, name: str, out_dir: Path | None = None
 ) -> Path:
     """Mean rep pace and heart rate (average and last 30 s) per session over time."""
-    plt = _plt()
+    plt = pyplot()
     lab = labels(lang)
     fig, (ax_p, ax_h) = plt.subplots(2, 1, figsize=(11, 6.5), sharex=True)
     dates = [pd.Timestamp(s["date"]) for s in sessions]
@@ -421,7 +465,7 @@ def plot_sessions(
         )
     ax_h.set_ylabel(lab["hr"])
     ax_h.set_xlabel(lab["date"])
-    _legend(ax_h)
+    legend(ax_h)
     for d, s in zip(dates, sessions, strict=True):
         ax_p.annotate(
             f"{s['n_used']}×",
@@ -434,9 +478,9 @@ def plot_sessions(
             fontsize=8,
         )
     fig.autofmt_xdate()
-    _title(fig, title)
+    suptitle(fig, title)
     fig.tight_layout()
-    return _save(fig, name, out_dir)
+    return save(fig, name, out_dir)
 
 
 # Segments -------------------------------------------------------------------------------------
@@ -448,7 +492,7 @@ def plot_segment(
     """Left: segment time over date, colour = average heart rate (sequential blue). Right:
     average heart rate against pace, colour = year (categorical, at most three recent years
     coloured; older ones grey)."""
-    plt = _plt()
+    plt = pyplot()
     from matplotlib.colors import LinearSegmentedColormap
     from matplotlib.ticker import FuncFormatter
 
@@ -493,10 +537,10 @@ def plot_segment(
         _pace_x(ax_s)
     ax_s.set_xlabel(lab["pace"])
     ax_s.set_ylabel(lab["avg_hr"])
-    _legend(ax_s)
-    _title(fig, title)
+    legend(ax_s)
+    suptitle(fig, title)
     fig.tight_layout()
-    return _save(fig, name, out_dir)
+    return save(fig, name, out_dir)
 
 
 def _pace_x(ax: Any) -> None:
@@ -520,7 +564,7 @@ def plot_route(
     out_dir: Path | None = None,
 ) -> Path:
     """Course altitude, time difference along the course (B minus A), and heart rate of both."""
-    plt = _plt()
+    plt = pyplot()
     lab = labels(lang)
     fig, (ax_a, ax_d, ax_h) = plt.subplots(
         3, 1, figsize=(11, 8), sharex=True, gridspec_kw={"height_ratios": [0.8, 1, 1]}
@@ -549,12 +593,12 @@ def plot_route(
             ax_h.plot(x / 1000, hr, color=color, linewidth=1.5, label=label)
     ax_h.set_ylabel(lab["hr"])
     ax_h.set_xlabel(lab["course_km"])
-    _legend(ax_h)
+    legend(ax_h)
     lo, hi = result["common"]["from_km"], result["common"]["to_km"]
     ax_h.set_xlim(lo, hi)
-    _title(fig, title)
+    suptitle(fig, title)
     fig.tight_layout()
-    return _save(fig, name, out_dir)
+    return save(fig, name, out_dir)
 
 
 # Wellness -------------------------------------------------------------------------------------
@@ -564,7 +608,7 @@ def plot_wellness(
     title: str, daily: Sequence[dict], *, lang: str, name: str, out_dir: Path | None = None
 ) -> Path:
     """HRV (night and 7-day average) against the balanced range, resting HR, sleep hours."""
-    plt = _plt()
+    plt = pyplot()
     lab = labels(lang)
     fig, (ax_v, ax_r, ax_s) = plt.subplots(3, 1, figsize=(11, 8), sharex=True)
     dates = [pd.Timestamp(d["wake_date"]) for d in daily]
@@ -582,23 +626,23 @@ def plot_wellness(
     )
     ax_v.plot(dates, col("hrv_weekly_avg"), color=SERIES[1], label=lab["hrv_week"])
     ax_v.set_ylabel(lab["hrv"])
-    _legend(ax_v)
+    legend(ax_v)
     ax_r.plot(dates, col("resting_hr"), "o-", color=SERIES[0], markersize=5)
     ax_r.set_ylabel(lab["rhr"])
     ax_s.bar(dates, col("sleep_s", 3600), color=SERIES[0], width=0.7)
     ax_s.set_ylabel(lab["sleep_h"])
     ax_s.set_xlabel(lab["wake_date"])
     fig.autofmt_xdate()
-    _title(fig, title)
+    suptitle(fig, title)
     fig.tight_layout()
-    return _save(fig, name, out_dir)
+    return save(fig, name, out_dir)
 
 
 def plot_night(
     title: str, result: dict, *, lang: str, name: str, out_dir: Path | None = None
 ) -> Path:
     """Hypnogram (stages over the night) and the HRV readings, awake periods shaded."""
-    plt = _plt()
+    plt = pyplot()
     lab = labels(lang)
     fig, (ax_s, ax_v) = plt.subplots(
         2, 1, figsize=(11, 6), sharex=True, gridspec_kw={"height_ratios": [0.8, 1]}
@@ -630,9 +674,9 @@ def plot_night(
     import matplotlib.dates as mdates
 
     ax_v.xaxis.set_major_formatter(mdates.DateFormatter("%H:%M"))
-    _title(fig, title)
+    suptitle(fig, title)
     fig.tight_layout()
-    return _save(fig, name, out_dir)
+    return save(fig, name, out_dir)
 
 
 # Sensor ---------------------------------------------------------------------------------------
@@ -643,7 +687,7 @@ def plot_sensor(
 ) -> Path:
     """Heart rate and cadence on one per-minute scale; flagged stretches (cadence locks, spikes,
     surges) shaded."""
-    plt = _plt()
+    plt = pyplot()
     lab = labels(lang)
     fig, ax = plt.subplots(figsize=(11, 4.5))
     minutes = df["t"].to_numpy() / 60
@@ -661,10 +705,10 @@ def plot_sensor(
         )
     ax.set_xlabel(lab["time_min"])
     ax.set_ylabel(lab["hr_vs_cad"])
-    _legend(ax)
-    _title(fig, title)
+    legend(ax)
+    suptitle(fig, title)
     fig.tight_layout()
-    return _save(fig, name, out_dir)
+    return save(fig, name, out_dir)
 
 
 # Gradients ------------------------------------------------------------------------------------
@@ -688,7 +732,7 @@ def plot_grades(
     the same gradient range and km per inch), and below them the distance per gradient class,
     the courses side by side (``share``: in % of each course's length). Steep gradients are
     shaded in every panel."""
-    plt = _plt()
+    plt = pyplot()
     from matplotlib.ticker import MaxNLocator
 
     lab = labels(lang)
@@ -823,5 +867,5 @@ def plot_grades(
             columnspacing=1.4,
             fontsize=9,
         )
-    _title(fig, lab["grades_title"].format(bin=f"{th['bin_m']:g}"))
-    return _save(fig, name, out_dir)
+    suptitle(fig, lab["grades_title"].format(bin=f"{th['bin_m']:g}"))
+    return save(fig, name, out_dir)
