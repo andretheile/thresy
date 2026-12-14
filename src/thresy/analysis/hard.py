@@ -1,19 +1,22 @@
 """One definition of a hard session, for every evaluation that counts them (``hrv``,
 ``readiness``, ``quality``, ``load``).
 
-A *session* is an activity, a planned workout marked done without an activity, or a race run
-without an activity. Each is typed ``hard``, ``long`` or ``easy`` and says where that came from
+A *session* is an activity, a session the athlete logged without a watch (``manual_sessions``,
+``coach manual``), a planned workout marked done without either, or a race run without an
+activity. Each is typed ``hard``, ``long`` or ``easy`` and says where that came from
 (``source``) and why (``reasons``), by the first rule that applies:
 
 1. **Race** (source ``race``, reason ``race``): a race in ``races`` that was run (status in
    :data:`RACE_STATUSES`, or an activity linked). It makes the linked activity hard, else the
    activity of the race's date whose distance is closest to the race's (the longest when the
-   race has none), else it counts on its own.
-2. **Plan** (source ``plan``, reason ``plan:<kind>``): an activity matched to a planned workout
-   (as :func:`thresy.analysis.adherence.match` matches) takes the workout's kind: hard for
-   :data:`HARD_KINDS`, long for :data:`LONG_KIND`, easy for every other kind, whatever Garmin
-   says (the plan said what the session was for). A workout of a hard kind or ``long`` marked
-   done without an activity counts too.
+   race has none), else a logged session of that date chosen the same way, else it counts on
+   its own.
+2. **Plan** (source ``plan``, reason ``plan:<kind>``): an activity or logged session matched to
+   a planned workout (as :func:`thresy.analysis.adherence.match` matches) takes the workout's
+   kind: hard for :data:`HARD_KINDS`, long for :data:`LONG_KIND`, easy for every other kind,
+   whatever Garmin or the athlete's rating says (the plan said what the session was for). A
+   workout of a hard kind or ``long`` marked done without an activity or logged session counts
+   too.
 3. **Garmin** (source ``garmin``) for an activity without a planned workout (before the plan
    started, or an extra session): hard with at least one intensity signal
    (:data:`INTENSITY_REASONS`):
@@ -27,20 +30,28 @@ without an activity. Each is typed ``hard``, ``long`` or ``easy`` and says where
    in the :data:`LOAD_HISTORY_DAYS` days up to the end of the period, with at least
    :data:`MIN_LOAD_HISTORY` of them (:func:`load_threshold`); a hard session at that load
    carries both reasons. Else easy (source ``none``).
+4. **RPE** (source ``manual``) for a logged session without a planned workout: hard with reason
+   ``rpe`` when the athlete rated it at least :data:`HARD_RPE` on the CR-10 scale of session
+   RPE (Foster et al. 2001), else easy. An unrated logged session is easy (source ``none``):
+   it has no Garmin numbers, and a guess would decide too much.
 
 Every session with an activity also carries ``garmin_reasons``, rule 3's reasons whatever rule
-typed it; a planned easy session with an intensity signal is ``harder_than_planned``. Garmin's
-aerobic training effect is shown (``aerobic_te``) but is no signal: it rises with duration, so
-steady and long runs reach the values of hard ones.
+typed it, and every logged session its ``rpe`` and ``srpe_load`` (RPE x minutes); an RPE of at
+least :data:`HARD_RPE` is an intensity signal like Garmin's (:func:`signals_of`). A planned easy
+session with an intensity signal is ``harder_than_planned``. Garmin's aerobic training effect is
+shown (``aerobic_te``) but is no signal: it rises with duration, so steady and long runs reach
+the values of hard ones.
 
 Two questions are answered from the same classification: :func:`classify` (``quality``,
 ``load``) says which sessions were meant to be hard, :func:`hard_days` (``hrv``,
-``readiness``) which days strained the body: a session typed hard or long, a race, or an
-activity with Garmin reasons, whatever the plan said.
+``readiness``) which days strained the body: a session typed hard or long, a race, or a session
+with an intensity signal (Garmin's, or an RPE of at least :data:`HARD_RPE`), whatever the plan
+said.
 
 The training effects come from the summary columns, else from Garmin's summary in ``raw``;
-zone times and the label from ``raw``. Sessions without an activity count under every sport
-filter. Definitions: docs/analysis.md#hard-sessions. Standard library and psycopg only.
+zone times and the label from ``raw``. Sessions without an activity or logged session (a
+workout marked done, a race on its own) count under every sport filter. Definitions:
+docs/analysis.md#hard-sessions. Standard library and psycopg only.
 """
 
 from __future__ import annotations
@@ -74,9 +85,15 @@ HARD_LABELS: tuple[str, ...] = ("LACTATE_THRESHOLD", "VO2MAX", "ANAEROBIC_CAPACI
 """Garmin's training-effect labels (``trainingEffectLabel``) that make an unplanned session
 hard. ``TEMPO`` and ``AEROBIC_BASE`` are left out: Garmin gives them to steady runs, long runs
 among them, by their aerobic effect, which rises with duration; ``RECOVERY`` is easy."""
-INTENSITY_REASONS: tuple[str, ...] = ("zones_4_5", "anaerobic_te", "garmin_label")
-"""Rule 3's reasons that say a session was intense; ``load_top_decile`` alone says only that
-it was big (a long session)."""
+INTENSITY_REASONS: tuple[str, ...] = ("zones_4_5", "anaerobic_te", "garmin_label", "rpe")
+"""Reasons that say a session was intense: rule 3's Garmin signals and rule 4's RPE;
+``load_top_decile`` alone says only that it was big (a long session)."""
+HARD_RPE = 7
+"""The session RPE from which a logged session is hard. Session RPE is the athlete's rating of
+the whole session on Foster's modified CR-10 scale, asked about 30 minutes after it (Foster et
+al. 2001): 5 is "hard", 7 "very hard", 10 "maximal". The cut at 7 ("very hard" or more) is
+this project's choice, not a published one. A logged session has no heart rate, so its rating
+is the only intensity signal there is."""
 LOAD_QUANTILE = 0.9
 """An unplanned session without an intensity signal is long when its training load is at or
 above this quantile of the athlete's own loads (at or above, so that a value many sessions
@@ -132,15 +149,26 @@ def _plan_type(kind: str | None) -> str:
 
 
 def intense(reasons: Sequence[str]) -> bool:
-    """Whether Garmin reasons hold an intensity signal (:data:`INTENSITY_REASONS`)."""
+    """Whether reasons hold an intensity signal (:data:`INTENSITY_REASONS`)."""
     return any(r in INTENSITY_REASONS for r in reasons)
+
+
+def rpe_hard(rpe: Any) -> bool:
+    """Whether a session RPE makes a logged session hard (:data:`HARD_RPE`)."""
+    return rpe is not None and rpe >= HARD_RPE
+
+
+def signals_of(session: dict[str, Any]) -> list[str]:
+    """The intensity and size signals of a session whatever rule typed it: its Garmin reasons,
+    and ``rpe`` for a logged session rated at least :data:`HARD_RPE`."""
+    return [*session["garmin_reasons"], *(["rpe"] if rpe_hard(session.get("rpe")) else [])]
 
 
 def _session(**values: Any) -> dict[str, Any]:
     keys = ("date", "activity_id", "sport", "name", "distance_km", "time_s", "training_load",
             "aerobic_te", "anaerobic_te", "z45_min", "te_label", "workout_id", "title", "kind",
             "how", "race", "type", "source", "reasons", "garmin_reasons",
-            "harder_than_planned")  # fmt: skip
+            "harder_than_planned", "manual_id", "rpe", "srpe_load")  # fmt: skip
     out = {key: values.get(key) for key in keys}
     out["reasons"] = out["reasons"] or []
     out["garmin_reasons"] = out["garmin_reasons"] or []
@@ -183,12 +211,14 @@ def classify(
     ``training_load``, ``aerobic_te``, ``anaerobic_te``, ``z45_min`` (minutes in heart-rate
     zones 4 and 5), ``te_label`` (Garmin's training-effect label), ``workout_id``, ``title`` and
     ``kind`` (of the planned workout), ``how`` (``linked``, ``auto`` or ``marked``, for planned
-    sessions), ``race`` (its name), ``type``, ``source`` (``race``, ``plan``, ``garmin`` or
-    ``none``), ``reasons``, ``garmin_reasons`` (rule 3's, for every activity) and
-    ``harder_than_planned`` (a planned easy session with an intensity signal). ``sports`` keeps
-    the activities of those families (sessions without an activity stay). ``today`` (default
-    ``end``) decides which workouts may still be matched; ``threshold`` is the load of
-    ``load_top_decile`` (default :func:`load_threshold` of ``end``; None switches it off)."""
+    sessions), ``race`` (its name), ``type``, ``source`` (``race``, ``plan``, ``garmin``,
+    ``manual`` or ``none``), ``reasons``, ``garmin_reasons`` (rule 3's, for every activity),
+    ``harder_than_planned`` (a planned easy session with an intensity signal), and for a logged
+    session ``manual_id``, ``rpe`` and ``srpe_load`` (its ``name`` is the kind the athlete
+    named). ``sports`` keeps the activities and logged sessions of those families (sessions
+    without either stay). ``today`` (default ``end``) decides which workouts may still be
+    matched; ``threshold`` is the load of ``load_top_decile`` (default :func:`load_threshold` of
+    ``end``; None switches it off)."""
     if threshold is AUTO:
         threshold = load_threshold(conn, end)["training_load"]
     matched = adherence.match(conn, start, end, today or end)
@@ -225,9 +255,36 @@ def classify(
             item.update(type="easy", source="none")
         sessions.append(item)
         by_activity[a["id"]] = item
+    logged = []
+    for m in matched["manual"]:
+        item = _session(
+            date=m["local_date"],
+            manual_id=m["id"],
+            sport=m["sport"],
+            name=m["kind"],
+            distance_km=round(float(m["distance_m"] or 0) / 1000, 1),
+            time_s=round(float(m["time_s"] or 0)),
+            rpe=m["rpe"],
+            srpe_load=srpe_load(m["rpe"], m["time_s"]),
+        )
+        w = workouts.get(m["workout_id"]) if m["workout_id"] is not None else None
+        if w is not None:
+            item.update(workout_id=w["id"], title=w["title"], kind=w["kind"], how=w["how"])
+            item.update(type=_plan_type(w["kind"]), source="plan", reasons=[f"plan:{w['kind']}"])
+        elif rpe_hard(m["rpe"]):
+            item.update(type="hard", source="manual", reasons=["rpe"])
+        else:
+            item.update(type="easy", source="manual" if m["rpe"] is not None else "none")
+        sessions.append(item)
+        logged.append(item)
     for w in matched["workouts"]:
         kind_type = _plan_type(w["kind"])
-        if w["state"] == "done" and w["activity"] is None and kind_type != "easy":
+        if (
+            w["state"] == "done"
+            and w["activity"] is None
+            and w["manual"] is None
+            and kind_type != "easy"
+        ):
             sessions.append(
                 _session(
                     date=w["date"],
@@ -242,7 +299,9 @@ def classify(
                 )
             )
     for r in _races(conn, start, end):
-        target = by_activity.get(r["activity_id"]) or _race_activity(r, by_activity.values())
+        target = by_activity.get(r["activity_id"]) or _race_activity(
+            r, [*by_activity.values(), *logged]
+        )
         if target is None:
             sessions.append(
                 _session(
@@ -259,13 +318,24 @@ def classify(
         target["reasons"] = ["race", *(x for x in target["reasons"] if x != "race")]
     for s in sessions:
         s["harder_than_planned"] = (
-            s["source"] == "plan" and s["type"] == "easy" and intense(s["garmin_reasons"])
+            s["source"] == "plan" and s["type"] == "easy" and intense(signals_of(s))
         )
     if sports is not None:
         keep = set(sports)
-        sessions = [s for s in sessions if s["activity_id"] is None or s["sport"] in keep]
-    sessions.sort(key=lambda s: (s["date"], s["activity_id"] or 0))
+        sessions = [
+            s
+            for s in sessions
+            if (s["activity_id"] is None and s["manual_id"] is None) or s["sport"] in keep
+        ]
+    sessions.sort(key=lambda s: (s["date"], s["activity_id"] or 0, s["manual_id"] or 0))
     return sessions
+
+
+def srpe_load(rpe: Any, time_s: Any) -> float | None:
+    """Session RPE load: RPE x minutes (Foster et al. 2001), None without a rating."""
+    if rpe is None or time_s is None:
+        return None
+    return round(float(rpe) * float(time_s) / 60, 1)
 
 
 def _races(conn: Conn, start: date, end: date) -> list[dict[str, Any]]:
@@ -277,7 +347,8 @@ def _races(conn: Conn, start: date, end: date) -> list[dict[str, Any]]:
 
 
 def _race_activity(race: dict[str, Any], sessions: Any) -> dict[str, Any] | None:
-    """The activity of the race's date closest to its distance (the longest without one)."""
+    """The session of the race's date closest to its distance (the longest without one),
+    activities before logged sessions."""
     same_day = [s for s in sessions if s["date"] == race["date"]]
     if not same_day:
         return None
@@ -307,9 +378,10 @@ def hard_sessions(
 
 def strain(session: dict[str, Any]) -> list[str]:
     """Why a session strained the body (empty: it did not): its own reasons when it is typed
-    hard or long (a race, the plan, rule 3), and its Garmin reasons whatever the plan said."""
+    hard or long (a race, the plan, rule 3 or 4), and its :func:`signals_of` (Garmin's reasons, a
+    hard RPE) whatever the plan said."""
     own = session["reasons"] if session["type"] in ("hard", "long") else []
-    return list(dict.fromkeys([*own, *session["garmin_reasons"]]))
+    return list(dict.fromkeys([*own, *signals_of(session)]))
 
 
 def hard_days(
@@ -321,13 +393,14 @@ def hard_days(
     threshold: float | None = AUTO,
 ) -> dict[date, dict[str, Any]]:
     """The days from ``start`` to ``end`` that strained the body (every sport), keyed by date:
-    a day with a session typed hard or long, a race, or an activity with Garmin reasons
-    (intensity or ``load_top_decile``) whatever the plan said (:func:`strain`).
+    a day with a session typed hard or long, a race, or a session with an intensity signal
+    (Garmin's, or a hard RPE) or ``load_top_decile`` whatever the plan said (:func:`strain`).
 
     Each day: ``date``, ``type`` (``hard`` with a race, a hard session or an intensity signal,
     else ``long``), ``reasons`` (of its sessions, ``race`` first), ``race`` (its name),
-    ``planned`` (the planned kinds typed hard or long), ``activity_ids`` and ``training_load``
-    (the day's largest, of every activity that day)."""
+    ``planned`` (the planned kinds typed hard or long), ``activity_ids``, ``manual_ids`` (the
+    logged sessions that strained), ``rpe`` (their highest rating, None without one) and
+    ``training_load`` (the day's largest, of every activity that day)."""
     sessions = classify(conn, start, end, today=today, threshold=threshold)
     largest: dict[date, float] = {}
     for s in sessions:
@@ -347,9 +420,12 @@ def hard_days(
                 "race": None,
                 "planned": [],
                 "activity_ids": [],
+                "training_load": None,
+                "manual_ids": [],
+                "rpe": None,
             },
         )
-        if s["type"] == "hard" or intense(s["garmin_reasons"]):
+        if s["type"] == "hard" or intense(signals_of(s)):
             day["type"] = "hard"
         for reason in reasons:
             if reason not in day["reasons"]:
@@ -362,6 +438,10 @@ def hard_days(
             day["planned"].append(s["kind"])
         if s["activity_id"] is not None:
             day["activity_ids"].append(s["activity_id"])
+        if s["manual_id"] is not None:
+            day["manual_ids"].append(s["manual_id"])
+            if s["rpe"] is not None:
+                day["rpe"] = max(day["rpe"] or 0, s["rpe"])
     for day, e in out.items():
         e["training_load"] = rounded(largest.get(day), 1)
     return dict(sorted(out.items()))
@@ -379,4 +459,5 @@ def rules() -> dict[str, Any]:
         "load_quantile": LOAD_QUANTILE,
         "load_history_days": LOAD_HISTORY_DAYS,
         "min_load_history": MIN_LOAD_HISTORY,
+        "hard_rpe": HARD_RPE,
     }

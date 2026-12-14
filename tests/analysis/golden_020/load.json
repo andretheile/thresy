@@ -1,0 +1,434 @@
+{
+ "acwr": {
+  "chronic_complete": true,
+  "ewma": {
+   "acute": 99.2,
+   "acute_days": 7,
+   "acute_lambda": 0.25,
+   "chronic": 103.2,
+   "chronic_days": 28,
+   "chronic_lambda": 0.069,
+   "ratio": 0.96
+  },
+  "history_days": 431,
+  "rolling": {
+   "acute_days": 7,
+   "acute_mean": 111.4,
+   "chronic_days": 28,
+   "chronic_mean": 104.8,
+   "ratio": 1.06
+  }
+ },
+ "date": "2025-06-18",
+ "first_activity": "2024-04-14",
+ "monotony": {
+  "daily_load": [
+   110.0,
+   210.0,
+   30.0,
+   110.0,
+   180.0,
+   70.0,
+   70.0
+  ],
+  "days": 7,
+  "from": "2025-06-12",
+  "load": 780,
+  "mean": 111.4,
+  "monotony": 1.88,
+  "sd": 59.1,
+  "strain": 1470,
+  "to": "2025-06-18"
+ },
+ "since": "2024-06-18",
+ "sport": "all",
+ "windows": [
+  {
+   "days": 7,
+   "from": "2025-06-12",
+   "hard_sessions": {
+    "count": 1,
+    "kinds": [
+     "threshold",
+     "intervals",
+     "hills",
+     "tempo",
+     "fartlek",
+     "race"
+    ],
+    "long": [
+     {
+      "activity_id": 10005,
+      "date": "2025-06-13",
+      "garmin_reasons": [
+       "load_top_decile"
+      ],
+      "how": "auto",
+      "kind": "long",
+      "reasons": [
+       "plan:long"
+      ],
+      "source": "plan",
+      "sport": "run",
+      "title": "Long run",
+      "training_load": 210.0,
+      "workout_id": 37
+     }
+    ],
+    "long_runs": 1,
+    "note": null,
+    "plan_covers_window": true,
+    "plan_first_date": "2025-05-08",
+    "sessions": [
+     {
+      "activity_id": 10002,
+      "date": "2025-06-16",
+      "garmin_reasons": [
+       "zones_4_5",
+       "anaerobic_te"
+      ],
+      "how": "linked",
+      "kind": "intervals",
+      "reasons": [
+       "plan:intervals"
+      ],
+      "source": "plan",
+      "sport": "run",
+      "title": "6x800",
+      "training_load": 180.0,
+      "workout_id": 40
+     }
+    ]
+   },
+   "own_history": {
+    "distance_km": {
+     "better": "higher",
+     "from": "2024-06-18",
+     "max": 125.0,
+     "max_to": "2025-06-14",
+     "median": 112.0,
+     "n": 365,
+     "p10": 110.0,
+     "p90": 112.0,
+     "rank": 8,
+     "to": "2025-06-17",
+     "value": 120.0
+    },
+    "training_load": {
+     "better": "higher",
+     "from": "2024-06-18",
+     "max": 815.0,
+     "max_to": "2025-06-14",
+     "median": 710.0,
+     "n": 365,
+     "p10": 670.0,
+     "p90": 710.0,
+     "rank": 4,
+     "to": "2025-06-17",
+     "value": 780.0
+    }
+   },
+   "per_sport": [
+    {
+     "activities": 5,
+     "ascent_m": 440,
+     "distance_km": 58.0,
+     "sport": "run",
+     "time_s": 19200,
+     "training_load": 600,
+     "without_load": 0
+    },
+    {
+     "activities": 1,
+     "ascent_m": 400,
+     "distance_km": 60.0,
+     "sport": "ride",
+     "time_s": 7200,
+     "training_load": 110,
+     "without_load": 0
+    },
+    {
+     "activities": 1,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "sport": "strength",
+     "time_s": 2700,
+     "training_load": 30,
+     "without_load": 0
+    },
+    {
+     "activities": 1,
+     "ascent_m": 0,
+     "distance_km": 2.0,
+     "sport": "swim",
+     "time_s": 2700,
+     "training_load": 40,
+     "without_load": 0
+    }
+   ],
+   "to": "2025-06-18",
+   "total": {
+    "activities": 8,
+    "ascent_m": 840,
+    "distance_km": 120.0,
+    "time_s": 31800,
+    "training_load": 780,
+    "without_load": 0
+   }
+  },
+  {
+   "days": 28,
+   "from": "2025-05-22",
+   "hard_sessions": {
+    "count": 5,
+    "kinds": [
+     "threshold",
+     "intervals",
+     "hills",
+     "tempo",
+     "fartlek",
+     "race"
+    ],
+    "long": [
+     {
+      "activity_id": 10026,
+      "date": "2025-05-23",
+      "garmin_reasons": [
+       "load_top_decile"
+      ],
+      "how": "auto",
+      "kind": "long",
+      "reasons": [
+       "plan:long"
+      ],
+      "source": "plan",
+      "sport": "run",
+      "title": "Long run",
+      "training_load": 210.0,
+      "workout_id": 16
+     },
+     {
+      "activity_id": 10019,
+      "date": "2025-05-30",
+      "garmin_reasons": [
+       "load_top_decile"
+      ],
+      "how": "auto",
+      "kind": "long",
+      "reasons": [
+       "plan:long"
+      ],
+      "source": "plan",
+      "sport": "run",
+      "title": "Long run",
+      "training_load": 210.0,
+      "workout_id": 23
+     },
+     {
+      "activity_id": 10012,
+      "date": "2025-06-06",
+      "garmin_reasons": [
+       "load_top_decile"
+      ],
+      "how": "auto",
+      "kind": "long",
+      "reasons": [
+       "plan:long"
+      ],
+      "source": "plan",
+      "sport": "run",
+      "title": "Long run",
+      "training_load": 210.0,
+      "workout_id": 30
+     },
+     {
+      "activity_id": 10005,
+      "date": "2025-06-13",
+      "garmin_reasons": [
+       "load_top_decile"
+      ],
+      "how": "auto",
+      "kind": "long",
+      "reasons": [
+       "plan:long"
+      ],
+      "source": "plan",
+      "sport": "run",
+      "title": "Long run",
+      "training_load": 210.0,
+      "workout_id": 37
+     }
+    ],
+    "long_runs": 4,
+    "note": null,
+    "plan_covers_window": true,
+    "plan_first_date": "2025-05-08",
+    "sessions": [
+     {
+      "activity_id": 10023,
+      "date": "2025-05-26",
+      "garmin_reasons": [
+       "zones_4_5",
+       "anaerobic_te"
+      ],
+      "how": "auto",
+      "kind": "intervals",
+      "reasons": [
+       "plan:intervals"
+      ],
+      "source": "plan",
+      "sport": "run",
+      "title": "6x800",
+      "training_load": 180.0,
+      "workout_id": 19
+     },
+     {
+      "activity_id": 10020,
+      "date": "2025-05-29",
+      "garmin_reasons": [],
+      "how": "auto",
+      "kind": "easy",
+      "reasons": [
+       "race",
+       "plan:easy"
+      ],
+      "source": "race",
+      "sport": "run",
+      "title": "Easy",
+      "training_load": 70.0,
+      "workout_id": 22
+     },
+     {
+      "activity_id": 10016,
+      "date": "2025-06-02",
+      "garmin_reasons": [
+       "zones_4_5",
+       "anaerobic_te"
+      ],
+      "how": "linked",
+      "kind": "intervals",
+      "reasons": [
+       "plan:intervals"
+      ],
+      "source": "plan",
+      "sport": "run",
+      "title": "6x800",
+      "training_load": 180.0,
+      "workout_id": 26
+     },
+     {
+      "activity_id": 10009,
+      "date": "2025-06-09",
+      "garmin_reasons": [
+       "zones_4_5",
+       "anaerobic_te"
+      ],
+      "how": "auto",
+      "kind": "intervals",
+      "reasons": [
+       "plan:intervals"
+      ],
+      "source": "plan",
+      "sport": "run",
+      "title": "6x800",
+      "training_load": 180.0,
+      "workout_id": 33
+     },
+     {
+      "activity_id": 10002,
+      "date": "2025-06-16",
+      "garmin_reasons": [
+       "zones_4_5",
+       "anaerobic_te"
+      ],
+      "how": "linked",
+      "kind": "intervals",
+      "reasons": [
+       "plan:intervals"
+      ],
+      "source": "plan",
+      "sport": "run",
+      "title": "6x800",
+      "training_load": 180.0,
+      "workout_id": 40
+     }
+    ]
+   },
+   "own_history": {
+    "distance_km": {
+     "better": "higher",
+     "from": "2024-06-18",
+     "max": 457.0,
+     "max_to": "2025-06-17",
+     "median": 444.0,
+     "n": 365,
+     "p10": 444.0,
+     "p90": 444.0,
+     "rank": 1,
+     "to": "2025-06-17",
+     "value": 465.0
+    },
+    "training_load": {
+     "better": "higher",
+     "from": "2024-06-18",
+     "max": 2865.0,
+     "max_to": "2025-06-17",
+     "median": 2760.0,
+     "n": 365,
+     "p10": 2760.0,
+     "p90": 2760.0,
+     "rank": 1,
+     "to": "2025-06-17",
+     "value": 2935.0
+    }
+   },
+   "per_sport": [
+    {
+     "activities": 19,
+     "ascent_m": 1710,
+     "distance_km": 221.0,
+     "sport": "run",
+     "time_s": 73200,
+     "training_load": 2295,
+     "without_load": 0
+    },
+    {
+     "activities": 4,
+     "ascent_m": 1600,
+     "distance_km": 240.0,
+     "sport": "ride",
+     "time_s": 28800,
+     "training_load": 440,
+     "without_load": 0
+    },
+    {
+     "activities": 4,
+     "ascent_m": 0,
+     "distance_km": 0.0,
+     "sport": "strength",
+     "time_s": 10800,
+     "training_load": 120,
+     "without_load": 0
+    },
+    {
+     "activities": 2,
+     "ascent_m": 0,
+     "distance_km": 4.0,
+     "sport": "swim",
+     "time_s": 5400,
+     "training_load": 80,
+     "without_load": 0
+    }
+   ],
+   "to": "2025-06-18",
+   "total": {
+    "activities": 29,
+    "ascent_m": 3310,
+    "distance_km": 465.0,
+    "time_s": 118200,
+    "training_load": 2935,
+    "without_load": 0
+   }
+  }
+ ]
+}

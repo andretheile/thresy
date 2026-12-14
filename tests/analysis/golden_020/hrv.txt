@@ -1,0 +1,45 @@
+HRV, wake dates 2025-05-22 to 2025-06-18: 28 of 28 nights with HRV
+last night (2025-06-18): 62 ms, in Garmin's range 50-70 · z +0.7 against the 60-night baseline: normal · first 3 h 60 ms
+  own history: rank 1 against 75 values · median 58 · 80 % between 47 and 62
+7-night mean 58 ms (7 nights) · z +0.1: normal (normal range 55-61 ms) · CV 2.5 % (median of the 60 nights before 2.4 %)
+Garmin: 7-day average 58 ms, status BALANCED
+below Garmin's range: 4 nights, 0 in a row now, longest 1 · below own baseline (z < -1): 4 nights, 0 now, longest 1
+after races and hard days, nights until HRV was back (Garmin range; own baseline):
+  2025-05-23 long (planned long, load 210 (top decile)): 0 (back 2025-05-24); 0 (back 2025-05-24)
+  2025-05-26 hard (planned intervals, zones 4-5, anaerobic TE, load 180): 1 (back 2025-05-28); 1 (back 2025-05-28)
+  2025-05-29 race Synthetic 10k: 0 (back 2025-05-30); 0 (back 2025-05-30)
+  2025-05-30 long (planned long, load 210 (top decile)): 0 (back 2025-05-31); 0 (back 2025-05-31)
+  2025-06-02 hard (planned intervals, zones 4-5, anaerobic TE, load 180): 1 (back 2025-06-04); 1 (back 2025-06-04)
+  2025-06-06 long (planned long, load 210 (top decile)): 0 (back 2025-06-07); 0 (back 2025-06-07)
+  2025-06-09 hard (planned intervals, zones 4-5, anaerobic TE, load 180): 1 (back 2025-06-11); 1 (back 2025-06-11)
+  2025-06-13 long (planned long, load 210 (top decile)): 0 (back 2025-06-14); 0 (back 2025-06-14)
+  2025-06-16 hard (planned intervals, zones 4-5, anaerobic TE, load 180): 1 (back 2025-06-18); 1 (back 2025-06-18)
+wake date   HRV  range            z  7d  7d z  3h
+2025-05-22   58  50-70          0.0  58   0.0  60
+2025-05-23   62  50-70         +0.7  58  +0.1  60
+2025-05-24   58  50-70          0.0  58   0.0  60
+2025-05-25   62  50-70         +0.7  58  +0.1  60
+2025-05-26   58  50-70          0.0  58   0.0  60
+2025-05-27   47  50-70  below  -2.4  58   0.0  60
+2025-05-28   58  50-70          0.0  57  -0.1  60
+2025-05-29   62  50-70         +0.8  58   0.0  60
+2025-05-30   58  50-70          0.0  57  -0.1  60
+2025-05-31   62  50-70         +0.8  58   0.0  60
+2025-06-01   58  50-70          0.0  57  -0.1  60
+2025-06-02   62  50-70         +0.8  58   0.0  60
+2025-06-03   47  50-70  below  -2.4  58   0.0  60
+2025-06-04   62  50-70         +0.7  58  +0.1  60
+2025-06-05   58  50-70          0.0  58   0.0  60
+2025-06-06   62  50-70         +0.7  58  +0.1  60
+2025-06-07   58  50-70          0.0  58   0.0  60
+2025-06-08   62  50-70         +0.7  58  +0.1  60
+2025-06-09   58  50-70          0.0  58   0.0  60
+2025-06-10   47  50-70  below  -2.4  58   0.0  60
+2025-06-11   58  50-70          0.0  57  -0.1  60
+2025-06-12   62  50-70         +0.8  58   0.0  60
+2025-06-13   58  50-70          0.0  57  -0.1  60
+2025-06-14   62  50-70         +0.8  58   0.0  60
+2025-06-15   58  50-70          0.0  57  -0.1  60
+2025-06-16   62  50-70         +0.7  58   0.0  60
+2025-06-17   47  50-70  below  -2.4  58   0.0  60
+2025-06-18   62  50-70         +0.7  58  +0.1  60

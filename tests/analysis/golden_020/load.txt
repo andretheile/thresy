@@ -1,0 +1,11 @@
+load up to 2025-06-18 (every sport; history since 2024-06-18)
+7 days (2025-06-12 to 2025-06-18): 8 activities · 120.0 km · 8:50:00 · +840 m · load 780
+  run 5 · 58.0 km · 5:20:00 · load 600 | ride 1 · 60.0 km · 2:00:00 · load 110 | strength 1 · 0.0 km · 45:00 · load 30 | swim 1 · 2.0 km · 45:00 · load 40
+  vs earlier 7-day windows: load rank 4 of 366 · median 710 · p90 710 · max 815 (to 2025-06-14); km rank 8 of 366 · median 112.0 · p90 112.0 · max 125.0 (to 2025-06-14)
+  hard sessions: 1 (intervals 06-16) · long runs: 1
+28 days (2025-05-22 to 2025-06-18): 29 activities · 465.0 km · 32:50:00 · +3310 m · load 2935
+  run 19 · 221.0 km · 20:20:00 · load 2295 | ride 4 · 240.0 km · 8:00:00 · load 440 | strength 4 · 0.0 km · 3:00:00 · load 120 | swim 2 · 4.0 km · 1:30:00 · load 80
+  vs earlier 28-day windows: load rank 1 of 366 · median 2760 · p90 2760 · max 2865 (to 2025-06-17); km rank 1 of 366 · median 444.0 · p90 444.0 · max 457.0 (to 2025-06-17)
+  hard sessions: 5 (intervals 05-26, race 05-29, intervals 06-02, intervals 06-09, intervals 06-16) · long runs: 4
+acute:chronic 7:28: rolling 1.06 (acute 111.4/day, chronic 104.8/day) · EWMA 0.96 (acute 99.2, chronic 103.2)
+monotony 1.88 · strain 1470 (7-day load 780, mean 111.4 ± 59.1 per day)

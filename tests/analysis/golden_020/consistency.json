@@ -1,0 +1,541 @@
+{
+ "from": "2025-05-08",
+ "per_sport": [
+  {
+   "activities": 27,
+   "current_streak_days": 3,
+   "days": 42,
+   "days_since_last": 0,
+   "last_activity": "2025-06-18",
+   "longest_gap": {
+    "days": 2,
+    "from": "2025-06-14",
+    "to": "2025-06-15"
+   },
+   "longest_streak": {
+    "days": 3,
+    "from": "2025-06-16",
+    "to": "2025-06-18"
+   },
+   "median_start_local": "07:00",
+   "rest_days": 16,
+   "sport": "run",
+   "time_of_day": [
+    {
+     "activities": 26,
+     "bucket": "morning",
+     "share_pct": 96
+    },
+    {
+     "activities": 0,
+     "bucket": "midday",
+     "share_pct": 0
+    },
+    {
+     "activities": 0,
+     "bucket": "afternoon",
+     "share_pct": 0
+    },
+    {
+     "activities": 1,
+     "bucket": "evening",
+     "share_pct": 4
+    },
+    {
+     "activities": 0,
+     "bucket": "night",
+     "share_pct": 0
+    }
+   ],
+   "training_days": 26,
+   "training_days_per_week": 4.3,
+   "weekdays": [
+    {
+     "activities": 6,
+     "of_days": 6,
+     "share_pct": 100,
+     "time_s": 21600,
+     "training_days": 6,
+     "weekday": "Mon"
+    },
+    {
+     "activities": 6,
+     "of_days": 6,
+     "share_pct": 100,
+     "time_s": 16200,
+     "training_days": 6,
+     "weekday": "Tue"
+    },
+    {
+     "activities": 1,
+     "of_days": 6,
+     "share_pct": 17,
+     "time_s": 2700,
+     "training_days": 1,
+     "weekday": "Wed"
+    },
+    {
+     "activities": 6,
+     "of_days": 6,
+     "share_pct": 100,
+     "time_s": 16200,
+     "training_days": 6,
+     "weekday": "Thu"
+    },
+    {
+     "activities": 6,
+     "of_days": 6,
+     "share_pct": 100,
+     "time_s": 45000,
+     "training_days": 6,
+     "weekday": "Fri"
+    },
+    {
+     "activities": 0,
+     "of_days": 6,
+     "share_pct": 0,
+     "time_s": 0,
+     "training_days": 0,
+     "weekday": "Sat"
+    },
+    {
+     "activities": 2,
+     "of_days": 6,
+     "share_pct": 17,
+     "time_s": 4500,
+     "training_days": 1,
+     "weekday": "Sun"
+    }
+   ]
+  },
+  {
+   "activities": 6,
+   "current_streak_days": 0,
+   "days": 42,
+   "days_since_last": 3,
+   "last_activity": "2025-06-15",
+   "longest_gap": {
+    "days": 6,
+    "from": "2025-06-09",
+    "to": "2025-06-14"
+   },
+   "longest_streak": {
+    "days": 1,
+    "from": "2025-06-15",
+    "to": "2025-06-15"
+   },
+   "median_start_local": "07:00",
+   "rest_days": 36,
+   "sport": "ride",
+   "time_of_day": [
+    {
+     "activities": 6,
+     "bucket": "morning",
+     "share_pct": 100
+    },
+    {
+     "activities": 0,
+     "bucket": "midday",
+     "share_pct": 0
+    },
+    {
+     "activities": 0,
+     "bucket": "afternoon",
+     "share_pct": 0
+    },
+    {
+     "activities": 0,
+     "bucket": "evening",
+     "share_pct": 0
+    },
+    {
+     "activities": 0,
+     "bucket": "night",
+     "share_pct": 0
+    }
+   ],
+   "training_days": 6,
+   "training_days_per_week": 1.0,
+   "weekdays": [
+    {
+     "activities": 0,
+     "of_days": 6,
+     "share_pct": 0,
+     "time_s": 0,
+     "training_days": 0,
+     "weekday": "Mon"
+    },
+    {
+     "activities": 0,
+     "of_days": 6,
+     "share_pct": 0,
+     "time_s": 0,
+     "training_days": 0,
+     "weekday": "Tue"
+    },
+    {
+     "activities": 0,
+     "of_days": 6,
+     "share_pct": 0,
+     "time_s": 0,
+     "training_days": 0,
+     "weekday": "Wed"
+    },
+    {
+     "activities": 0,
+     "of_days": 6,
+     "share_pct": 0,
+     "time_s": 0,
+     "training_days": 0,
+     "weekday": "Thu"
+    },
+    {
+     "activities": 0,
+     "of_days": 6,
+     "share_pct": 0,
+     "time_s": 0,
+     "training_days": 0,
+     "weekday": "Fri"
+    },
+    {
+     "activities": 0,
+     "of_days": 6,
+     "share_pct": 0,
+     "time_s": 0,
+     "training_days": 0,
+     "weekday": "Sat"
+    },
+    {
+     "activities": 6,
+     "of_days": 6,
+     "share_pct": 100,
+     "time_s": 43200,
+     "training_days": 6,
+     "weekday": "Sun"
+    }
+   ]
+  },
+  {
+   "activities": 6,
+   "current_streak_days": 0,
+   "days": 42,
+   "days_since_last": 4,
+   "last_activity": "2025-06-14",
+   "longest_gap": {
+    "days": 6,
+    "from": "2025-06-08",
+    "to": "2025-06-13"
+   },
+   "longest_streak": {
+    "days": 1,
+    "from": "2025-06-14",
+    "to": "2025-06-14"
+   },
+   "median_start_local": "18:00",
+   "rest_days": 36,
+   "sport": "strength",
+   "time_of_day": [
+    {
+     "activities": 0,
+     "bucket": "morning",
+     "share_pct": 0
+    },
+    {
+     "activities": 0,
+     "bucket": "midday",
+     "share_pct": 0
+    },
+    {
+     "activities": 0,
+     "bucket": "afternoon",
+     "share_pct": 0
+    },
+    {
+     "activities": 6,
+     "bucket": "evening",
+     "share_pct": 100
+    },
+    {
+     "activities": 0,
+     "bucket": "night",
+     "share_pct": 0
+    }
+   ],
+   "training_days": 6,
+   "training_days_per_week": 1.0,
+   "weekdays": [
+    {
+     "activities": 0,
+     "of_days": 6,
+     "share_pct": 0,
+     "time_s": 0,
+     "training_days": 0,
+     "weekday": "Mon"
+    },
+    {
+     "activities": 0,
+     "of_days": 6,
+     "share_pct": 0,
+     "time_s": 0,
+     "training_days": 0,
+     "weekday": "Tue"
+    },
+    {
+     "activities": 0,
+     "of_days": 6,
+     "share_pct": 0,
+     "time_s": 0,
+     "training_days": 0,
+     "weekday": "Wed"
+    },
+    {
+     "activities": 0,
+     "of_days": 6,
+     "share_pct": 0,
+     "time_s": 0,
+     "training_days": 0,
+     "weekday": "Thu"
+    },
+    {
+     "activities": 0,
+     "of_days": 6,
+     "share_pct": 0,
+     "time_s": 0,
+     "training_days": 0,
+     "weekday": "Fri"
+    },
+    {
+     "activities": 6,
+     "of_days": 6,
+     "share_pct": 100,
+     "time_s": 16200,
+     "training_days": 6,
+     "weekday": "Sat"
+    },
+    {
+     "activities": 0,
+     "of_days": 6,
+     "share_pct": 0,
+     "time_s": 0,
+     "training_days": 0,
+     "weekday": "Sun"
+    }
+   ]
+  },
+  {
+   "activities": 3,
+   "current_streak_days": 0,
+   "days": 42,
+   "days_since_last": 6,
+   "last_activity": "2025-06-12",
+   "longest_gap": {
+    "days": 13,
+    "from": "2025-05-30",
+    "to": "2025-06-11"
+   },
+   "longest_streak": {
+    "days": 1,
+    "from": "2025-06-12",
+    "to": "2025-06-12"
+   },
+   "median_start_local": "19:00",
+   "rest_days": 39,
+   "sport": "swim",
+   "time_of_day": [
+    {
+     "activities": 0,
+     "bucket": "morning",
+     "share_pct": 0
+    },
+    {
+     "activities": 0,
+     "bucket": "midday",
+     "share_pct": 0
+    },
+    {
+     "activities": 0,
+     "bucket": "afternoon",
+     "share_pct": 0
+    },
+    {
+     "activities": 3,
+     "bucket": "evening",
+     "share_pct": 100
+    },
+    {
+     "activities": 0,
+     "bucket": "night",
+     "share_pct": 0
+    }
+   ],
+   "training_days": 3,
+   "training_days_per_week": 0.5,
+   "weekdays": [
+    {
+     "activities": 0,
+     "of_days": 6,
+     "share_pct": 0,
+     "time_s": 0,
+     "training_days": 0,
+     "weekday": "Mon"
+    },
+    {
+     "activities": 0,
+     "of_days": 6,
+     "share_pct": 0,
+     "time_s": 0,
+     "training_days": 0,
+     "weekday": "Tue"
+    },
+    {
+     "activities": 0,
+     "of_days": 6,
+     "share_pct": 0,
+     "time_s": 0,
+     "training_days": 0,
+     "weekday": "Wed"
+    },
+    {
+     "activities": 3,
+     "of_days": 6,
+     "share_pct": 50,
+     "time_s": 8100,
+     "training_days": 3,
+     "weekday": "Thu"
+    },
+    {
+     "activities": 0,
+     "of_days": 6,
+     "share_pct": 0,
+     "time_s": 0,
+     "training_days": 0,
+     "weekday": "Fri"
+    },
+    {
+     "activities": 0,
+     "of_days": 6,
+     "share_pct": 0,
+     "time_s": 0,
+     "training_days": 0,
+     "weekday": "Sat"
+    },
+    {
+     "activities": 0,
+     "of_days": 6,
+     "share_pct": 0,
+     "time_s": 0,
+     "training_days": 0,
+     "weekday": "Sun"
+    }
+   ]
+  }
+ ],
+ "sport": "all",
+ "to": "2025-06-18",
+ "total": {
+  "activities": 42,
+  "current_streak_days": 7,
+  "days": 42,
+  "days_since_last": 0,
+  "last_activity": "2025-06-18",
+  "longest_gap": {
+   "days": 1,
+   "from": "2025-06-11",
+   "to": "2025-06-11"
+  },
+  "longest_streak": {
+   "days": 7,
+   "from": "2025-06-12",
+   "to": "2025-06-18"
+  },
+  "median_start_local": "07:00",
+  "rest_days": 5,
+  "time_of_day": [
+   {
+    "activities": 32,
+    "bucket": "morning",
+    "share_pct": 76
+   },
+   {
+    "activities": 0,
+    "bucket": "midday",
+    "share_pct": 0
+   },
+   {
+    "activities": 0,
+    "bucket": "afternoon",
+    "share_pct": 0
+   },
+   {
+    "activities": 10,
+    "bucket": "evening",
+    "share_pct": 24
+   },
+   {
+    "activities": 0,
+    "bucket": "night",
+    "share_pct": 0
+   }
+  ],
+  "training_days": 37,
+  "training_days_per_week": 6.2,
+  "weekdays": [
+   {
+    "activities": 6,
+    "of_days": 6,
+    "share_pct": 100,
+    "time_s": 21600,
+    "training_days": 6,
+    "weekday": "Mon"
+   },
+   {
+    "activities": 6,
+    "of_days": 6,
+    "share_pct": 100,
+    "time_s": 16200,
+    "training_days": 6,
+    "weekday": "Tue"
+   },
+   {
+    "activities": 1,
+    "of_days": 6,
+    "share_pct": 17,
+    "time_s": 2700,
+    "training_days": 1,
+    "weekday": "Wed"
+   },
+   {
+    "activities": 9,
+    "of_days": 6,
+    "share_pct": 100,
+    "time_s": 24300,
+    "training_days": 6,
+    "weekday": "Thu"
+   },
+   {
+    "activities": 6,
+    "of_days": 6,
+    "share_pct": 100,
+    "time_s": 45000,
+    "training_days": 6,
+    "weekday": "Fri"
+   },
+   {
+    "activities": 6,
+    "of_days": 6,
+    "share_pct": 100,
+    "time_s": 16200,
+    "training_days": 6,
+    "weekday": "Sat"
+   },
+   {
+    "activities": 8,
+    "of_days": 6,
+    "share_pct": 100,
+    "time_s": 47700,
+    "training_days": 6,
+    "weekday": "Sun"
+   }
+  ]
+ }
+}

@@ -1,0 +1,54 @@
+{
+ "runs_only": false,
+ "today": "2025-06-18",
+ "weeks": [
+  {
+   "ascent_m": 890,
+   "distance_km": 123.0,
+   "from": "2025-06-02",
+   "longest_km": 60.0,
+   "runs": 8,
+   "time_s": 30900,
+   "to": "2025-06-08",
+   "week": 23
+  },
+  {
+   "ascent_m": 790,
+   "distance_km": 112.0,
+   "from": "2025-06-09",
+   "longest_km": 60.0,
+   "runs": 7,
+   "time_s": 29100,
+   "to": "2025-06-15",
+   "week": 24
+  },
+  {
+   "ascent_m": 150,
+   "distance_km": 28.0,
+   "from": "2025-06-16",
+   "longest_km": 12.0,
+   "runs": 3,
+   "time_s": 9000,
+   "to": "2025-06-18",
+   "week": 25
+  }
+ ],
+ "ytd": {
+  "ascent_m": 19110,
+  "distance_km": 2685.0,
+  "from": "2025-01-01",
+  "longest_km": 60.0,
+  "runs": 159,
+  "time_s": 673200,
+  "to": "2025-06-18"
+ },
+ "ytd_last_year": {
+  "ascent_m": 7610,
+  "distance_km": 1080.0,
+  "from": "2024-01-01",
+  "longest_km": 60.0,
+  "runs": 62,
+  "time_s": 264600,
+  "to": "2024-06-18"
+ }
+}

@@ -1,0 +1,8 @@
+readiness 2025-06-18: each component against the athlete's own normal
+HRV: 62 ms last night (2025-06-18), z +0.7 against the 60-night baseline (58 ms): normal · 7-night mean 58 ms, z +0.1: normal · Garmin range 50-70: in
+resting HR: 51 bpm, 60-day mean 50.6, z +0.2: normal
+sleep: 7:10 h, 100 % of your median 7:10 h: normal · score 80 (median 80)
+acute load 2025-06-11 to 2025-06-17: 710, own 7-day sums median 710, 80 % between 670 and 710: normal
+days since hard: 2 (2025-06-16: planned intervals, zones 4-5, anaerobic TE, load 180): normal · usual gap median 3, 90th percentile 4 days
+away from normal: nothing
+Garmin training readiness: not read yet

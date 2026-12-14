@@ -132,6 +132,19 @@ def test_agrees_with_coach_plan_show_and_done_auto(conn) -> None:
     workout(conn, second_week, "intervals", "Second on the same day")  # the run is taken
     workout(conn, TODAY, "threshold", "Today")
     workout(conn, TODAY + timedelta(days=2), "long", "Saturday")
+    # 0.3.0: a planned cross session done as a ride, a climbing session logged by hand, and
+    # a planned climb with two logged sessions that day
+    act(conn, 21, on(8), type_key="indoor_cycling", km=20, minutes=45)
+    workout(conn, on(8), "cross", "Cross")
+    conn.execute(
+        """INSERT INTO manual_sessions (date, sport, kind, duration_s, rpe)
+           VALUES (%s, 'climb', 'bouldering', 5400, 7), (%s, 'climb', NULL, 1800, NULL),
+                  (%s, 'climb', NULL, 2400, 5)""",
+        (on(9), on(10), on(10)),
+    )
+    for k in (9, 10):
+        w = workout(conn, on(k), "technique", "Climb")
+        conn.execute("UPDATE planned_workouts SET sport = 'climb' WHERE id = %s", (w,))
 
     result = ad.adherence(conn, TODAY, n_weeks=2)
     for week in result["weeks"]:
@@ -146,19 +159,26 @@ def test_agrees_with_coach_plan_show_and_done_auto(conn) -> None:
     unclear = {w["id"] for week in result["weeks"] for w in week["workouts"]
                if w["state"] == "unclear"}  # fmt: skip
     pending = conn.execute(
-        """SELECT id, kind FROM planned_workouts
+        """SELECT id, kind, sport FROM planned_workouts
             WHERE status = 'planned' AND date <= %s AND activity_id IS NULL
-              AND kind NOT IN ('strength', 'cross', 'rest') ORDER BY date, id""",
+              AND kind <> 'rest' ORDER BY date, id""",
         (TODAY,),
     ).fetchall()
-    assert len(pending) >= 5
+    assert len(pending) >= 9
     for row in pending:
         marked, remark = plan.mark(conn, row["id"], "done", activity="auto")
+        what = "run" if row["sport"] == "run" else f"{row['sport']} session"
         if row["id"] in inferred:
-            assert marked["activity_id"] == inferred[row["id"]]["activity_id"], row
+            w = inferred[row["id"]]
+            assert (marked["activity_id"], marked["manual_id"]) == (
+                w["activity_id"], w["manual_id"],
+            ), row  # fmt: skip
             assert remark is None
         elif row["id"] in unclear:
-            assert marked["activity_id"] is None and "several runs" in remark
+            assert marked["activity_id"] is None and f"several {what}s" in remark
         else:
-            assert marked["activity_id"] is None and "no unlinked run" in remark
+            assert marked["activity_id"] is None and f"no unlinked {what}" in remark
     assert ids["auto"] in inferred
+    sports = {w["sport"] for w in inferred.values()}
+    assert {"run", "strength", "other", "climb"} <= sports
+    assert any(w["manual_id"] for w in inferred.values())

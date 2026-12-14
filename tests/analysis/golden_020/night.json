@@ -1,0 +1,168 @@
+{
+ "awake_periods": [],
+ "context": {
+  "below": [],
+  "below_normal": false,
+  "constants": {
+   "evening_stress_hours": 3,
+   "late_bedtime_min": 60,
+   "late_vigorous_hours": 1.0,
+   "load_high_quantile": 0.9,
+   "load_history_days": 365,
+   "min_load_days": 20,
+   "stress_days": 60,
+   "stress_high_quantile": 0.9,
+   "timing_nights": 28,
+   "travel_nights": 3
+  },
+  "evening": "2025-06-17",
+  "explained_by": [],
+  "factors": [],
+  "illness": {
+   "fired": [],
+   "match": false
+  },
+  "judgements": {
+   "hrv": "normal",
+   "resting_hr": "normal",
+   "sleep": "normal"
+  },
+  "note": "a context, not a diagnosis: it lists what is consistent with the night and what was logged, not what caused it",
+  "sleep_timing": {
+   "bedtime_local": "22:00",
+   "diff_min": 0,
+   "late": false,
+   "median_bedtime_local": "22:00",
+   "nights": 28,
+   "short": false,
+   "sleep_median_60_s": 25800.0,
+   "sleep_pct_of_median": 100.0,
+   "sleep_s": 25800
+  },
+  "stress": {
+   "date": "2025-06-17",
+   "high": false,
+   "median": 30.0,
+   "n": 60,
+   "p90": 30.0,
+   "source": "day",
+   "value": 30.0
+  },
+  "training": {
+   "day_load": {
+    "at_or_above_p90": false,
+    "date": "2025-06-17",
+    "load": 70.0,
+    "median": 110.0,
+    "p90": 210.0,
+    "training_days": 313
+   },
+   "evening": "2025-06-17",
+   "has_data": true,
+   "late_vigorous": false,
+   "sessions": [
+    {
+     "activity_id": 10001,
+     "date": "2025-06-17",
+     "end_local": "2025-06-17T07:46:00",
+     "hours_before_sleep": 14.2,
+     "kind": "easy",
+     "late": false,
+     "name": "Synthetic",
+     "race": null,
+     "sport": "run",
+     "strain": [],
+     "training_load": 70.0,
+     "type": "easy",
+     "vigorous": false
+    }
+   ],
+   "strain_day": false,
+   "strain_reasons": []
+  },
+  "training_explains": false,
+  "travel": {
+   "change": null,
+   "jet_lag_adviser_days": [],
+   "nights": 3,
+   "utc_offset": null
+  },
+  "wake_date": "2025-06-18",
+  "wording": "not explained by training"
+ },
+ "garmin_hrv": {
+  "balanced_high": 70.0,
+  "balanced_low": 50.0,
+  "night_avg": 62.0,
+  "status": "BALANCED",
+  "weekly_avg": 58.0
+ },
+ "hrv": {
+  "avg_all": 60.5,
+  "avg_asleep": 60.5,
+  "avg_first_3h": 60.5,
+  "max": {
+   "local": "2025-06-17T23:10:00",
+   "value_ms": 65.0
+  },
+  "min": {
+   "local": "2025-06-17T23:00:00",
+   "value_ms": 55.0
+  },
+  "n": 4,
+  "n_awake": 0,
+  "n_first_3h": 4,
+  "per_stage": {
+   "awake": null,
+   "deep": null,
+   "light": 60.5,
+   "rem": null
+  }
+ },
+ "levels": [
+  {
+   "end_local": "2025-06-18T05:10:00",
+   "stage": "light",
+   "start_local": "2025-06-17T22:00:00"
+  }
+ ],
+ "readings": [
+  {
+   "local": "2025-06-17T23:00:00",
+   "stage": "light",
+   "value_ms": 55.0
+  },
+  {
+   "local": "2025-06-17T23:05:00",
+   "stage": "light",
+   "value_ms": 60.0
+  },
+  {
+   "local": "2025-06-17T23:10:00",
+   "stage": "light",
+   "value_ms": 65.0
+  },
+  {
+   "local": "2025-06-17T23:15:00",
+   "stage": "light",
+   "value_ms": 62.0
+  }
+ ],
+ "resting_hr": 51.0,
+ "resting_hr_provisional": false,
+ "sleep": {
+  "awake_s": 0,
+  "deep_s": 0,
+  "end_local": "2025-06-18T05:10:00",
+  "light_s": 25800,
+  "rem_s": 0,
+  "score": 80,
+  "sleep_s": 25800,
+  "stages_from_levels_s": {
+   "light": 25800
+  },
+  "start_local": "2025-06-17T22:00:00"
+ },
+ "synced": true,
+ "wake_date": "2025-06-18"
+}

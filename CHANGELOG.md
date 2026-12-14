@@ -17,6 +17,14 @@ change behaviour).
 - `coach route plan --sport ride|gravel|mtb` plans bike routes (openrouteservice's cycling-road, cycling-regular, cycling-mountain); familiar ground and the usual start then come from the athlete's rides. `coach route show --sport` likewise.
 - The workspace template ships in the package (`src/thresy/workspace/template/`): `pip install thresy` then `coach workspace init` works without a checkout.
 
+#### Every session counts
+
+- `coach manual add|list|change|delete`: sessions the watch did not record (bouldering, gym, yoga, a ride without the watch), stored with sport family, kind, duration, optional start time, distance, session RPE (1-10) and note in `manual_sessions` (migration 0011). The agent's role may write the table.
+- The load group (`load`, `weeks`, `months`, `consistency`, `adherence`, `quality`) counts logged sessions: their time always, their distance when given. Their session RPE load (RPE x minutes, Foster et al. 2001) is reported apart (`srpe_load`, `manual_sessions`, `without_rpe`) and never added to Garmin's training load.
+- Hard sessions: a logged session rated RPE 7 or more is hard (`source: manual`, reason `rpe`); `hrv`, `readiness` and the night context count it as a strain day. Unrated logged sessions are easy.
+- Planned workouts have a sport (`planned_workouts.sport`, `coach plan add|change --sport`, default run); matching (`coach plan done --activity auto`, `adherence`) looks for a session of that sport, an activity or a logged session. `coach plan done --manual ID` links a logged session (`planned_workouts.manual_id`). New kinds `endurance` and `technique` for every sport.
+- `training_log` has the logged sessions as rows (`source = 'manual'`) and three new columns at the end: `manual_id`, `rpe`, `srpe_load`.
+
 #### Sport-specific evaluations
 
 - `coach analysis power-curve [--days N | --since D --until D] [--compare-last-season]`: mean-maximal power from 5 s to 60 min from the ride records (Garmin's summary bests for rides without them), with ride, date, indoor or outdoor, W/kg with a stored `weight_kg`, the same dates last season, critical power (Monod & Scherrer) and the FTP estimate with its confidence.
@@ -44,6 +52,10 @@ change behaviour).
 - `thresholds-estimate --sport ride` computes the FTP from the rides' per-second power instead of Garmin's `maxAvgPower_1200` (which it still uses for rides without power records), with the function `power-curve` uses; without a 20-minute best it suggests critical power with confidence `low`, and it marks a 20-minute best that was probably not all-out as `low`. New JSON keys `confidence_note`, `critical_power`, `max_effort_check`; text lines `confidence low: ...` and `alternative: critical power ...`.
 - `thresholds-estimate --sport swim` uses the function of `css`: confidence `low` for an implausible 400/200 pair; new JSON keys `source`, `css_mps`, `ratio_400_200`, `notes`, and `from_length`/`to_length` in the evidence.
 - Web dashboard: with more than one sport the navigation shows "Activities" instead of "Runs", and the runs page carries the sport tabs; an athlete who only runs sees the pages as before. `/runs/<id>` of a session that is not a run shows that session's page in its own units instead of the run page. Every page links to shoes and bikes in its footer.
+- `coach plan done --activity auto` links a strength session to a planned `strength` workout and a session of another sport than run and strength to a planned `cross` workout, as `adherence` already counted them; before it linked only runs.
+- Existing planned workouts get a sport from their kind: `strength` → strength, `cross` → other, everything else → run.
+
+Without logged sessions every evaluation prints what 0.2.0 printed; JSON outputs only gain the new keys.
 
 ## [0.2.0] - 2026-12-14
 

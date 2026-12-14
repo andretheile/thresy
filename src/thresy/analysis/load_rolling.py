@@ -12,7 +12,10 @@ and as exponentially weighted moving averages (Williams et al. 2017, N = 7 and 2
 Foster's monotony and strain over the last 7 days.
 
 Garmin's ``training_load`` (``activityTrainingLoad``, an EPOC-based value) is the load; an
-activity without one counts as 0 and is counted. Everything is aggregated per day in SQL; the
+activity without one counts as 0 and is counted. A session the athlete logged without a watch
+counts as such an activity (its time, its distance when given), and its session RPE load goes
+into ``srpe_load`` apart (:mod:`thresy.analysis.load_common`); the acute:chronic ratios,
+monotony and strain use Garmin's load only. Everything is aggregated per day in SQL; the
 rolling sums run over those daily totals. Definitions and sources: docs/analysis/load.md#load.
 Standard library and psycopg only.
 """
@@ -32,6 +35,8 @@ from thresy.analysis.load_common import (
     Conn,
     add_totals,
     empty_totals,
+    manual_totals,
+    merge_rows,
     totals,
 )
 from thresy.analysis.own_history import own_history
@@ -61,8 +66,9 @@ def ewma_lambda(n_days: int) -> float:
 def _daily(
     conn: Conn, end: date, sports: Sequence[str] | None
 ) -> tuple[date | None, dict[date, dict[str, dict[str, Any]]]]:
-    """Per local date and sport the totals of :data:`TOTALS_SQL`, up to ``end``; and the date
-    of the first activity of the selection."""
+    """Per local date and sport the totals of :data:`TOTALS_SQL` with the logged sessions
+    added, up to ``end``; and the date of the first activity or logged session of the
+    selection."""
     where, params = sport_clause(sports)
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(
@@ -74,7 +80,11 @@ def _daily(
     days: dict[date, dict[str, dict[str, Any]]] = {}
     for r in rows:
         days.setdefault(r["local_date"], {})[r["sport"]] = r
-    return (rows[0]["local_date"] if rows else None), days
+    by_day = (("date", "local_date"), ("sport", "sport"))
+    for r in manual_totals(conn, None, end, sports, by_day):
+        sports_of_day = days.setdefault(r["local_date"], {})
+        sports_of_day[r["sport"]] = merge_rows(sports_of_day.get(r["sport"]), r)
+    return (min(days) if days else None), days
 
 
 def _window_totals(
@@ -257,6 +267,8 @@ def hard_sessions(
             "garmin_reasons": s["garmin_reasons"],
             "sport": s["sport"],
             "training_load": s["training_load"],
+            "manual_id": s["manual_id"],
+            "rpe": s["rpe"],
         }
 
     window = [s for s in sessions if start <= s["date"] <= end]

@@ -44,6 +44,8 @@ said, so a planned easy run that was run hard counts. Each hard day has its `typ
 or `long` when only its length or load counted), its `reasons` (`race`, `plan:<kind>`,
 `zones_4_5`, `anaerobic_te`, `garmin_label`, `load_top_decile`), the race name, the planned
 kinds, the ids of its activities and the day's largest training load, which the text shows.
+A session the athlete logged without a watch (`coach manual`) strains the body when rated RPE 7
+or more (reason `rpe`; `manual_ids` and the highest `rpe` of the day, shown as "logged RPE n").
 
 ## `night`
 

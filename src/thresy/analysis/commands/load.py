@@ -42,15 +42,41 @@ def _totals_line(t: dict[str, Any]) -> str:
     )
     if t.get("without_load"):
         line += f" ({t['without_load']} without load, counted as 0)"
-    return line
+    return line + _logged_text(t)
+
+
+def _logged_text(t: dict[str, Any]) -> str:
+    """`` · 2 logged without a watch (sRPE 940, 1 without RPE)``, ``(no RPE)`` when none is
+    rated; empty without logged sessions, so that the output stays as it was."""
+    n = t.get("manual_sessions")
+    if not n:
+        return ""
+    if t.get("srpe_load") is None:
+        return f" · {n} logged without a watch (no RPE)"
+    rpe = f", {t['without_rpe']} without RPE" if t.get("without_rpe") else ""
+    return f" · {n} logged without a watch (sRPE {t['srpe_load']}{rpe})"
+
+
+def _srpe_cell(t: dict[str, Any]) -> str:
+    """A table cell under the heading sRPE: ``720``, ``720 (1 without RPE)``, ``no RPE`` when
+    no logged session is rated, ``-`` without logged sessions."""
+    if not t.get("manual_sessions"):
+        return "-"
+    if t.get("srpe_load") is None:
+        return "no RPE"
+    unrated = t.get("without_rpe") or 0
+    return f"{t['srpe_load']}" + (f" ({unrated} without RPE)" if unrated else "")
 
 
 def _hard_label(session: dict[str, Any]) -> str:
-    """What made a session hard, in a word: the race, the planned kind or Garmin's reasons."""
+    """What made a session hard, in a word: the race, the planned kind, Garmin's reasons or
+    the logged RPE."""
     if session["source"] == "race":
         return "race"
     if session["source"] == "plan":
         return str(session["kind"])
+    if session["source"] == "manual":
+        return f"{session['sport']} RPE {session['rpe']}"
     return "+".join(session["reasons"])
 
 
@@ -117,6 +143,7 @@ def load(
     """
     from thresy.analysis import fmt
     from thresy.analysis import load_rolling as lr
+    from thresy.analysis.load_common import srpe_text
 
     families = c.sports(sport, json_out)
     try:
@@ -166,6 +193,7 @@ def load(
                     + " | ".join(
                         f"{s['sport']} {s['activities']} · {fmt.num(s['distance_km'], 1)} km · "
                         f"{fmt.duration(s['time_s'])} · load {s['training_load']}"
+                        + (f" · {srpe_text(s)}" if s.get("manual_sessions") else "")
                         for s in w["per_sport"]
                     )
                 )
@@ -256,6 +284,7 @@ def weeks(
     """
     from thresy.analysis import fmt
     from thresy.analysis import weeks as wk
+    from thresy.analysis.load_common import srpe_text
 
     if sport is not None and all_types:
         raise fail("give --sport or --all-types, not both", as_json=json_out, code=2)
@@ -279,6 +308,9 @@ def weeks(
                 "time": fmt.duration(w["time_s"]),
                 "up": fmt.num(w["ascent_m"]),
                 "long": fmt.num(w["longest_km"], 1),
+                "logged": f"{w.get('manual_sessions', 0)} · {srpe_text(w)}"
+                if w.get("manual_sessions")
+                else "-",
             }
 
         rows = [row(w, f"{w['from']} (W{w['week']:02d})") for w in result["weeks"]]
@@ -286,6 +318,9 @@ def weeks(
             row(result["ytd"], f"{result['today'].year} to date"),
             row(result["ytd_last_year"], f"{result['today'].year - 1} same period"),
         ]
+        # sessions logged without a watch: a column only when there are some
+        every = [*result["weeks"], result["ytd"], result["ytd_last_year"]]
+        logged = any(w.get("manual_sessions") for w in every)
         table = fmt.table(
             rows,
             [
@@ -295,6 +330,7 @@ def weeks(
                 ("time", "time"),
                 ("up", "up m"),
                 ("long", "longest km"),
+                *([("logged", "logged · sRPE")] if logged else []),
             ],
         )
         if sport is None:
@@ -388,8 +424,10 @@ def months(
                     "dkm": pct(m["change"]["distance_km_pct"]),
                     "dh": pct(m["change"]["time_s_pct"]),
                     "dload": pct(m["change"]["training_load_pct"]),
+                    "srpe": _srpe_cell(t),
                 }
             )
+        logged = any(m["total"].get("manual_sessions") for m in r["months"])
         lines = [
             f"months ({c.sport_text(r['sport'])}); change against the same month last year"
             " (* = so far, against the same days)",
@@ -402,6 +440,7 @@ def months(
                     ("h", "h"),
                     ("up", "up m"),
                     ("load", "load"),
+                    *([("srpe", "sRPE")] if logged else []),
                     ("dkm", "km"),
                     ("dh", "h"),
                     ("dload", "load"),
@@ -576,7 +615,12 @@ def consistency(
             f"{name}: {c.quantity(s['training_days'], 'training day')}, "
             f"{c.quantity(s['rest_days'], 'rest day')}"
             f" of {s['days']} ({s['training_days_per_week']} per week), "
-            f"{c.quantity(s['activities'], 'activity', 'activities')}",
+            f"{c.quantity(s['activities'], 'activity', 'activities')}"
+            + (
+                f" ({s['manual_sessions']} logged without a watch)"
+                if s.get("manual_sessions")
+                else ""
+            ),
             f"  longest gap {c.quantity(gap['days'], 'day')} ({_short(gap['from'])} to "
             f"{_short(gap['to'])}) · longest streak {c.quantity(streak['days'], 'day')} "
             f"({_short(streak['from'])} to {_short(streak['to'])}) · current streak "
@@ -592,6 +636,8 @@ def consistency(
             )
             + (f" · median {s['median_start_local']}" if s["median_start_local"] else ""),
         ]
+        if s.get("manual_sessions") and not any(t["activities"] for t in s["time_of_day"]):
+            lines[-1] += "- (logged without a start time)"
         return lines
 
     def text() -> str:
@@ -715,10 +761,16 @@ def adherence(
         for w in missed:
             lines.append(f"missed: #{w['id']} {w['date']} {w['kind'] or '-'}: {w['title']}")
         for w in unclear:
-            ids = ", ".join(str(i) for i in w["candidates"])
+            ids = ", ".join(
+                [str(i) for i in w["candidates"]]
+                + [f"logged #{i}" for i in w.get("manual_candidates", [])]
+            )
+            sport = w.get("sport") or "run"
+            what = "runs" if sport == "run" else f"{sport} sessions"
+            how = "--activity ID" + (" or --manual ID" if w.get("manual_candidates") else "")
             lines.append(
-                f"unclear: #{w['id']} {w['date']} {w['title']}: several runs that day ({ids});"
-                " link one with coach plan done --activity ID"
+                f"unclear: #{w['id']} {w['date']} {w['title']}: several {what} that day ({ids});"
+                f" link one with coach plan done {how}"
             )
         if r["plan_first_date"] is None:
             lines.append("no planned workouts are stored")
@@ -811,6 +863,8 @@ def quality(
                 te = f" · TE {fmt.num(s['aerobic_te'], 1)}/{fmt.num(s['anaerobic_te'], 1)}"
             if s["z45_min"] is not None:
                 te += f" · Z4-5 {fmt.num(s['z45_min'])} min"
+            if s.get("rpe") is not None:
+                te += f" · RPE {s['rpe']}"
             return te
 
         for s in r["key_sessions"]:
@@ -826,9 +880,10 @@ def quality(
             )
         for s in r["sessions"]:
             if s["harder_than_planned"]:
+                why = f" · Garmin: {', '.join(s['garmin_reasons'])}" if s["garmin_reasons"] else ""
                 lines.append(
                     f"{s['date']} harder than planned ({s['kind']}): {s['name'] or s['sport']}"
-                    f"{signals(s)} · Garmin: {', '.join(s['garmin_reasons'])}"
+                    f"{signals(s)}{why}"
                 )
         return "\n".join(lines)
 

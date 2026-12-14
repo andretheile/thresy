@@ -194,9 +194,18 @@ JSON with `--json`, and accept days as `YYYY-MM-DD`, `today`, `tomorrow`, `yeste
 - **`coach plan`**: `show [this|next|last|DATE] [--weeks N]` puts each day's planned workouts next
   to its activities, with totals and workouts whose day passed unmarked; `add`, `change`, `move`
   (in place while the day is in the future; afterwards the original stays as `moved` and a copy
-  carries on), `done` (links the day's only unlinked run, or `--activity ID`), `skip`, `link`,
-  `delete`. `target` holds `distance_km`, `duration_min`, `pace`, `hr`, `ascent_m`, plus `note`
-  and the `moved_from`/`moved_to` bookkeeping; `--target-json` adds other keys.
+  carries on), `done` (links the day's only unlinked session of the workout's sport, or
+  `--activity ID`, or a logged session with `--manual ID`), `skip`, `link`, `delete`. Every
+  workout has a sport (`--sport`, default run; kind `strength` defaults to strength, `cross` to
+  other); the kinds hold for every sport, `endurance` and `technique` included. `target` holds
+  `distance_km`, `duration_min`, `pace`, `hr`, `ascent_m`, plus `note` and the
+  `moved_from`/`moved_to` bookkeeping; `--target-json` adds other keys.
+- **`coach manual`** (`thresy.tools.manual_cli`, mounted next to them; writes
+  `manual_sessions`): `add SPORT DURATION [--kind] [--date] [--time] [--rpe] [--distance]
+  [--note]` stores a session the watch did not record (`90min`, `1:30`, `45`; future dates,
+  unknown sports and RPE outside 1-10 exit with code 2), `list [--days N]`, `change ID`,
+  `delete ID`. The load group, the hard-session rules and the recovery evaluations count these
+  sessions (docs/analysis/load.md, docs/analysis.md "Hard sessions").
 - **`coach races`**: `list` (upcoming plus the last 60 days, or `--upcoming`, `--past`, `--all`),
   `show`, `add` (duplicates by date and name are refused), `change` (`--add-note` appends a dated
   line), `result` (`--time` with `--source official|reported`, otherwise the linked activity's

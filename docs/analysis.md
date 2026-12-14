@@ -17,7 +17,7 @@ Every evaluation is listed in a **catalog** with the question it answers
 | load | `load`, `weeks`, `months`, `distribution`, `consistency`, `adherence`, `quality`, `taper` | [analysis/load.md](analysis/load.md) |
 | fitness | `bests`, `records`, `predict`, `efficiency`, `heat`, `terrain`, `fitness`, `thresholds-estimate`, `race-review`, `route find`, `route compare`, `grades`, `segments …` | [analysis/fitness.md](analysis/fitness.md) |
 | sport | `power-curve`, `ride-climbs`, `cadence`, `indoor-outdoor`, `swim`, `swim-trend`, `css` | [analysis/sport.md](analysis/sport.md) |
-| helpers | `list`, `catalog`, `coach athlete thresholds`, `coach athlete cycle` ([analysis/recovery.md](analysis/recovery.md#cycle)), `coach athlete log` ([analysis/recovery.md](analysis/recovery.md#lifestyle)), `coach schema`, `coach sql`, `coach chat search`, `coach plan show`, `coach weather`, `coach sync feeds`, `coach sync feed` | this file, [bridge.md](bridge.md#tools-the-agent-runs), [workspace.md](workspace.md#the-planning-tools), [sync.md](sync.md#garmin-feeds) |
+| helpers | `list`, `catalog`, `coach athlete thresholds`, `coach athlete cycle` ([analysis/recovery.md](analysis/recovery.md#cycle)), `coach athlete log` ([analysis/recovery.md](analysis/recovery.md#lifestyle)), `coach manual` ([analysis/load.md](analysis/load.md), logged sessions), `coach schema`, `coach sql`, `coach chat search`, `coach plan show`, `coach weather`, `coach sync feeds`, `coach sync feed` | this file, [bridge.md](bridge.md#tools-the-agent-runs), [workspace.md](workspace.md#the-planning-tools), [sync.md](sync.md#garmin-feeds) |
 
 Conventions shared by every command:
 
@@ -198,17 +198,18 @@ share per zone of a series (seconds per sample, missing values counted apart).
 ## Hard sessions
 
 `hrv`, `readiness`, `quality` and `load` count hard sessions by the same rules
-(`thresy.analysis.hard`). A *session* is an activity, a planned workout marked done without an
-activity, or a race run without an activity. Each is typed `hard`, `long` or `easy`, with
-`source` and `reasons`, by the first rule that applies:
+(`thresy.analysis.hard`). A *session* is an activity, a session the athlete logged without a
+watch (`coach manual`, table `manual_sessions`), a planned workout marked done without either,
+or a race run without an activity. Each is typed `hard`, `long` or `easy`, with `source` and
+`reasons`, by the first rule that applies:
 
 1. **Race** (`source: race`, reason `race`): a race in `races` with status `done` or `dnf`, or
-   with an activity linked. It makes the linked activity hard, else the activity of the race's
-   date whose distance is closest to the race's (the longest when the race has no distance),
-   else it counts on its own.
-2. **Plan** (`source: plan`, reason `plan:<kind>`): an activity matched to a planned workout
-   (as [`adherence`](analysis/load.md#adherence) matches: linked, or the only free run of the
-   day) takes the workout's kind: hard for `threshold`, `intervals`, `hills`, `tempo`,
+   with an activity linked. It makes the linked activity hard, else the activity or logged
+   session of the race's date whose distance is closest to the race's (the longest when the
+   race has no distance), else it counts on its own.
+2. **Plan** (`source: plan`, reason `plan:<kind>`): an activity or logged session matched to a
+   planned workout (as [`adherence`](analysis/load.md#adherence) matches: linked, or the only
+   free session of the workout's sport that day) takes the workout's kind: hard for `threshold`, `intervals`, `hills`, `tempo`,
    `fartlek` and `race` (`HARD_KINDS`), long for `long`, easy for every other kind, whatever
    Garmin says: the plan said what the session was for. A workout of a hard kind or `long`
    marked done without an activity counts too.
@@ -231,6 +232,16 @@ activity, or a race run without an activity. Each is typed `hard`, `long` or `ea
    still counts; all sports together, so that a sport with low loads is not judged against
    itself alone. A session that was big and intense is hard and carries both reasons.
    Otherwise the activity is easy (`source: none`).
+4. **RPE** (`source: manual`) for a logged session without a planned workout: hard with
+   reason `rpe` when the athlete rated it RPE 7 or more (`HARD_RPE`), else easy. An unrated
+   logged session is easy (`source: none`): without a rating nothing says it was hard. The
+   scale is the session RPE of Foster et al. 2001 (*A new approach to monitoring exercise
+   training*, J Strength Cond Res 15(1):109-115): Borg's CR-10, rated for the whole session
+   about 30 minutes after it, where 5 is "hard" and 7 "very hard". The cut at 7 ("very hard"
+   or more) is this project's choice, not a published one; the rating is the only intensity
+   signal a session without heart rate has. A logged session has no
+   Garmin numbers and no load, so it is never long by `load_top_decile`; its time and
+   session RPE load count in the load group ([logged sessions](analysis/load.md)).
 
 **Aerobic training effect is no signal.** Garmin's aerobic training effect rises with the
 duration of a session, so steady runs and long runs reach the values of hard ones: on real
@@ -239,8 +250,10 @@ data a rule of aerobic TE ≥ 3.5 made close to half of all runs hard, where a p
 
 **Garmin reasons for every activity.** Each session with an activity carries
 `garmin_reasons`, the reasons rule 3 finds whatever rule typed it, with `z45_min` (minutes in
-zones 4 and 5) and `te_label`. A planned easy session with an intensity signal stays easy (the
-plan decides the type) and is marked `harder_than_planned`.
+zones 4 and 5) and `te_label`. A logged session carries `manual_id`, `rpe` and `srpe_load`,
+and its RPE of 7 or more is an intensity signal (reason `rpe`) like Garmin's. A planned easy
+session with an intensity signal stays easy (the plan decides the type) and is marked
+`harder_than_planned`.
 
 **Two questions from one classification.** `quality` and `load` ask *which sessions were
 meant to be hard*: they count the types above. `hrv` and `readiness` ask *which days strained
@@ -249,12 +262,14 @@ typed hard or long, is a race, or has Garmin reasons, an intensity signal or
 `load_top_decile`, whatever the plan said. So a planned long run counts, and so does a planned
 easy run that was run hard. Each such day has a `type` (`hard` with a race, a hard session or
 an intensity signal, else `long`), its `reasons` (`race` first: `race`, `plan:<kind>`,
-`zones_4_5`, `anaerobic_te`, `garmin_label`, `load_top_decile`), the race name, the planned
-kinds typed hard or long, the activity ids and the day's largest training load.
+`zones_4_5`, `anaerobic_te`, `garmin_label`, `load_top_decile`, `rpe`), the race name, the
+planned kinds typed hard or long, the activity ids, the day's largest training load, and the
+logged sessions that strained (`manual_ids`) with their highest `rpe`.
 
 The training effects come from the summary columns, else from Garmin's summary in `raw`
 (`aerobicTrainingEffect`, `anaerobicTrainingEffect`); the zone times and the label from `raw`.
-Sessions without an activity count under every `--sport`. The thresholds are this project's
+Planned workouts and races without an activity or logged session count under every `--sport`;
+a logged session counts under its sport. The thresholds are this project's
 choices, not Garmin's; the JSON repeats them under `rules`.
 
 ## Output conventions

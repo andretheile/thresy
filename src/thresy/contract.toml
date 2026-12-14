@@ -74,7 +74,7 @@ views = [
     "runs",         # activities WHERE is_run + distance_km, pace_s_per_km, formatted pace
     "shoes",        # gear WHERE type is shoes + max_distance_km, total_distance_km
     "wellness",     # wellness_daily without raw JSONB payloads + sleep_h
-    "training_log", # one row per activity of every sport (sport family, distance_km, load, power), no personal columns
+    "training_log", # one row per session of every sport (sport family, distance_km, load, power), no personal columns; manual sessions too (source = 'manual')
     "bikes",        # gear WHERE type is a bike + max_distance_km, total_distance_km (same columns as shoes)
 ]
 # Underlying tables (dashboards should prefer the views above where available).
@@ -91,6 +91,7 @@ tables = [
     "personal_records", # Garmin personal records (key, label, value, date, activity_id)
     "athlete_thresholds", # dated reference values (sport, metric, value, valid_from, source, note): max_hr, resting_hr, lthr, threshold pace, ftp_w, ...; the value for a day is the newest valid_from <= day, the sport's own row before sport NULL (personal)
     "cycle_log",        # period starts and ends the athlete reports (date, kind: period_start | period_end | none, note); written only while COACH_CYCLE_TRACKING is on (personal, special-category)
+    "manual_sessions",  # sessions the watch did not record, as the athlete reported them (date, start_time, sport, kind, duration_s, distance_m, rpe 1-10, note); counted by the load evaluations, never in Garmin's training_load (personal)
     "lifestyle_log",    # what the athlete reports about an evening (date = the evening, kind: alcohol | late_meal | heavy_meal | caffeine_late | stress | travel | short_night_planned | other, amount, time, note); written only while COACH_LIFESTYLE_TRACKING is on (personal)
     "garmin_payloads",  # raw Garmin feed payloads (feed, key, day, activity_id, raw jsonb, fetched_at, changed_at): training status, readiness, stress, ...; identity fields removed, shapes as Garmin sends them (personal)
     "sync_state",       # JSONB bookkeeping (sync_status, garmin_auth, backfill progress, garmin_feeds)
@@ -172,8 +173,13 @@ wellness = [
 ]
 # One row per activity of every sport. No personal columns: no name, location, coordinates,
 # file path or raw payload. `sport` is the family (run, ride, swim, walk, ski, row, paddle,
-# climb, strength, cardio, mobility, multisport, other); `type` is Garmin's type key. A later
-# release may add rows that do not come from Garmin (`source` tells), with these same columns.
+# climb, strength, cardio, mobility, multisport, other); `type` is Garmin's type key.
+# Added in 0.3.0 (migration 0011), without changing the columns above or the rows of
+# activities: rows for the sessions the athlete reported without a watch (`manual_sessions`).
+# Such a row has `source` = 'manual', `manual_id` set and `id` NULL (no Garmin id); `type` is
+# the kind the athlete named (else the sport), start_utc, moving_s and every Garmin measure are
+# NULL. `rpe` is the session RPE (1-10) and `srpe_load` RPE x minutes (Foster et al. 2001), both
+# NULL for activities. Do not add srpe_load to training_load: they are different scales.
 training_log = [
     "id",
     "start_utc",
@@ -197,6 +203,9 @@ training_log = [
     "calories",
     "has_records",
     "source",
+    "manual_id", # manual_sessions.id; NULL for activities (0.3.0)
+    "rpe",       # session RPE 1-10 of a manual session; NULL for activities (0.3.0)
+    "srpe_load", # RPE x minutes of a manual session; NULL for activities (0.3.0)
 ]
 # Like `shoes`: `name` and `notes` are the athlete's own words about their gear.
 bikes = [

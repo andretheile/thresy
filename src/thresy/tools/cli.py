@@ -191,7 +191,8 @@ SQL_HELP = _help(
     pace), activity_laps, activity_records (per-second samples: many rows, aggregate them),
     gear (and the view shoes), activity_gear, wellness_daily (and the view wellness; one row
     per wake_date: sleep, HRV, resting HR, steps), hrv_readings, sleep_levels, personal_records,
-    planned_workouts, races, segments, segment_efforts, messages (the chat log), agent_runs.""",
+    planned_workouts, manual_sessions (sessions logged without a watch), races, segments,
+    segment_efforts, messages (the chat log), agent_runs.""",
     """Timestamps are UTC (timestamptz); columns ending in _local are local time. Last night is
     the wellness_daily row whose wake_date is today's local date.""",
     """Only the first --limit rows are printed, with a note when there were more; aggregate in
@@ -400,3 +401,8 @@ app.registered_groups.extend(_athlete.app.registered_groups)
 from thresy.tools import route_cli as _route  # noqa: E402
 
 app.registered_groups.extend(_route.app.registered_groups)
+
+# coach manual add|list|change|delete (thresy.tools.manual_cli)
+from thresy.tools import manual_cli as _manual  # noqa: E402
+
+app.registered_groups.extend(_manual.app.registered_groups)

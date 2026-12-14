@@ -4,8 +4,10 @@ For every calendar month of the last N years (the current month up to today): ac
 distance, time (moving time, else timer duration), ascent and Garmin's training load, in total
 and per sport, against the same month a year earlier (for the current month: the same days of
 that month). Then the totals per calendar year, and the year to date against the same period
-last year. Aggregated in SQL per month and sport. Definitions: docs/analysis/load.md#months.
-Standard library and psycopg only.
+last year. Aggregated in SQL per month and sport. Sessions the athlete logged without a watch
+count as activities without Garmin numbers, with their session RPE load in ``srpe_load``
+(:mod:`thresy.analysis.load_common`). Definitions: docs/analysis/load.md#months. Standard
+library and psycopg only.
 """
 
 from __future__ import annotations
@@ -16,7 +18,14 @@ from typing import Any
 
 from psycopg.rows import dict_row
 
-from thresy.analysis.load_common import TOTALS_SQL, Conn, add_totals, empty_totals, totals
+from thresy.analysis.load_common import (
+    TOTALS_SQL,
+    Conn,
+    add_totals,
+    empty_totals,
+    manual_totals,
+    totals,
+)
 from thresy.analysis.periods import change_pct, month_end, same_day_last_year
 from thresy.analysis.shared import sport_clause, sports_label
 
@@ -40,6 +49,10 @@ def _by_month(
     out: dict[date, dict[str, dict[str, Any]]] = {}
     for r in rows:
         out.setdefault(r["month"], {})[r["sport"]] = totals(r)
+    by_month = (("date_trunc('month', date)::date", "month"), ("sport", "sport"))
+    for r in manual_totals(conn, start, end, sports, by_month):
+        month = out.setdefault(r["month"], {})
+        month[r["sport"]] = add_totals(month.get(r["sport"], empty_totals()), totals(r))
     return out
 
 
@@ -52,7 +65,10 @@ def period(conn: Conn, start: date, end: date, sports: Sequence[str] | None) -> 
                  WHERE local_date BETWEEN %s AND %s AND {where} GROUP BY sport""",
             [start, end, *params],
         ).fetchall()
-    return _combine({r["sport"]: totals(r) for r in rows}, start, end)
+    per_sport = {r["sport"]: totals(r) for r in rows}
+    for r in manual_totals(conn, start, end, sports, (("sport", "sport"),)):
+        per_sport[r["sport"]] = add_totals(per_sport.get(r["sport"], empty_totals()), totals(r))
+    return _combine(per_sport, start, end)
 
 
 def _combine(per_sport: dict[str, dict[str, Any]], start: date, end: date) -> dict[str, Any]:

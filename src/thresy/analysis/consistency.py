@@ -4,8 +4,10 @@ Over the N local days ending with the end date: the days with at least one activ
 days) and those without (rest days), the longest run of rest days (gap) and of training days
 (streak), the current streak and the days since the last activity, and when the athlete trains:
 per weekday and per time of day of the local start. In total and per sport. One row per
-activity is read (summary columns only). Definitions: docs/analysis/load.md#consistency.
-Standard library and psycopg only.
+activity is read (summary columns only). A session the athlete logged without a watch
+(``manual_sessions``) counts as an activity of its sport on its date, and its start counts
+where the athlete gave one; ``manual_sessions`` says how many were logged. Definitions:
+docs/analysis/load.md#consistency. Standard library and psycopg only.
 """
 
 from __future__ import annotations
@@ -106,6 +108,7 @@ def _summary(rows: Iterable[dict[str, Any]], start: date, end: date) -> dict[str
     median = statistics.median(minutes) if minutes else None
     return {
         "activities": len(rows),
+        "manual_sessions": sum(bool(r.get("manual")) for r in rows),
         "days": n_days,
         "training_days": len(active),
         "rest_days": n_days - len(active),
@@ -137,6 +140,13 @@ def consistency(
             f"""SELECT local_date, start_local, sport, {TIME_SQL} AS time_s
                   FROM activities WHERE local_date BETWEEN %s AND %s AND {where}
                  ORDER BY start_utc NULLS LAST, id""",
+            [start, end, *params],
+        ).fetchall()
+        rows += cur.execute(
+            f"""SELECT date AS local_date, date + start_time AS start_local, sport,
+                       duration_s::float8 AS time_s, true AS manual
+                  FROM manual_sessions WHERE date BETWEEN %s AND %s AND {where}
+                 ORDER BY date, start_time NULLS LAST, id""",
             [start, end, *params],
         ).fetchall()
     per_sport: dict[str, list[dict[str, Any]]] = {}

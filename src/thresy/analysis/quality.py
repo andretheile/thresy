@@ -6,7 +6,9 @@ Garmin's intensity signals, and its load for a long one), and says where its typ
 planned easy session with an intensity signal is ``harder_than_planned``. The number of hard
 sessions in the last 7 days is put against the same count of every 7-day window of the year
 before, judged by the same rules (``own_history``), and the first session's distance to the
-one before is measured across the start of the period. Summary columns only. Definitions:
+one before is measured across the start of the period. Sessions the athlete logged without a
+watch count too: hard when rated RPE 7 or more, unless a planned workout says otherwise.
+Summary columns only. Definitions:
 docs/analysis/load.md#quality and docs/analysis.md#hard-sessions. Standard library and psycopg
 only.
 """
@@ -39,13 +41,19 @@ def _history(
 ) -> dict[str, Any]:
     """The hard sessions of the last :data:`SHORT_DAYS` days against the same count of every
     such window that ended in the :data:`HISTORY_DAYS` days before ``end`` and does not reach
-    before the first activity of the selection."""
+    before the first activity or logged session of the selection."""
     where, params = sport_clause(sports)
     row = conn.execute(
         f"SELECT min(local_date) AS d FROM activities WHERE local_date <= %s AND {where}",
         [end, *params],
     ).fetchone()
     first = row["d"] if row else None
+    logged = conn.execute(
+        f"SELECT min(date) AS d FROM manual_sessions WHERE date <= %s AND {where}",
+        [end, *params],
+    ).fetchone()
+    if logged and logged["d"] is not None and (first is None or logged["d"] < first):
+        first = logged["d"]
     series: list[float] = []
     if first is not None:
         hard_days = [s["date"] for s in key if s["type"] == "hard"]

@@ -1,0 +1,19 @@
+week from         plan  done  skip  miss  open  extra  km done/plan  h done/plan  done %
+2025-05-12 (W20)     6     5     1     0     0      2  102/50        6.6/4.8          83
+2025-05-19 (W21)     6     5     1     0     0      1  102/50        6.6/4.8          83
+2025-05-26 (W22)     6     5     1     0     0      2  102/50        6.6/4.8          83
+2025-06-02 (W23)     8     6     0     2     0      2  110/67        7.3/5.5          75
+2025-06-09 (W24)     6     6     0     0     0      1  110/50        7.3/5.5         100
+2025-06-16 (W25)     5     2     0     0     3      1  20/57         1.8/0.8         100
+all                 37    29     3     2     3      9  546/324       36.2/26.0        85
+
+kind       plan  done  skip  miss  open
+cross         5     5     0     0     0
+easy         13     9     3     1     0
+intervals     5     5     0     0     0
+long          6     5     0     0     1
+strength      6     5     0     0     1
+tempo         1     0     0     1     0
+threshold     1     0     0     0     1
+missed: #43 2025-06-04 tempo: Tempo on a rest day
+unclear: #44 2025-06-08 Easy, which run?: several runs that day (30001, 30002); link one with coach plan done --activity ID

@@ -1,0 +1,5 @@
+night with wake date 2025-06-18: 22:00-05:10 · sleep 7:10:00 · score 80 · deep 0:00, light 7:10:00, REM 0:00, awake 0:00
+Garmin HRV 62 ms (BALANCED, 7-day 58, balanced 50-70) · resting HR 51
+HRV readings: 4 · avg all 60.5 · asleep (without 0 awake) 60.5 · first 3 h 60.5 (4 readings)
+min 55 at 23:00 · max 65 at 23:10 · per stage: deep -, light 60.5, rem -, awake -
+awake: none recorded
