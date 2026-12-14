@@ -8,10 +8,12 @@ from datetime import date
 
 import pytest
 
+from tests import garmin_synth as gs
 from tests.analysis.sport_synth import (
     cp_session,
     critical_power_effort,
     ride,
+    steady_rider,
     summary_ride,
 )
 from tests.analysis.synth import Phase, records
@@ -133,7 +135,7 @@ def test_thresholds_estimate_gives_the_same_ftp(conn) -> None:
     curve = ride_power.power_curve(conn, since=SINCE, until=TODAY, today=TODAY)["ftp"]
     estimate = te.estimate(conn, today=TODAY, sport="ride", days=89)
     (ftp,) = estimate["suggestions"]
-    assert {k: v for k, v in ftp.items() if k != "change"} == curve
+    assert {k: v for k, v in ftp.items() if k not in ("change", "garmin_ftp")} == curve
     assert "coach athlete thresholds set ftp_w 253 --sport ride --from 2030-05-01" in ftp["command"]
     assert "alternative: critical power 250 W" in te.format_text(estimate)
 
@@ -190,3 +192,110 @@ def test_a_ride_without_gps_counts_as_indoor(conn) -> None:
     summary_ride(conn, 2, date(2030, 5, 2), type_key="virtual_ride")
     summary_ride(conn, 3, date(2030, 5, 3))
     assert ride_common.is_indoor(conn, 2) is True and ride_common.is_indoor(conn, 3) is False
+
+
+@pytest.mark.db
+def test_a_steady_rider_gets_at_least_the_best_hour(conn) -> None:
+    """Only steady rides: the best hour is close to the best 20 minutes, so 95 % of the 20
+    minutes would fall below a power ridden for an hour."""
+    steady_rider(conn)
+    out = ride_power.power_curve(conn, since=SINCE, until=TODAY, today=TODAY)
+    by = {r["duration_s"]: r["power_w"] for r in out["curve"]}
+    assert (by[1200], by[1800], by[3600]) == (248.0, 246.0, 239.0)
+    ftp = out["ftp"]
+    assert ftp["method"] == "best_60min" and ftp["value"] == 239 and ftp["confidence"] == "low"
+    assert ftp["valid_from"] == date(2030, 5, 20)
+    check = ftp["curve_check"]
+    assert check["hour_above_coggan"] and check["flat_20_30"] and check["share_60min"] == 0.964
+    assert "true FTP is probably higher" in ftp["confidence_note"]
+    assert "the best hour (239 W)" in ftp["confidence_note"]
+    assert [e.get("power_60min_w") for e in ftp["evidence"]] == [239.0, None]
+    assert ftp["evidence"][1]["power_20min_w"] == 248.0
+    assert '--note "the best hour, 239 W on 2030-05-20: at least the FTP"' in ftp["command"]
+    (same,) = te.estimate(conn, today=TODAY, sport="ride", days=89)["suggestions"]
+    assert same["value"] == 239 and same["method"] == "best_60min"
+    text = ride_power.format_text(out)
+    assert "FTP estimate: 239 W (the best hour, at least" in text and "confidence low" in text
+
+
+@pytest.mark.db
+def test_a_flat_curve_from_20_to_30_min_lowers_the_confidence(conn) -> None:
+    phases = [
+        Phase(300, speed=8.0, power=150.0),
+        Phase(1200, speed=9.0, power=250.0),
+        Phase(600, speed=9.0, power=246.0),  # 30 min: 248.7 W, 99.5 % of the 20 min
+        Phase(1800, speed=7.0, power=150.0),
+    ]
+    ride(conn, 1, date(2030, 5, 1), phases)
+    ftp = ride_power.ftp_estimate(ride_power.period_curve(conn, SINCE, TODAY))
+    assert ftp["method"] == "coggan_95pct_20min" and ftp["value_w"] == 238
+    assert ftp["confidence"] == "low" and "flat from 20 to 30 min" in ftp["confidence_note"]
+    assert ftp["curve_check"]["flat_20_30"] and not ftp["curve_check"]["hour_above_coggan"]
+
+
+@pytest.mark.db
+def test_an_all_out_profile_keeps_confidence_normal(conn) -> None:
+    """All-out efforts on the critical-power line and an easier hour: 95 % of the 20 min."""
+    ride(conn, 1, date(2030, 5, 1), cp_session())
+    ride(conn, 2, date(2030, 5, 8), [Phase(3900, speed=8.0, power=215.0)])  # 81 % of the 20 min
+    ftp = ride_power.ftp_estimate(ride_power.period_curve(conn, SINCE, TODAY))
+    assert ftp["method"] == "coggan_95pct_20min" and ftp["confidence"] == "normal"
+    assert ftp["value_w"] == 253 and ftp["value_w"] > ftp["best_60min"]["power_w"]
+    check = ftp["curve_check"]
+    assert not check["flat_20_30"] and not check["hour_above_coggan"]
+    assert check["power_60min_w"] == 215.0 and check["share_30min"] < 0.98
+
+
+@pytest.mark.db
+def test_garmins_ftp_beside_the_estimate(conn) -> None:
+    ride(conn, 1, date(2030, 5, 1), cp_session())
+    out = ride_power.power_curve(conn, since=SINCE, until=TODAY, today=TODAY)
+    assert out["garmin_ftp"] is None and "garmin_ftp" not in out["ftp"]
+    gs.put(conn, "cycling_ftp", "current", gs.cycling_ftp(date(2030, 4, 20), 300))
+    out = ride_power.power_curve(conn, since=SINCE, until=TODAY, today=TODAY)
+    g = out["garmin_ftp"]
+    assert g["value_w"] == 300 and g["date"] == date(2030, 4, 20) and g["stale"] is False
+    assert g["vs_estimate_pct"] == round((300 - 253) / 253 * 100, 1)
+    assert out["ftp"]["value"] == 253  # never mixed in
+    text = ride_power.format_text(out)
+    assert "Garmin's estimate: 300 W (2030-04-20), 19 % above this estimate; not part of it" in text
+    (ftp,) = te.estimate(conn, today=TODAY, sport="ride", days=89)["suggestions"]
+    assert ftp["garmin_ftp"] == g
+    assert "Garmin's estimate: 300 W" in te.format_text(
+        te.estimate(conn, today=TODAY, sport="ride", days=89)
+    )
+    stale = {**gs.cycling_ftp(date(2030, 6, 1), 240), "isStale": True}
+    gs.put(conn, "cycling_ftp", "current", stale)
+    g = ride_power.power_curve(conn, since=SINCE, until=TODAY, today=TODAY)["garmin_ftp"]
+    assert g["stale"] is True and g["value_w"] == 240
+    # Garmin's value from after the period's end is not shown for it
+    early = ride_power.power_curve(
+        conn, since=date(2030, 3, 1), until=date(2030, 5, 31), today=TODAY
+    )
+    assert early["garmin_ftp"] is None
+
+
+@pytest.mark.db
+def test_weight_from_a_garmin_weigh_in_unless_one_is_stored(conn) -> None:
+    ride(conn, 1, date(2030, 5, 1), cp_session())
+    day = date(2030, 4, 28)
+    gs.put(conn, "weigh_ins", day.isoformat(), gs.weigh_ins_day(day, [gs.weigh_in(day, 72.5)]),
+           day=day)  # fmt: skip
+    out = ride_power.power_curve(conn, since=SINCE, until=TODAY, today=TODAY)
+    by = {r["duration_s"]: r for r in out["curve"]}
+    assert by[1200]["w_per_kg"] == round(by[1200]["power_w"] / 72.5, 2)
+    # no weigh-in within 30 days of the period's end: the one of the newest best's day
+    assert out["weight"]["date"] == day and "Garmin weigh-in 2030-04-28" in ride_power.format_text(
+        out
+    )
+    assert ride_common.weight_on(conn, date(2030, 5, 1)) == {
+        "weight_kg": 72.5,
+        "source": "garmin_weigh_in",
+        "date": day,
+        "days_away": -3,
+    }
+    assert ride_common.weight_text(ride_common.weight_on(conn, date(2030, 5, 1))) == (
+        "weight 72.5 kg (Garmin weigh-in 2030-04-28)"
+    )
+    th.add(conn, "weight_kg", 70.0, valid_from=date(2029, 1, 1))
+    assert ride_common.weight_on(conn, date(2030, 5, 1))["source"] == "manual"

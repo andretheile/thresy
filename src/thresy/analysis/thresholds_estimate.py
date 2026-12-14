@@ -40,10 +40,12 @@ read on its own (records one activity at a time).
 **FTP** (rides): :func:`thresy.analysis.ride_power.ftp_estimate`, the function ``coach
 analysis power-curve`` shows too: :data:`FTP_SHARE` (95 %) of the best 20-minute power in the
 window (Coggan's 20-minute test) from the rides' records, or Garmin's ``maxAvgPower_1200`` for a
-ride without power in its records; ``low`` confidence when the best 20 minutes fall clearly short
-of what the 3-15 min bests predict (not all-out). Without a 20-minute best, critical power
-(Monod & Scherrer) from the 3-20 min bests, ``low``. The critical power of the 3-20 min bests
-is given with it as the alternative.
+ride without power in its records; never below the best hour (``best_60min`` when the best 60
+minutes reach 95 % of the best 20); ``low`` confidence when the best 20 minutes look not
+all-out (short of what the 3-15 min bests predict, a flat curve from 20 to 30 min, or an hour
+that close). Without a 20-minute best, critical power (Monod & Scherrer) from the 3-20 min
+bests, ``low``. The critical power of the 3-20 min bests is given with it as the alternative,
+and Garmin's own cycling FTP (``garmin_ftp``) beside it, never mixed in.
 
 **CSS** (swims), critical swim speed after Wakayoshi et al. (1992) as coaches use it:
 :func:`thresy.analysis.swim_css.from_bests`, the function ``coach analysis css`` uses without a
@@ -362,27 +364,39 @@ def ftp_suggestion(
 ) -> dict[str, Any] | None:
     """The FTP suggestion from the rides of the window (``curve``: a
     :class:`thresy.analysis.ride_power.Curve` of the same window already computed)."""
-    from thresy.analysis import ride_power
+    from thresy.analysis import ride_common, ride_power
 
     found = ride_power.ftp_estimate(curve or ride_power.period_curve(conn, since, until))
     if found is None:
         return None
     value = found["value_w"]
+
+    def item(best: dict[str, Any], key: str) -> dict[str, Any]:
+        return {
+            "activity_id": best["activity_id"],
+            "local_date": best["local_date"],
+            "name": best["name"],
+            key: best["power_w"],
+            "source": best["source"],
+        }
+
     if found["method"] == ride_power.COGGAN:
         best = found["best_20min"]
         note = f"95 % of the best 20 min, {found['power_20min_w']:.0f} W on {best['local_date']}"
+        evidence = [item({**best, "power_w": found["power_20min_w"]}, "power_20min_w")]
+    elif found["method"] == ride_power.BEST_HOUR:
+        hour = found["best_60min"]
+        note = f"the best hour, {hour['power_w']:.0f} W on {hour['local_date']}: at least the FTP"
         evidence = [
-            {
-                "activity_id": best["activity_id"],
-                "local_date": best["local_date"],
-                "name": best["name"],
-                "power_20min_w": found["power_20min_w"],
-                "source": best["source"],
-            }
+            item(hour, "power_60min_w"),
+            item({**found["best_20min"], "power_w": found["power_20min_w"]}, "power_20min_w"),
         ]
     else:
         note = f"critical power from the 3-20 min bests to {found['valid_from']}, no 20-min best"
         evidence = found["critical_power"]["points"]
+    garmin = ride_common.garmin_ftp(conn, until)
+    if garmin is not None:
+        garmin["vs_estimate_pct"] = round((garmin["value_w"] - value) / value * 100, 1)
     return {
         "metric": "ftp_w",
         "sport": "ride",
@@ -396,6 +410,8 @@ def ftp_suggestion(
         "evidence": evidence,
         "critical_power": found["critical_power"],
         "max_effort_check": found["max_effort_check"],
+        "curve_check": found["curve_check"],
+        "garmin_ftp": garmin,
         "current": _current(conn, "ftp_w", "ride", today),
         "command": _command("ftp_w", str(value), "ride", found["valid_from"], note),
     }
@@ -532,6 +548,10 @@ def format_text(result: dict[str, Any]) -> str:
                 f"  alternative: critical power {cp['cp_w']:.0f} W (Monod & Scherrer, {cp['n']}"
                 " bests of 3-20 min)"
             )
+        if s.get("garmin_ftp"):
+            from thresy.analysis.ride_common import garmin_ftp_text
+
+            lines.append(f"  {garmin_ftp_text(s['garmin_ftp'])}")
         lines.append(f"  {s['command']}")
     rows = [*result["efforts"], *result["bests"]]
     if rows:

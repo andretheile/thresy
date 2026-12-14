@@ -7,6 +7,14 @@ of 0.2.0 (in lists the same items in the same order); the only keys it may add a
 :data:`NEW_KEYS`, the additive keys of 0.3.0 for sessions logged without a watch
 (``coach manual``) and the sport of planned workouts.
 
+One change is deliberate (:data:`CHANGED_ON_PURPOSE`), the CHANGELOG entry under
+"[Unreleased]", "Changed": "`coach analysis readiness --json`: `garmin_readiness` replaces
+`garmin` (always null) and `garmin_note`; the text's last line shows Garmin's readiness or
+"none stored for DATE"". 0.2.0 said Garmin's readiness was not read yet; 0.3.0 reads it. So the
+readiness JSON may lose ``garmin`` and ``garmin_note`` and gain ``garmin_readiness`` (null here:
+the history has no Garmin payloads), and its text may differ in its last line only, the
+"Garmin training readiness" line. Every other line, key and command stays strict.
+
 To write the files again from 0.2.0 (only when an output of 0.2.0 is meant to change, and then
 from the release that changes it)::
 
@@ -52,6 +60,20 @@ NEW_KEYS = frozenset(
     }
 )
 """Keys 0.3.0 may add to an object of 0.2.0's JSON."""
+CHANGED_ON_PURPOSE: dict[str, dict[str, Any]] = {
+    "readiness": {
+        "json": frozenset(
+            {"$.garmin: missing", "$.garmin_note: missing", "$.garmin_readiness: new key"}
+        ),
+        "last_line": (
+            "Garmin training readiness: not read yet",
+            f"Garmin training readiness: none stored for {TODAY}",
+        ),
+    },
+}
+"""The one deliberate change against 0.2.0 (see the module docstring): per command, the JSON
+differences allowed (each exactly as :func:`_same` reports it) and the last text line of 0.2.0
+with the line that replaces it. Nothing else of these commands may differ."""
 VOLATILE = frozenset({"created_at", "updated_at", "sleep_synced_at"})
 """Keys whose values are the time the test ran: left out of the comparison."""
 
@@ -214,11 +236,44 @@ def test_every_output_is_that_of_020(outputs) -> None:
     problems = []
     for name, (text, data) in outputs.items():
         golden_text = (GOLDEN / f"{name}.txt").read_text()
+        changed = CHANGED_ON_PURPOSE.get(name)
+        if changed is not None:
+            golden_text = _replace_last_line(golden_text, *changed["last_line"])
         if text != golden_text:
             problems.append(f"{name}: the text differs from 0.2.0")
         golden = _drop_volatile(json.loads((GOLDEN / f"{name}.json").read_text()))
-        problems += [f"{name}: {p}" for p in _same(golden, _drop_volatile(data))]
+        found = _same(golden, _drop_volatile(data))
+        if changed is not None:
+            allowed = changed["json"]
+            problems += [f"{name}: {p}: expected" for p in sorted(allowed) if p not in found]
+            found = [p for p in found if p not in allowed]
+        problems += [f"{name}: {p}" for p in found]
     assert not problems, "\n".join(problems)
+
+
+def _replace_last_line(text: str, old: str, new: str) -> str:
+    """``text`` with its last line, which must be ``old``, replaced by ``new``."""
+    lines = text.split("\n")
+    assert lines[-1] == "" and lines[-2] == old, f"the golden file does not end with {old!r}"
+    return "\n".join([*lines[:-2], new, ""])
+
+
+def test_the_readiness_exception_is_only_the_garmin_line(outputs) -> None:
+    """The exception of :data:`CHANGED_ON_PURPOSE`: everything of readiness before its last
+    line is 0.2.0's, the new key holds nothing without Garmin payloads, and the three keys are
+    the only JSON differences."""
+    if WRITE:
+        pytest.skip("golden files written")
+    text, data = outputs["readiness"]
+    golden_text = (GOLDEN / "readiness.txt").read_text()
+    assert text.split("\n")[:-2] == golden_text.split("\n")[:-2]
+    assert text.split("\n")[-2] == f"Garmin training readiness: none stored for {TODAY}"
+    assert data["garmin_readiness"] is None
+    golden = _drop_volatile(json.loads((GOLDEN / "readiness.json").read_text()))
+    assert sorted(_same(golden, _drop_volatile(data))) == sorted(
+        CHANGED_ON_PURPOSE["readiness"]["json"]
+    )
+    assert set(CHANGED_ON_PURPOSE) == {"readiness"}
 
 
 def test_the_history_reaches_every_part_of_the_outputs(outputs) -> None:

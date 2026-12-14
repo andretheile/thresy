@@ -25,9 +25,10 @@ without a single GPS position (a trainer or rollers recorded as an ordinary ride
 ride recorded with GPS switched off therefore counts as indoor.
 
 **Weight.** W/kg uses the `weight_kg` stored with `coach athlete thresholds set weight_kg 72
---from 2030-01-01` that is in force on the day of the effort. Garmin's weigh-ins and user
-profile are kept raw and not read; without a stored weight the W/kg values are left out
-(`w_per_kg` is null).
+--from 2030-01-01` that is in force on the day of the effort; without one, Garmin's weigh-in
+nearest to that day within 30 days ([`body_weight`](../garmin-views.md#body_weight)), named as
+such ("weight 72 kg (Garmin weigh-in 2030-06-01)", `source` `garmin_weigh_in` with its `date`).
+The stored value wins. Without either the W/kg values are left out (`w_per_kg` is null).
 
 ## `power-curve`
 
@@ -62,21 +63,40 @@ fall with duration as maximal efforts do (one steady ride set them all): then th
 
 **FTP estimate** (`ftp`), the same function as
 [`thresholds-estimate --sport ride`](fitness.md#thresholds-estimate), so the two always agree for
-the same window:
+the same window. Allen & Coggan (*Training and Racing with a Power Meter*) define FTP as the
+highest power a rider can hold for about an hour; the 20-minute test estimates it.
 
-- `coggan_95pct_20min`: 95 % of the best 20-minute power (Allen & Coggan, *Training and Racing
-  with a Power Meter*: the 20-minute test). It needs a maximal effort of 20 minutes or more. The
-  check (`max_effort_check`): CP and W' fitted to the 3 to 15 min bests predict a 20-minute
-  power; a best 20 minutes below 90 % of that was probably not all-out, and the confidence is
-  `low` (the FTP is then too low). With fewer than three shorter bests there is nothing to
-  check and the confidence stays `normal`.
+- `coggan_95pct_20min`: 95 % of the best 20-minute power (Allen & Coggan's 20-minute test). It
+  needs a maximal effort of 20 minutes or more, so the confidence is `normal` only when the best
+  20 minutes look all-out. It is `low` (the FTP is then too low; a 20-minute test settles it)
+  when
+  - the best 20 minutes fall below 90 % of the 20-minute power that CP and W' fitted to the 3
+    to 15 min bests predict (`max_effort_check`), or
+  - the curve is flat from 20 to 30 minutes: the best 30 minutes are within 2 % of the best 20
+    (`curve_check.flat_20_30`), or
+  - the best hour comes close, as below (`curve_check.hour_above_coggan`).
+
+  With fewer than three shorter bests and a falling curve the confidence stays `normal`.
+- `best_60min`: **never below the best hour.** A power ridden for an hour is a lower bound of
+  the FTP. When the best 60 minutes are at least 95 % of the best 20 (so at least what 95 % of
+  the 20 minutes gives), the 20 minutes were not all-out: the estimate is the best hour itself
+  ("the best hour, at least"), confidence `low`, and the true FTP is probably higher.
 - `critical_power`: without a 20-minute best, CP from the 3 to 20 min bests, confidence `low`
   (the model is extrapolated; a 20-minute test settles it).
 - `critical_power` (the fit of all 3 to 20 min bests) is always shown next to it as the
   alternative; CP tends to lie a little above the FTP.
 
+The 90 %, 2 % and 95 % limits are this project's own plausibility checks, not published rules.
+`curve_check` gives the 30- and 60-minute bests and their shares of the best 20.
+
 The value in force (`current`) and the command that would store the estimate (`command`, with
 `--source estimate`) come with it. **Nothing is stored.**
+
+**Garmin's FTP** (`garmin_ftp`, null when none): Garmin's own cycling FTP from
+[`garmin_thresholds`](../garmin-views.md#garmin_thresholds), the newest dated on or before the
+period's last day, with its `date`, `stale` (Garmin's own flag) and `vs_estimate_pct` (against
+thresy's estimate). It is Garmin's estimate by its own model, shown beside thresy's and never
+mixed into it, as [`predict`](fitness.md#predict) shows Garmin's prediction.
 
 ## `ride-climbs`
 
