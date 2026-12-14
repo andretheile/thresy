@@ -108,6 +108,7 @@ it the bridge passes exactly:
 | `COACH_LANGUAGE`, `COACH_NAME` | as configured |
 | `COACH_HOME_LOCATION` | as configured, if set (the default place of `coach weather`) |
 | `COACH_ATHLETE_SEX` | as configured, if set (`m` or `f`: the default of `coach analysis effort --sex`) |
+| `COACH_SPORTS`, `COACH_DEBRIEF_SPORTS` | the sport families in force, always set (`run` unless configured; the debriefed ones default to `COACH_SPORTS`): the brief names the sports the coach coaches |
 | `COACH_CYCLE_TRACKING`, `COACH_LIFESTYLE_TRACKING` | `true` or `false`, always set, so that a `.env` file in the workspace cannot switch one on (docs/deploy.md, "Privacy") |
 | `COACH_RUN_ID` | the `agent_runs.id` of this run |
 
@@ -299,8 +300,9 @@ Core settings used: `COACH_DATABASE_URL`, `COACH_DATABASE_URL_RO`, `COACH_AGENT_
 `COACH_RUNNER` (plus the runner's own `COACH_<NAME>_*`), `COACH_TELEGRAM_TOKEN`,
 `COACH_TELEGRAM_CHAT_IDS`, `COACH_HOME_LOCATION` (only handed on to the agent; the setting
 belongs to `coach weather`, `thresy.tools.weather.WeatherSettings`), `COACH_ATHLETE_SEX` (only
-handed on to the agent, for `coach analysis effort`), `COACH_CYCLE_TRACKING` and
-`COACH_LIFESTYLE_TRACKING` (only handed on to the agent). The bridge's own
+handed on to the agent, for `coach analysis effort`), `COACH_SPORTS` (handed on to the agent),
+`COACH_DEBRIEF_SPORTS` (which uploads get a debrief, "Debrief" below; handed on too),
+`COACH_CYCLE_TRACKING` and `COACH_LIFESTYLE_TRACKING` (only handed on to the agent). The bridge's own
 (`thresy.bridge.settings.BridgeSettings`):
 
 | Variable | Default | Meaning |

@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Annotated
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import SecretStr, field_validator
+from pydantic import SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic_settings import (
     BaseSettings,
     NoDecode,
@@ -111,6 +111,16 @@ class Settings(CoachSettings):
     (Banister's TRIMP weights heart rate differently for women and men). Unset or empty: the
     command's own default, ``m``. The bridge hands it to the agent."""
 
+    sports: Annotated[tuple[str, ...], NoDecode] = ("run",)
+    """``COACH_SPORTS``: the sports the coach coaches, a comma list of families of
+    :mod:`thresy.sports` (``run,ride,strength``). Unset or empty: ``run``, a running coach as
+    before. The bridge hands it to the agent, whose brief reads it."""
+
+    debrief_sports: Annotated[tuple[str, ...], NoDecode] = ()
+    """``COACH_DEBRIEF_SPORTS``: the families whose uploads get a debrief from the bridge, a
+    comma list like ``COACH_SPORTS``. Unset or empty: the same as ``COACH_SPORTS``. The bridge
+    hands it to the agent."""
+
     cycle_tracking: bool = False
     """``COACH_CYCLE_TRACKING``: opt in to menstrual-cycle and pregnancy data. Off (the
     default): the sync neither fetches nor stores Garmin's cycle and pregnancy feeds, and the
@@ -171,6 +181,41 @@ class Settings(CoachSettings):
         if text not in ("m", "f"):
             raise ValueError(f"COACH_ATHLETE_SEX must be m or f, not {value!r}")
         return text
+
+    @field_validator("sports", "debrief_sports", mode="before")
+    @classmethod
+    def _check_sports(cls, value: object, info: ValidationInfo) -> object:
+        from thresy.sports import SPORTS
+
+        if value is None:
+            return ()
+        if isinstance(value, str):
+            parts: list[object] = list(value.split(","))
+        elif isinstance(value, list | tuple):
+            parts = list(value)
+        else:
+            return value
+        families: list[str] = []
+        for part in parts:
+            name = str(part).strip().lower()
+            if not name or name in families:
+                continue
+            if name not in SPORTS:
+                env = f"COACH_{info.field_name.upper()}"
+                raise ValueError(
+                    f"{env}: unknown sport {str(part).strip()!r}; use families of"
+                    f" {', '.join(SPORTS)}"
+                )
+            families.append(name)
+        return tuple(families)
+
+    @model_validator(mode="after")
+    def _default_sports(self) -> Settings:
+        if not self.sports:
+            self.sports = ("run",)
+        if not self.debrief_sports:
+            self.debrief_sports = self.sports
+        return self
 
     @field_validator("tz")
     @classmethod

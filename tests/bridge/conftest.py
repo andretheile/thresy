@@ -125,6 +125,8 @@ def make_settings(test_db, tmp_path: Path, **overrides: Any) -> Settings:
         "language": "en",
         "name": "Thresy",
         "athlete_sex": None,  # not from the developer's environment
+        "sports": None,  # run, whatever the developer's environment says
+        "debrief_sports": None,
         "cycle_tracking": False,
         "lifestyle_tracking": False,
         "runner": "fake",

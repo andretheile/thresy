@@ -45,6 +45,8 @@ dotenv_behavior = "reads .env from the working directory by default; set COACH_N
 no_dotenv_env = "COACH_NO_DOTENV"
 optional = [
     { env = "COACH_TZ", default = "UTC", type = "iana_timezone", description = "Athlete IANA time zone (e.g. Europe/Berlin); determines local 'today' for sleep/wellness and activity lookback." },
+    { env = "COACH_SPORTS", default = "run", type = "string", description = "The sports the coach coaches: a comma list of sport families (run, ride, swim, walk, ski, row, paddle, climb, strength, cardio, mobility, multisport, other); an unknown family is a settings error." },
+    { env = "COACH_DEBRIEF_SPORTS", default = "", type = "string", description = "The sport families whose uploads get a debrief from the bridge, a comma list like COACH_SPORTS; unset or empty means the same as COACH_SPORTS." },
     { env = "COACH_ATHLETE_SEX", default = "", type = "string", description = "The athlete's sex, m or f: the default of `coach analysis effort --sex` (Banister's TRIMP weighting); unset or empty means m." },
     { env = "COACH_CYCLE_TRACKING", default = "false", type = "bool", description = "Opt in to menstrual-cycle and pregnancy data (special-category health data): off, the sync neither fetches nor stores the `menstrual` and `pregnancy_summary` feeds, and naming them in COACH_SYNC_FEEDS is a settings error (exit 2)." },
     { env = "COACH_LIFESTYLE_TRACKING", default = "false", type = "bool", description = "Opt in to what the athlete logs about intake: off, the sync neither fetches nor stores the `lifestyle_logging` (alcohol, caffeine), `nutrition_food_log`, `hydration` and `glucose` feeds, and naming them in COACH_SYNC_FEEDS is a settings error (exit 2)." },

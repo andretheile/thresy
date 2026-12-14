@@ -162,6 +162,8 @@ services:
       COACH_NAME: ${COACH_NAME:-Thresy}
       COACH_HOME_LOCATION: # handed to the agent by the bridge (for `coach weather`)
       COACH_ATHLETE_SEX: # m or f, handed to the agent (`coach analysis effort --sex`)
+      COACH_SPORTS: # the sports coached (default run), handed to the agent
+      COACH_DEBRIEF_SPORTS: # the sports debriefed after an upload (default COACH_SPORTS)
       COACH_CYCLE_TRACKING: # opt-in, handed to the agent (docs/deploy.md, "Privacy")
       COACH_LIFESTYLE_TRACKING: # opt-in, handed to the agent (docs/deploy.md, "Privacy")
       # `coach route` (docs/routes.md), handed to the agent by the bridge when set.

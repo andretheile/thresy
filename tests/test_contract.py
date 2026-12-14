@@ -54,6 +54,8 @@ def test_contract_toml_is_valid_and_complete() -> None:
     assert {
         "COACH_TZ",
         "COACH_ATHLETE_SEX",
+        "COACH_SPORTS",
+        "COACH_DEBRIEF_SPORTS",
         "COACH_CYCLE_TRACKING",
         "COACH_LIFESTYLE_TRACKING",
         "COACH_NO_DOTENV",

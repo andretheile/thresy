@@ -72,6 +72,10 @@ They take effect when the database volume is created (step 6); changing them lat
 - `COACH_HOME_LOCATION` for `coach weather`, if you want weather in the briefings.
 - `COACH_ATHLETE_SEX` (`m` or `f`, optional) for the TRIMP weighting of `coach analysis effort`;
   without it the weighting for men is used.
+- `COACH_SPORTS` (optional, default `run`): the sports the coach coaches, for example
+  `run,ride,strength` (families: docs/ARCHITECTURE.md, "Sports"; climbing and mobility are
+  coached with strength). `COACH_DEBRIEF_SPORTS` (default: the same) says which uploads get a
+  debrief.
 - `COACH_CYCLE_TRACKING=true` and `COACH_LIFESTYLE_TRACKING=true` (optional, both off by
   default) only if the athlete wants the coach to see her menstrual cycle, or what she logs
   about alcohol, food and glucose: read "Privacy" below first.
