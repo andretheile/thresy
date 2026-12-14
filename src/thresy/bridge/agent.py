@@ -82,7 +82,8 @@ class RunSpec:
 
     chat_id: str
     trigger: str
-    """``user_message``, ``morning_briefing``, ``post_run`` or several joined by ``+``."""
+    """``user_message``, ``morning_briefing``, ``post_run`` (runs only), ``post_session`` (a
+    debrief with other sports) or several joined by ``+``."""
     tier: ModelTier
     proactive: bool
     build_prompt: Callable[[str | None], str]
@@ -173,6 +174,8 @@ class AgentService:
         one kind of key the agent may hold (docs/ARCHITECTURE.md, principle 7). The opt-in
         settings (``COACH_CYCLE_TRACKING``, ``COACH_LIFESTYLE_TRACKING``) are always set, to
         ``true`` or ``false``, so that a ``.env`` file in the workspace cannot switch one on.
+        ``COACH_SPORTS`` and ``COACH_DEBRIEF_SPORTS`` are always set too, to the families in
+        force (``run`` unless configured), so the brief can name them.
         """
         from thresy.tools.route import agent_route_env
 
@@ -186,6 +189,8 @@ class AgentService:
             "COACH_LANGUAGE": s.language,
             "COACH_NAME": s.name,
             "COACH_RUN_ID": str(run_id),
+            "COACH_SPORTS": ",".join(s.sports),
+            "COACH_DEBRIEF_SPORTS": ",".join(s.debrief_sports),
             # Always explicit, so a .env file in the workspace cannot switch it on.
             "COACH_CYCLE_TRACKING": "true" if s.cycle_tracking else "false",
             "COACH_LIFESTYLE_TRACKING": "true" if s.lifestyle_tracking else "false",

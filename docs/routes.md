@@ -1,7 +1,7 @@
 # Routes (`coach route`)
 
-The coach can plan running routes, read route files the athlete sends and turn a past run into a
-route file. Routes are GPX files in the workspace's `out/`; the athlete imports them into komoot or
+The coach can plan running routes (and with `--sport ride`, `gravel` or `mtb` bike routes), read
+route files the athlete sends and turn a past run into a route file. Routes are GPX files in the workspace's `out/`; the athlete imports them into komoot or
 Garmin Connect themselves. Nothing is written to the database or to any account. The contract is
 in docs/ARCHITECTURE.md, "Routes"; the code in `thresy.tools.route*`.
 
@@ -25,7 +25,8 @@ help texts (`coach route plan --help`) are written for the agent and list every 
   descent reported as unknown, never estimated.
 - **Surface and way type**: the routing service's shares (paved, unpaved, unknown; asphalt,
   gravel, ...; path, track, street, road, ...). GPX files carry no surface; `show` says so.
-- **Familiar**: the share of the route on ground the athlete's recorded runs passed before.
+- **Familiar**: the share of the route on ground the athlete's recorded runs passed before (for a
+  bike route their rides: "ridden before", and `familiar_of: rides` in the JSON).
   Computed locally (below) and never sent anywhere. The picture draws the route solid there and
   dashed on new ground.
 - **Retraced**: the share of the route on ground the route itself covers twice: a point counts
@@ -105,6 +106,27 @@ weightings for foot profiles. They rest on extra data prepared when the routing 
 and its documentation does not say where the hosted service has that data, so they are not
 offered: an option that may silently do nothing would mislead the coach.
 
+### Bike routes
+
+`--sport` says what the route is for: `foot` (the default, everything above), or a bike:
+
+| `--sport` | openrouteservice profile | for |
+|---|---|---|
+| `ride` | `cycling-road` | road bike: paved roads, avoids unpaved ways |
+| `gravel` | `cycling-regular` | the general bike profile, which also takes unpaved roads and tracks; openrouteservice has no gravel profile, so this is the closest |
+| `mtb` | `cycling-mountain` | mountain bike: tracks and paths included |
+
+For a bike route the familiar ground and the usual start come from the athlete's recorded rides
+(sport family `ride`: road, gravel, mountain and indoor rides with positions) instead of runs, the
+words say "ridden before", the picture's legend "Route, ridden before" and "Earlier rides", and
+`activity:ID` with `last` or a date means any activity (give an id to be sure). `--trails` is for
+routes on foot only and is refused with a bike. Elevation, the picture, segments and everything
+else work as on foot; the JSON gains `"sport"` and the text names the ride ("Route candidates for
+a gravel ride: …"). The file names include the sport in their hash, so a bike route never
+overwrites a running route of the same request. openrouteservice's one bike-specific option, a
+steepness difficulty, is not offered. `coach route show FILE --sport ride` reads a bike route the
+athlete sent against their rides.
+
 Files: `out/route-<km>k-<hash>-<n>.gpx` (the hash comes from the request, so asking again
 overwrites, and a different request gets new names), pictures `.png` next to them.
 
@@ -144,8 +166,9 @@ openrouteservice can run as your own container (<https://giscience.github.io/ope
 and no request leaves your network. Set `COACH_ROUTE_URL` to its base URL, the part before `/v2`,
 for example `http://ors:8082/ors` when it runs as service `ors` on a network the bridge shares.
 Building the graph for a region needs several GB of memory and disk, which is why the Thresy
-stack does not include it. Enable the `foot-walking` profile (and `foot-hiking` for `--trails`)
-and elevation in its configuration.
+stack does not include it. Enable the `foot-walking` profile (and `foot-hiking` for `--trails`;
+`cycling-road`, `cycling-regular` and `cycling-mountain` for bike routes) and elevation in its
+configuration.
 
 ## What leaves the machine
 
@@ -197,8 +220,9 @@ map stays readable).
 
 ## History in the database
 
-Known ground is computed in SQL: the positions of runs (not rides) inside the box the routes (with
-`--plot`, the pictures) cover, plus 150 m, reduced to distinct cells of 30 m. Only the cells come
+Known ground is computed in SQL: the positions of runs (for a bike route rides, never both)
+inside the box the routes (with `--plot`, the pictures) cover, plus 150 m, reduced to distinct
+cells of 30 m. Only the cells come
 back to Python, never the samples, because the agent shares the bridge's memory limit. A point of
 a route is familiar when its cell or one of the eight around it is known. The query runs with a
 30 s statement timeout, and with `work_mem` 32 MB and JIT off for its transaction.
@@ -241,14 +265,14 @@ loops of about 5 km with ascent and surface shares, and files under
 ## Limits
 
 - Routes follow map data. Paths can be closed, private, unlit, seasonal or impassable, and the
-  coach says so when it offers a route; the athlete should look at it before running it.
+  coach says so when it offers a route; the athlete should look at it before running or riding it.
 - Round trips and alternative routes are limited to 100 km by the hosted service, routes to 50
-  points. `--distance` takes 0.5 to 100 km.
+  points. `--distance` takes 0.5 to 100 km, for bike routes too.
 - A detour point that lands in water or a field is moved to the nearest path within 1 km by the
   service, which can add a short out-and-back spur: the retraced share shows it.
 - The usual start is the median of start positions, not an address; the service moves it to the
   nearest path (the notes say when that is more than 75 m).
-- Familiarity counts runs only, at a resolution of about 30 to 90 m: a parallel street 50 m away
-  can count as run before.
+- Familiarity counts runs only (rides only for a bike route), at a resolution of about 30 to 90 m:
+  a parallel street 50 m away can count as run before.
 - No Garmin course, no komoot or Strava account: sending a course to Garmin would be an
   `agent_requests` kind with confirmation (docs/ARCHITECTURE.md, "Routes").

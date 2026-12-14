@@ -1,4 +1,6 @@
-"""``coach route``: running routes as GPX files, planned with a routing service or read from a file.
+"""``coach route``: routes as GPX files, planned with a routing service or read from a file.
+
+Routes are on foot (runs, the default) or for a bike (:data:`SPORTS`).
 
 This module holds what every part of the tool shares: the settings, the error type, a route as
 a :class:`Track` (positions with optional elevation), local geometry in metres, and reading and
@@ -43,6 +45,21 @@ PROVIDERS = ("openrouteservice", "none")
 
 MAX_GPX_BYTES = 20 * 1024 * 1024
 MAX_GPX_POINTS = 200_000
+
+FOOT = "foot"
+SPORTS = (FOOT, "ride", "gravel", "mtb")
+"""What a route is for: ``foot`` (running, the default) or a bike: ``ride`` (road), ``gravel``
+or ``mtb``. The provider picks its profile from it; the history (known ground, the usual start)
+is the athlete's runs on foot and their rides for a bike."""
+
+
+def is_bike(sport: str) -> bool:
+    return sport != FOOT
+
+
+def history_of(sport: str) -> str:
+    """Whose ground counts as familiar for a route of ``sport``: ``runs`` or ``rides``."""
+    return "rides" if is_bike(sport) else "runs"
 
 
 class RouteError(RuntimeError):

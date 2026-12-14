@@ -1,23 +1,33 @@
 # The coach workspace
 
 The coding agent runs in a workspace directory: a brief, playbooks, memory files, and two
-folders for files. `workspace/` in the repository is the generic template; a deployment's
+folders for files. `src/thresy/workspace/template/` is the generic template; a deployment's
 workspace volume is seeded from it once (`coach workspace init`) and then belongs to the agent.
 Nothing in the template names an athlete; what belongs to one athlete is seeded from `private/`
 or learned in chat.
+
+The template is package data: it is in the wheel (`pip install thresy`, then `coach workspace
+init` works without a checkout), in an editable install and in the image. `COACH_WORKSPACE_TEMPLATE`
+(or `coach workspace init --template DIR`) points the command at another template, for example a
+copy you adapted.
 
 ```
 AGENTS.md            the brief, loaded into every session (CLAUDE.md contains only @AGENTS.md)
 playbooks/
   chat.md            answering a message                       named by the bridge's chat prompt
   morning-briefing.md                                          named by the briefing prompt
-  post-run.md        debrief after an upload                   named by the debrief prompt
-  week-plan.md       planning a week or block                  read on demand
+  post-session.md    debrief after an upload, any sport        named by the debrief prompt
+  week-plan.md       planning a week or block, several sports  read on demand
   race-prep.md       deciding, preparing, racing, recovering   read on demand
   routes.md          planning a route, reading one sent        read on demand
   onboarding.md      a new athlete with empty memory           read on demand
   scripts.md         writing and keeping analysis scripts      read on demand
   cycle.md           the menstrual cycle (opt-in)              read on demand
+  sports/            one per sport: metrics, thresholds,       read before analysing or
+    run.md           sessions and what to look at, planning,   planning a session of it
+    ride.md          common mistakes (strength.md covers
+    swim.md          climbing and mobility too)
+    strength.md
 memory/              athlete.md, places.md, fitness.md, preferences.md, goals.md, journal.md
 scripts/             analysis scripts the coach keeps (see "Kept analysis scripts")
 out/                 files the agent makes (plots); `coach send` accepts files only from here
@@ -28,12 +38,25 @@ inbox/<date>/        files the athlete sent (the bridge writes them)
 missing (the bridge also creates `out/` and `inbox/` at start), so the template does not ship
 them.
 
+`AGENTS.md`, `CLAUDE.md` and `playbooks/` belong to the template: every `coach workspace init`
+(the bridge runs it at each start) replaces them with the template's version, and removes the
+files a newer template has retired, so a renamed playbook leaves no stale copy the coach might
+still follow. In 0.3.0 `playbooks/post-run.md` became `playbooks/post-session.md`; the first
+start after the upgrade reports `removed  playbooks/post-run.md (retired from the template; now
+playbooks/post-session.md)` (`"removed"` in `--json`). Memory, scripts and everything else the
+agent wrote are never touched.
+
+The coach's sports are `COACH_SPORTS` (`run` unless set; docs/bridge.md). The brief opens with
+them, the debrief and the week plan are written for any of them, and each sport's specifics live
+in its playbook under `playbooks/sports/`; with the default the coach reads as the running coach
+it was.
+
 ## Who reads what
 
 - **`AGENTS.md`** is in the context of every run on every harness (Claude Code through the
   `CLAUDE.md` import, Codex and Cursor natively). Its length is paid on every run, so it holds
   only what every run needs: the situation, how the coach knows things, the judgment calls that
-  go wrong, how it talks, the bridge mechanics, memory and limits (about 2,500 words now). It
+  go wrong, how it talks, the bridge mechanics, memory and limits (about 3,200 words now). It
   explains reasons rather than issuing bare rules, so the coach can apply them to cases they do
   not name.
 - **Playbooks** are read when a prompt names one (`Follow playbooks/chat.md.`) or when the brief
@@ -216,8 +239,8 @@ Real runs use the model subscription, so make each one count and read the transc
 critically: language and register, right night, real numbers, tools used rather than guessed,
 phone length, padding or announcements, and whether memory and the plan were updated correctly.
 
-1. **Scratch workspace outside the repository and not under `/tmp`**: copy `workspace/`, then
-   the seed memory. Claude Code 2.1.327 does not load `CLAUDE.md` from a working directory under
+1. **Scratch workspace outside the repository and not under `/tmp`**: `coach workspace init
+   --workspace <dir>`, then the seed memory. Claude Code 2.1.327 does not load `CLAUDE.md` from a working directory under
    `/tmp` (verified), so a trial there runs without the brief.
 2. **Seed the database** with the seed script and the agent's role; remove the rows afterwards
    with `coach plan delete` / `coach races delete`.
@@ -228,7 +251,7 @@ phone length, padding or announcements, and whether memory and the plan were upd
    `LANG`, `TMPDIR`), with `COACH_CLAUDE_BIN` set and the agent's variables in
    `COACH_CLAUDE_ENV`: `COACH_DATABASE_URL` (the `coach_agent` URL), `COACH_DATABASE_URL_RO`,
    `COACH_DATA_DIR`, `COACH_WORKSPACE_DIR`, `COACH_TZ` and `TZ`, `COACH_LANGUAGE`, `COACH_NAME`,
-   `COACH_RUN_ID`, `COACH_HOME_LOCATION`, `COACH_ATHLETE_SEX` if set, `COACH_CYCLE_TRACKING` and `COACH_LIFESTYLE_TRACKING` (`true` or `false`). Do not run it from inside another Claude Code session
+   `COACH_RUN_ID`, `COACH_HOME_LOCATION`, `COACH_ATHLETE_SEX` if set, `COACH_SPORTS` and `COACH_DEBRIEF_SPORTS` (`run` by default), `COACH_CYCLE_TRACKING` and `COACH_LIFESTYLE_TRACKING` (`true` or `false`). Do not run it from inside another Claude Code session
    without `env -i`: that session's `CLAUDE_*` variables would pass through.
 5. **Read the transcript**: the runner's JSON lines give the final answer and cost; the harness's
    own transcript (for Claude Code `~/.claude/projects/<encoded cwd>/<session id>.jsonl`) shows

@@ -33,7 +33,7 @@ from typing import Any
 
 import numpy as np
 
-from thresy.tools.route import Point, RouteError, project, unproject
+from thresy.tools.route import FOOT, Point, RouteError, project, unproject
 from thresy.tools.route_provider import (
     ORS_DEFAULT_RADIUS_M,
     RoutedPath,
@@ -76,6 +76,8 @@ class PlanRequest:
     candidates: int = 3
     trails: bool = False
     avoid_steps: bool = False
+    sport: str = FOOT
+    """``foot`` or a bike sport (``thresy.tools.route.SPORTS``)."""
     warmup_m: float | None = None
     """Easy running before the first via point (a segment's start): it should come no earlier
     than this far into the route."""
@@ -154,7 +156,7 @@ def first_via_m(path: RoutedPath, point: tuple[float, float]) -> float:
 
 
 def _query(req: PlanRequest, **kw: Any) -> RouteQuery:
-    return RouteQuery(trails=req.trails, avoid_steps=req.avoid_steps, **kw)
+    return RouteQuery(trails=req.trails, avoid_steps=req.avoid_steps, sport=req.sport, **kw)
 
 
 # Round trips -----------------------------------------------------------------------------------

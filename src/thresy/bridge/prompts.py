@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from thresy import sports
+
 NO_REPLY = "NO_REPLY"
 
 LANGUAGE_NAMES = {
@@ -40,7 +42,7 @@ LANGUAGE_NAMES = {
 
 CHAT_PLAYBOOK = "chat.md"
 BRIEFING_PLAYBOOK = "morning-briefing.md"
-DEBRIEF_PLAYBOOK = "post-run.md"
+DEBRIEF_PLAYBOOK = "post-session.md"
 
 BRIEFING_FALLBACK = (
     "There is no playbooks/morning-briefing.md yet: give a short briefing on last night's"
@@ -48,9 +50,27 @@ BRIEFING_FALLBACK = (
     " what today's plan should be."
 )
 DEBRIEF_FALLBACK = (
-    "There is no playbooks/post-run.md yet: give a short debrief of the run compared with"
-    " recent similar runs and the plan."
+    "There is no playbooks/post-session.md yet: give a short debrief of the session compared"
+    " with recent similar sessions of the same sport and the plan."
 )
+
+SESSION_NOUNS: dict[str, tuple[str, str]] = {
+    sports.RUN: ("run", "runs"),
+    sports.RIDE: ("ride", "rides"),
+    sports.SWIM: ("swim", "swims"),
+    sports.WALK: ("walk", "walks"),
+    sports.SKI: ("ski session", "ski sessions"),
+    sports.ROW: ("rowing session", "rowing sessions"),
+    sports.PADDLE: ("paddling session", "paddling sessions"),
+    sports.CLIMB: ("climbing session", "climbing sessions"),
+    sports.STRENGTH: ("strength session", "strength sessions"),
+    sports.CARDIO: ("cardio session", "cardio sessions"),
+    sports.MOBILITY: ("mobility session", "mobility sessions"),
+    sports.MULTISPORT: ("multisport session", "multisport sessions"),
+}
+"""How a debrief prompt names a session of a family (singular, plural); others: session."""
+DEBRIEF_NAMES = {sports.RUN: "post-run", sports.RIDE: "post-ride", sports.SWIM: "post-swim"}
+"""The debrief's name in the trigger line when every session is of one of these families."""
 
 
 def language_name(language: str) -> str:
@@ -250,24 +270,67 @@ def briefing_section(
     return ProactiveSection("morning_briefing", text, BRIEFING_PLAYBOOK, BRIEFING_FALLBACK)
 
 
+def debrief_family(act: dict[str, Any]) -> str:
+    """The sport family of an activity as the bridge has it: its ``sport``, else a run when
+    ``is_run``, else from its Garmin ``type`` (:func:`thresy.sports.sport_of`). Without any of
+    these it counts as a run, as every debrief did before there were others."""
+    sport = act.get("sport")
+    if isinstance(sport, str) and sport in sports.SPORTS:
+        return sport
+    if act.get("is_run"):
+        return sports.RUN
+    if act.get("type"):
+        return sports.sport_of(str(act["type"]))
+    return sports.RUN
+
+
+def debrief_trigger(families: Sequence[str]) -> str:
+    """``post_run`` when every session is a run (as before other sports were debriefed), else
+    ``post_session``: the ``agent_runs.trigger`` of the debrief."""
+    return "post_run" if families and all(f == sports.RUN for f in families) else "post_session"
+
+
+def _noun(family: str, plural: bool = False) -> str:
+    one, many = SESSION_NOUNS.get(family, ("session", "sessions"))
+    return many if plural else one
+
+
+def _described(act: dict[str, Any], family: str) -> str:
+    bits = [str(act.get("type") or family)]
+    if act.get("start_local"):
+        bits.append(f"started {act['start_local']:%Y-%m-%d %H:%M} local")
+    if act.get("distance_m"):
+        metres = float(act["distance_m"])
+        bits.append(f"{metres:.0f} m" if family == sports.SWIM else f"{metres / 1000:.1f} km")
+    elif family != sports.RUN and act.get("duration_s"):
+        bits.append(f"{round(float(act['duration_s']) / 60)} min")
+    return f"activity {act['id']} ({', '.join(bits)})"
+
+
 def debrief_section(env: PromptEnv, activities: Sequence[dict[str, Any]]) -> ProactiveSection:
-    described = []
-    for act in activities:
-        bits = [str(act.get("type") or "run")]
-        if act.get("start_local"):
-            bits.append(f"started {act['start_local']:%Y-%m-%d %H:%M} local")
-        if act.get("distance_m"):
-            bits.append(f"{act['distance_m'] / 1000:.1f} km")
-        described.append(f"activity {act['id']} ({', '.join(bits)})")
+    """The debrief trigger for one or more new activities, naming their sport. Runs alone read
+    as before other sports were debriefed ("post-run debrief. New run uploaded: ...")."""
+    families = [debrief_family(act) for act in activities]
+    described = [_described(act, family) for act, family in zip(activities, families, strict=True)]
+    kinds = list(dict.fromkeys(families))
+    name = DEBRIEF_NAMES.get(kinds[0], "post-session") if len(kinds) == 1 else "post-session"
     if len(described) == 1:
-        text = f"Trigger: post-run debrief. New run uploaded: {described[0]}."
-    else:
+        text = f"Trigger: {name} debrief. New {_noun(kinds[0])} uploaded: {described[0]}."
+    elif len(kinds) == 1:
         text = (
-            "Trigger: post-run debrief. New runs uploaded: "
+            f"Trigger: {name} debrief. New {_noun(kinds[0], plural=True)} uploaded: "
             + "; ".join(described)
             + ". Debrief them in one message."
         )
-    return ProactiveSection("post_run", text, DEBRIEF_PLAYBOOK, DEBRIEF_FALLBACK)
+    else:
+        text = (
+            f"Trigger: {name} debrief. New sessions uploaded: "
+            + "; ".join(
+                f"{_noun(family)} {what}" for family, what in zip(families, described, strict=True)
+            )
+            + ". Debrief them in one message."
+        )
+    return ProactiveSection(debrief_trigger(families), text, DEBRIEF_PLAYBOOK, DEBRIEF_FALLBACK)
 
 
 def proactive_prompt(
@@ -307,7 +370,9 @@ __all__ = [
     "briefing_section",
     "chat_prompt",
     "context_block",
+    "debrief_family",
     "debrief_section",
+    "debrief_trigger",
     "language_name",
     "proactive_prompt",
 ]

@@ -7,7 +7,8 @@ Every measure is computed on the route resampled every :data:`STEP_M` metres:
   counted with a dead band of :data:`ASCENT_DEAD_BAND_M` (``thresy.analysis.data.
   ascent_profile``); missing when the route has no elevation, never estimated;
 * **familiar**: the share of the route on ground the athlete's recorded runs passed before
-  (grid cells, ``thresy.tools.route_history``);
+  (grid cells, ``thresy.tools.route_history``); for a bike route their rides, and the words say
+  "ridden before" (``familiar_of: rides``);
 * **retraced**: the share of the route on ground the route itself covers twice: a point counts
   when the route passes within :data:`RETRACE_TOL_M` of it again at least
   :data:`RETRACE_GAP_M` further along. Both passes count, so a pure there-and-back is 100 % and
@@ -46,6 +47,8 @@ SHAPE_LEVELS = (0.15, 0.5, 0.85)  # retraced share: loop / out-and-back parts / 
 HILL_LEVELS_M_PER_KM = (5.0, 12.0, 25.0)
 HILL_WORDS = ("flat", "gently rolling", "hilly", "very hilly")
 FAMILIAR_LEVELS = (0.1, 0.4, 0.75)
+GROUND_WORDS = {"runs": "run before", "rides": "ridden before"}
+"""How ground the history passed is named, by whose history it is."""
 PAVED_MOSTLY = 0.75
 
 
@@ -218,6 +221,9 @@ def measure(
         report["familiar_km"] = round(_share(familiar) * length / 1000, 2)
         report["known_cells"] = len(known.cells)
         report["_familiar"] = familiar
+        of = getattr(known, "of", "runs")
+        if of != "runs":
+            report["familiar_of"] = of
     report["surface"] = surface_groups(surface)
     report["surface_detail"] = {k: round(v, 3) for k, v in surface.items()} if surface else None
     report["waytype"] = {k: round(v, 3) for k, v in waytype.items()} if waytype else None
@@ -291,17 +297,19 @@ def hill_words(report: dict[str, Any]) -> str:
 def familiar_words(report: dict[str, Any]) -> str | None:
     if "familiar_share" not in report:
         return None
+    of = report.get("familiar_of", "runs")
     if not report.get("known_cells"):
-        return "new ground (no recorded runs in this area)"
+        return f"new ground (no recorded {of} in this area)"
     f = report["familiar_share"]
     level = sum(f >= limit for limit in FAMILIAR_LEVELS)
+    before = GROUND_WORDS[of]
     words = (
         "new ground",
         "mostly new ground",
-        "partly on ground run before",
-        "mostly on ground run before",
+        f"partly on ground {before}",
+        f"mostly on ground {before}",
     )[level]
-    return f"{words} ({_pct(f)} run before)"
+    return f"{words} ({_pct(f)} {before})"
 
 
 def segment_words(report: dict[str, Any]) -> str | None:
@@ -442,7 +450,7 @@ def single_text(report: dict[str, Any]) -> list[str]:
     if "familiar_share" in report:
         lines.append(
             f"familiar: {_pct(report['familiar_share'])} ({report['familiar_km']:.1f} km) on"
-            " ground recorded runs passed before"
+            f" ground recorded {report.get('familiar_of', 'runs')} passed before"
         )
     if report.get("surface"):
         lines.append(f"surface: {surface_words(report)}")

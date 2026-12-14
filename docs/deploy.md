@@ -72,6 +72,10 @@ They take effect when the database volume is created (step 6); changing them lat
 - `COACH_HOME_LOCATION` for `coach weather`, if you want weather in the briefings.
 - `COACH_ATHLETE_SEX` (`m` or `f`, optional) for the TRIMP weighting of `coach analysis effort`;
   without it the weighting for men is used.
+- `COACH_SPORTS` (optional, default `run`): the sports the coach coaches, for example
+  `run,ride,strength` (families: docs/ARCHITECTURE.md, "Sports"; climbing and mobility are
+  coached with strength). `COACH_DEBRIEF_SPORTS` (default: the same) says which uploads get a
+  debrief.
 - `COACH_CYCLE_TRACKING=true` and `COACH_LIFESTYLE_TRACKING=true` (optional, both off by
   default) only if the athlete wants the coach to see her menstrual cycle, or what she logs
   about alcohol, food and glucose: read "Privacy" below first.
@@ -142,8 +146,8 @@ docker compose build
 
 The first build takes several minutes. It compiles the small user-switch helper, installs the
 PostgreSQL 16 client (for backups, from the PostgreSQL project's repository after checking its
-key), the agent CLI (likewise), the Python dependencies from `uv.lock`, and copies the coach
-workspace template (`workspace/`). Check the result:
+key), the agent CLI (likewise), the Python dependencies from `uv.lock`, and the package with the
+coach workspace template (`src/thresy/workspace/template/`). Check the result:
 
 ```sh
 docker compose run --rm --no-deps bridge claude --version     # or codex --version
@@ -293,15 +297,16 @@ and `coach route plan` says what to set.
    `COACH_TELEGRAM_CHAT_IDS=0`, send the bot a message and look for "dropped an update from chat
    <id>" in `docker compose logs bridge`.
 4. Put it into `COACH_TELEGRAM_CHAT_IDS`. Several ids are comma-separated; **the first one
-   receives the proactive messages** (morning briefing, run debriefs, warnings).
+   receives the proactive messages** (morning briefing, debriefs, warnings).
 
 ## 11. The coach workspace and the athlete's memory
 
 The bridge's start script runs `coach workspace init` before the chat loop: on the first start it
 copies the template from the image (`AGENTS.md`, `CLAUDE.md`, `playbooks/`, a `memory/` skeleton,
 `out/`, `inbox/`, an empty `scripts/`) into the `workspace` volume; on later starts it updates
-only `AGENTS.md`, `CLAUDE.md` and `playbooks/` and never touches `memory/`, `scripts/` or
-anything else the agent created.
+only `AGENTS.md`, `CLAUDE.md` and `playbooks/`, removes playbooks the template has retired
+(0.3.0: `playbooks/post-run.md`, now `playbooks/post-session.md`), and never touches `memory/`,
+`scripts/` or anything else the agent created.
 
 The athlete's own memory files (profile, physiology and paces, preferences, goals; written for
 this athlete, never committed) go into `memory/`. Keep them on the server outside git, for

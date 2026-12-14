@@ -15,7 +15,8 @@
 # PG_MAJOR is the PostgreSQL major version of the db service (postgres:16-alpine in
 # compose.yml); the backup's pg_dump and pg_restore must have the same one.
 #
-# The build needs the repository's workspace/ directory (the coach workspace template).
+# The coach workspace template is package data (src/thresy/workspace/template), so it comes
+# with src/.
 
 ARG PYTHON_IMAGE=python:3.13-slim-trixie
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.12.0
@@ -43,8 +44,8 @@ COPY pyproject.toml uv.lock .python-version README.md LICENSE ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --extra all --no-install-project
 COPY src ./src
-# Editable install on purpose: the package finds workspace/ next to src/ and compiles sources
-# here because /app is read-only for the users at run time.
+# Editable install, with the sources compiled here because /app is read-only for the users at
+# run time. The workspace template is in src/thresy/workspace/template.
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --extra all \
  && /app/.venv/bin/python -m compileall -q src
@@ -77,10 +78,10 @@ RUN chmod 0755 /usr/local/bin/install-agent \
 
 COPY --from=build /app /app
 COPY docker/bridge-start.sh /usr/local/bin/bridge-start
-# The coach workspace template; `coach workspace init` copies it into the workspace volume.
-COPY workspace /app/workspace
+# The coach workspace template (package data); `coach workspace init` copies it into the
+# workspace volume.
 RUN chmod 0755 /usr/local/bin/bridge-start \
- && chmod -R a+rX,go-w /app/workspace
+ && chmod -R a+rX,go-w /app/src/thresy/workspace/template
 
 # DISABLE_AUTOUPDATER / DISABLE_UPDATES: the agent CLI version is pinned by the image build
 # (compose.yml also passes DISABLE_AUTOUPDATER on to the agent).

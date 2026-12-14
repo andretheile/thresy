@@ -6,8 +6,10 @@ Rules:
   every template file is copied, the memory skeleton included.
 * **Later runs:** only template-owned paths (:data:`TEMPLATE_OWNED`) are added or updated to the
   template's content. Files under ``playbooks/`` that the template no longer has are reported
-  and left alone. Nothing else is written; template files outside the owned paths that are
-  missing in the workspace (a new memory skeleton, say) are reported as not copied.
+  and left alone, except the retired template files of :data:`RETIRED`, which are removed (a
+  renamed playbook would otherwise stay behind as a stale copy the coach might still follow).
+  Nothing else is written; template files outside the owned paths that are missing in the
+  workspace (a new memory skeleton, say) are reported as not copied.
 * ``out/``, ``inbox/`` and ``scripts/`` (:data:`CREATED_DIRS`) are created when missing, as
   empty directories, on the first and on every later run; nothing is ever written into them.
   ``scripts/`` holds the analysis scripts the coach keeps (``playbooks/scripts.md``).
@@ -41,6 +43,10 @@ AGENT_OWNED: tuple[str, ...] = ("memory", "scripts", "out", "inbox")
 """Paths seeded once (or created empty, :data:`CREATED_DIRS`) and never touched again."""
 CREATED_DIRS: tuple[str, ...] = ("out", "inbox", "scripts")
 """Directories created (empty) whenever they are missing; their content is never written."""
+RETIRED: dict[str, str] = {"playbooks/post-run.md": "playbooks/post-session.md"}
+"""Files earlier templates had and this one has not, with what replaced them. A later run removes
+them from the workspace: they were template-owned, so every run overwrote them anyway (an edit
+of the agent's never lasted), and a stale copy would still look like a playbook to follow."""
 # Not "scripts": a workspace whose only content is kept scripts is never seeded over.
 _IGNORED_FOR_EMPTY = frozenset({"out", "inbox", "lost+found"})
 _SKIP_NAMES = frozenset({".DS_Store", "__pycache__"})
@@ -68,6 +74,8 @@ class InitResult:
     """Files under template-owned directories that the template no longer has (kept)."""
     conflicts: list[str] = field(default_factory=list)
     """Template-owned paths that are a directory on one side and a file on the other."""
+    removed: list[str] = field(default_factory=list)
+    """Retired template files (:data:`RETIRED`) removed from the workspace."""
     created_dirs: list[str] = field(default_factory=list)
     memory_imported: list[str] = field(default_factory=list)
     scripts_imported: list[str] = field(default_factory=list)
@@ -83,6 +91,7 @@ class InitResult:
             "not_copied": self.not_copied,
             "stale": self.stale,
             "conflicts": self.conflicts,
+            "removed": self.removed,
             "created_dirs": self.created_dirs,
             "memory_imported": self.memory_imported,
             "scripts_imported": self.scripts_imported,
@@ -93,11 +102,14 @@ class InitResult:
         lines = [head]
         if self.seeded:
             lines.append(f"seeded from the template: {len(self.added)} file(s)")
-        elif not (self.added or self.updated):
+        elif not (self.added or self.updated or self.removed):
             lines.append(f"template files are up to date ({len(self.unchanged)} checked)")
         lines += [f"  added    {p}" for p in self.added if not self.seeded]
         lines += [f"  updated  {p}" for p in self.updated]
         lines += [f"  created  {p}/" for p in self.created_dirs]
+        lines += [
+            f"  removed  {p} (retired from the template; now {RETIRED[p]})" for p in self.removed
+        ]
         lines += [
             f"  kept     {p} (not in the template any more; delete it if unwanted)"
             for p in self.stale
@@ -115,13 +127,18 @@ class InitResult:
         return "\n".join(lines)
 
 
+TEMPLATE_DIR = Path(__file__).resolve().parent / "template"
+"""The template shipped with the package (package data: in the wheel, in an editable install
+and in the image alike)."""
+
+
 def default_template() -> Path:
-    """``COACH_WORKSPACE_TEMPLATE`` or the repository's ``workspace/`` (``/app/workspace`` in
-    the image: the package is installed in editable mode next to it)."""
+    """``COACH_WORKSPACE_TEMPLATE``, else the template shipped with the package
+    (:data:`TEMPLATE_DIR`)."""
     value = os.environ.get("COACH_WORKSPACE_TEMPLATE", "").strip()
     if value:
         return Path(value).expanduser()
-    return Path(__file__).resolve().parents[3] / "workspace"
+    return TEMPLATE_DIR
 
 
 def _template_files(template: Path) -> Iterator[tuple[PurePosixPath, Path]]:
@@ -254,6 +271,7 @@ def init_workspace(workspace: Path, template: Path | None = None) -> InitResult:
             (result.updated if existed else result.added).append(str(rel))
 
     if not fresh:
+        _remove_retired(workspace, seen, result)
         for name in TEMPLATE_OWNED:
             root = workspace / name
             if not root.is_dir() or root.is_symlink():
@@ -263,6 +281,22 @@ def init_workspace(workspace: Path, template: Path | None = None) -> InitResult:
                 if path.is_file() and rel not in seen and not path.name.startswith("."):
                     result.stale.append(str(rel))
     return result
+
+
+def _remove_retired(workspace: Path, seen: set[PurePosixPath], result: InitResult) -> None:
+    """Remove the retired template files (:data:`RETIRED`) the template no longer has: a file or
+    a link at that path is removed (a link itself, never what it points to); a directory, or a
+    path below a linked directory, is left alone."""
+    for name in RETIRED:
+        rel = PurePosixPath(name)
+        if rel in seen:
+            continue
+        path = workspace / rel
+        if any((workspace / p).is_symlink() for p in rel.parents if str(p) != "."):
+            continue
+        if path.is_symlink() or path.is_file():
+            path.unlink()
+            result.removed.append(name)
 
 
 def import_memory(workspace: Path, source: Path | IO[bytes]) -> list[str]:

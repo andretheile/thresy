@@ -4,7 +4,7 @@ This document is the contract that every work package implements against. If you
 
 ## What we are building
 
-A self-hosted running coach, one athlete per deployment. It syncs Garmin data into Postgres, and an AI coding agent answers chat messages and sends proactive messages (morning briefing, post-run debrief) by working in a project directory with CLI tools.
+A self-hosted running coach, one athlete per deployment. It syncs Garmin data into Postgres, and an AI coding agent answers chat messages and sends proactive messages (morning briefing, debrief after a session) by working in a project directory with CLI tools.
 
 The code will be published as open source, so the repository must work for any athlete and contain nothing specific to one. The first deployment replaces a bot that ran on a Grok VM; that bot's export is in `legacy/` and is used only for import and for parity checks.
 
@@ -37,16 +37,16 @@ Code, comments and docs are in English. The language the coach speaks is a deplo
 | Bridge | `thresy.bridge` | Chat loop, sessions, event dispatcher, outbox delivery |
 | Tools | `thresy.tools` | Weather, calendar, routes, `coach send` |
 | Web | `thresy.web` | Read-only dashboard for the athlete in a browser, behind a login (optional service) |
-| Coach workspace | `workspace/` | Template of the directory the agent runs in: `AGENTS.md`, playbooks, memory skeleton |
+| Coach workspace | `thresy.workspace` (template in `src/thresy/workspace/template/`) | Template of the directory the agent runs in (`AGENTS.md`, playbooks, memory skeleton), shipped as package data; `coach workspace init` |
 
 ## Repository layout
 
 ```
 AGENTS.md  CLAUDE.md  README.md  pyproject.toml  uv.lock
 docs/            architecture and per-package notes
-src/thresy/      the Python package (see Components; includes migrations/ and contract.toml)
+src/thresy/      the Python package (see Components; includes migrations/, contract.toml and the
+                 coach workspace template in workspace/template/)
 tests/           pytest; tests/<package>/ mirrors src
-workspace/       coach workspace template
 docker/          Dockerfile(s)
 compose.yml      production stack (db + app), no published ports
 compose.dev.yml  local dev database only
@@ -304,7 +304,7 @@ CREATE TABLE agent_sessions (
 );
 CREATE TABLE agent_runs (
   id bigserial PRIMARY KEY, session_id uuid REFERENCES agent_sessions(id),
-  trigger text NOT NULL,                       -- user_message | morning_briefing | post_run | ...
+  trigger text NOT NULL,                       -- user_message | morning_briefing | post_run | post_session | ...
   runner text NOT NULL, model text, status text NOT NULL,
   started_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz,
   cost_usd real, usage jsonb, error_kind text, error_detail text
@@ -481,7 +481,7 @@ Only allow-listed chat ids are accepted; everything else is dropped.
 
 ## Configuration
 
-`COACH_DATABASE_URL`, `COACH_DATABASE_URL_RO`, `COACH_DATA_DIR` (FIT files, plots), `COACH_WORKSPACE_DIR`, `COACH_TZ` (default `UTC`), `COACH_LANGUAGE` (default `en`), `COACH_NAME` (default `Thresy`, the name the coach uses for itself), `COACH_ATHLETE_SEX` (`m` or `f`, optional: the default of `coach analysis effort --sex`; the bridge hands it to the agent), `COACH_CYCLE_TRACKING` (default off: opt in to menstrual-cycle and pregnancy data; the sync fetches the opt-in feeds only with it on, and the bridge hands it to the agent, always as `true` or `false`; docs/deploy.md, "Privacy"), `COACH_LIFESTYLE_TRACKING` (default off, the same for logged alcohol, caffeine, food, water and glucose), `COACH_RUNNER` (default `claude`), `COACH_TELEGRAM_TOKEN`, `COACH_TELEGRAM_CHAT_IDS`. `COACH_AGENT_DATABASE_URL` is the `coach_agent` URL the bridge hands to the agent as its `COACH_DATABASE_URL`. `COACH_LEGACY_DIR` points tests and the importer at the old export.
+`COACH_DATABASE_URL`, `COACH_DATABASE_URL_RO`, `COACH_DATA_DIR` (FIT files, plots), `COACH_WORKSPACE_DIR`, `COACH_TZ` (default `UTC`), `COACH_LANGUAGE` (default `en`), `COACH_NAME` (default `Thresy`, the name the coach uses for itself), `COACH_ATHLETE_SEX` (`m` or `f`, optional: the default of `coach analysis effort --sex`; the bridge hands it to the agent), `COACH_SPORTS` (default `run`: the sport families the coach coaches, a comma list of `thresy.sports` families; the bridge hands it to the agent, always set), `COACH_DEBRIEF_SPORTS` (default `COACH_SPORTS`: the families whose uploads get a debrief; handed to the agent too), `COACH_CYCLE_TRACKING` (default off: opt in to menstrual-cycle and pregnancy data; the sync fetches the opt-in feeds only with it on, and the bridge hands it to the agent, always as `true` or `false`; docs/deploy.md, "Privacy"), `COACH_LIFESTYLE_TRACKING` (default off, the same for logged alcohol, caffeine, food, water and glucose), `COACH_RUNNER` (default `claude`), `COACH_TELEGRAM_TOKEN`, `COACH_TELEGRAM_CHAT_IDS`. `COACH_AGENT_DATABASE_URL` is the `coach_agent` URL the bridge hands to the agent as its `COACH_DATABASE_URL`. `COACH_LEGACY_DIR` points tests and the importer at the old export.
 
 Per runner (`<NAME>` is `CLAUDE`, `CODEX` or `CURSOR`): `COACH_<NAME>_BIN`, `COACH_<NAME>_ARGS`, `COACH_<NAME>_PERMISSION_ARGS`, `COACH_<NAME>_MODEL_FAST`, `COACH_<NAME>_MODEL_SMART`, `COACH_<NAME>_ENV`, `COACH_<NAME>_PASS_ENV` (parent variables the agent may inherit), `COACH_<NAME>_EXIT_WAIT_S`. A package that needs more settings defines its own settings class from `thresy.config.SETTINGS_CONFIG`.
 
@@ -520,10 +520,10 @@ An environment allow-list alone does not isolate the agent: a process can read t
 
 ## Coach workspace contract
 
-`workspace/` in the repository is a generic template; a deployment's workspace volume is seeded from it once and then belongs to the agent. Athlete-specific content never comes from the template.
+`src/thresy/workspace/template/` is a generic template, shipped in the package (wheel and image alike; `COACH_WORKSPACE_TEMPLATE` points `coach workspace init` at another one); a deployment's workspace volume is seeded from it once and then belongs to the agent. Athlete-specific content never comes from the template.
 
 - `AGENTS.md` (with `CLAUDE.md` containing only `@AGENTS.md`): who the coach is, how to behave, which commands exist, where memory lives. It names no athlete.
-- `playbooks/chat.md`, `playbooks/morning-briefing.md`, `playbooks/post-run.md`, plus further playbooks the coach reads on demand (week planning, race preparation). The bridge names the first three in its prompts.
+- `playbooks/chat.md`, `playbooks/morning-briefing.md`, `playbooks/post-session.md`, plus further playbooks the coach reads on demand (week planning, race preparation, one per sport under `playbooks/sports/`). The bridge names the first three in its prompts.
 - `memory/`: Markdown files the coach reads at the start of a session and edits as it learns: `athlete.md`, `places.md`, `fitness.md`, `preferences.md`, `goals.md`, `journal.md`, together about 10 KB at most so they can be read in full every session. The template holds empty skeletons with instructions; a deployment's real files are seeded from `private/` and live only in the workspace volume and its backups.
 - `scripts/`: analysis scripts the agent wrote and decided to keep, because the question will come up again. It belongs to the agent; the template never writes into it, and `playbooks/scripts.md` holds the convention (a header saying what the script answers, how to call it and what its numbers mean; `coach workspace scripts` lists them from those headers). A script useful beyond one athlete is marked as a candidate for the project, and a person carries it into the repository as a tested `coach analysis` command. The agent has no repository credentials and never publishes code: it is the least trusted part, its scripts are written against private data, publication cannot be undone, and code it pushed would later run on the trusted side.
 - `out/` for files the agent produces, `inbox/` for files the athlete sent.
@@ -547,7 +547,7 @@ Rules the agent follows, stated in `AGENTS.md`: its final reply is the chat mess
 
 - **One routing interface.** Routes are computed on OpenStreetMap data by a routing service behind one small interface. openrouteservice is the first provider, either the hosted service with a free key or a self-hosted instance by URL. Nothing outside that interface knows the provider. Without a configured service, planning fails with a message that says what to set; reading and exporting route files still work.
 - **Files out, nothing stored.** A route is a GPX file in the workspace's `out/`, optionally with a picture (map and elevation profile). Nothing is written to the database, and the tool never writes to Garmin, komoot or any other account: the athlete imports the file themselves. Sending a course to Garmin will be an `agent_requests` kind with confirmation, not part of this tool.
-- **History stays local.** How much of a route lies on ground the athlete has run before, and which stored segments it passes, is computed from the database. Recorded tracks are reduced to grid cells in SQL; a command never loads the samples of many activities into Python, because the agent shares the bridge's memory limit.
+- **History stays local.** How much of a route lies on ground the athlete has run before (ridden, for a bike route: `coach route plan --sport ride|gravel|mtb`), and which stored segments it passes, is computed from the database. Recorded tracks are reduced to grid cells in SQL; a command never loads the samples of many activities into Python, because the agent shares the bridge's memory limit.
 - **What leaves the machine.** A routing request carries the coordinates of the start and of the points to pass. With map tiles switched on, the tile server sees which tiles are fetched. Nothing else is sent: no history, no name, no activity ids. docs/routes.md and the README say so.
 - **Honest numbers.** The command reports the distance and ascent the route actually has, including when a requested distance could not be met, and reports a value it does not have (surface, elevation) as missing.
 - **Attribution and policies.** Pictures carry the attribution the map data and the services require. Tiles are fetched within the tile server's usage policy (identifying user agent, on-disk cache, a few tiles per picture) and can be switched off.

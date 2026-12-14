@@ -7,6 +7,21 @@ change behaviour).
 
 ## [Unreleased]
 
+### Added
+
+- `COACH_SPORTS` (the sports the coach coaches, families of `thresy.sports`, default `run`) and `COACH_DEBRIEF_SPORTS` (which uploads get a debrief, default `COACH_SPORTS`); both are handed to the agent.
+- Debriefs by sport: a new activity of a family in `COACH_DEBRIEF_SPORTS` gets one, and the prompt names the sport ("post-ride debrief. New ride uploaded: ..."; swims in metres, sessions without a distance in minutes). Uploads in a row are merged across sports; a multisport parent gets none unless `multisport` is listed.
+- Workspace playbooks per sport: `playbooks/sports/run.md`, `ride.md`, `swim.md` and `strength.md` (strength, climbing, mobility): metrics, thresholds, sessions and what to look at after one, planning, common mistakes. `week-plan.md` plans weeks of several sports (hours per sport, hard days across sports, where strength and climbing go); `onboarding.md` asks for the sports, thresholds per sport and what the watch does not record.
+- `coach route plan --sport ride|gravel|mtb` plans bike routes (openrouteservice's cycling-road, cycling-regular, cycling-mountain); familiar ground and the usual start then come from the athlete's rides. `coach route show --sport` likewise.
+- The workspace template ships in the package (`src/thresy/workspace/template/`): `pip install thresy` then `coach workspace init` works without a checkout.
+
+### Changed
+
+- `playbooks/post-run.md` is now `playbooks/post-session.md`, for every sport; the run specifics moved to `playbooks/sports/run.md`. The debrief prompt says `Follow playbooks/post-session.md.`; otherwise a run's debrief prompt is unchanged. `coach workspace init` removes the old `post-run.md` from an existing workspace and reports it (`removed`, also in `--json`).
+- The coach's brief names `$COACH_SPORTS` and reads as the running coach it was with the default `run`.
+- A debrief of sports other than runs is recorded with the trigger `post_session` (runs only: `post_run`, as before); a new activity the bridge does not debrief is marked `bridge:not-debriefed:<family>` (was `bridge:not-a-run`).
+- The Docker image no longer copies `workspace/`; the template comes with the package.
+
 ## [0.2.0] - 2026-12-14
 
 Thresy stores and evaluates rides, swims, hikes and the other sports Garmin records, not only

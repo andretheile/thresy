@@ -8,6 +8,9 @@ Python; what comes back is a set of small integer pairs. The grid is the one of
 size and floored. A point of a route counts as *familiar* when its cell or one of the eight
 around it is known, i.e. when a recorded run passed within roughly one to two cells.
 
+Whose history: the athlete's runs for a route on foot, their rides (sport family ``ride``) for a
+bike route (:data:`HISTORY`); the usual start likewise.
+
 The query reads ``activity_records`` with a filter on ``lat``/``lon``: there is no index on
 positions, so it is a (parallel) sequential scan of the samples table. docs/routes.md has the
 measurements and the index or cell table that would make it independent of the table's size.
@@ -38,6 +41,9 @@ WORK_MEM = "32MB"
 USUAL_MONTHS = 12
 START_CELL_M = 150.0
 START_RADIUS_M = 300.0
+HISTORY = {"runs": "a.is_run", "rides": "a.sport = 'ride'"}
+"""The activities whose ground and starts count, by ``thresy.tools.route.history_of``; fixed
+SQL, never built from input."""
 
 
 @dataclass(frozen=True)
@@ -79,6 +85,8 @@ class Known:
     box: tuple[float, float, float, float]
     cells: set[tuple[int, int]]
     excluded_activity: int | None = None
+    of: str = "runs"
+    """Whose ground: ``runs`` or ``rides`` (:data:`HISTORY`)."""
 
     def familiar(self, lat: np.ndarray, lon: np.ndarray) -> np.ndarray:
         """Per position: whether its cell or a neighbouring one is known."""
@@ -107,18 +115,29 @@ SELECT DISTINCT
        floor((r.lat - %(lat0)s) * %(ky)s)::int AS cy
 FROM activity_records r
 JOIN activities a ON a.id = r.activity_id
-WHERE a.is_run
+WHERE {history}
   AND r.lat BETWEEN %(lat_lo)s AND %(lat_hi)s
   AND r.lon BETWEEN %(lon_lo)s AND %(lon_hi)s
   AND r.activity_id <> %(exclude)s
 """
 
 
+def _history_sql(sql: str, of: str) -> str:
+    if of not in HISTORY:
+        raise ValueError(f"unknown history {of!r}")
+    return sql.replace("{history}", HISTORY[of])
+
+
 def known_cells(
-    conn: Any, box: tuple[float, float, float, float], *, exclude_activity: int | None = None
+    conn: Any,
+    box: tuple[float, float, float, float],
+    *,
+    exclude_activity: int | None = None,
+    of: str = "runs",
 ) -> Known:
-    """Distinct cells of recorded runs within ``box`` plus :data:`BOX_MARGIN_M` (see the module
-    docstring). ``exclude_activity`` leaves one activity out (``coach route export``)."""
+    """Distinct cells of recorded runs (or with ``of="rides"`` rides) within ``box`` plus
+    :data:`BOX_MARGIN_M` (see the module docstring). ``exclude_activity`` leaves one activity
+    out (``coach route export``)."""
     lat_lo, lat_hi, lon_lo, lon_hi = padded_box(box)
     grid = Grid(origin=(lat_lo, lon_lo))
     params = {
@@ -132,9 +151,9 @@ def known_cells(
         "lon_hi": lon_hi,
         "exclude": exclude_activity if exclude_activity is not None else -1,
     }
-    rows = _query(conn, KNOWN_SQL, params)
+    rows = _query(conn, _history_sql(KNOWN_SQL, of), params)
     cells = {(int(_value(r, "cx", 0)), int(_value(r, "cy", 1))) for r in rows}
-    return Known(grid, (lat_lo, lat_hi, lon_lo, lon_hi), cells, exclude_activity)
+    return Known(grid, (lat_lo, lat_hi, lon_lo, lon_hi), cells, exclude_activity, of)
 
 
 def _query(conn: Any, sql: str, params: Any) -> list[Any]:
@@ -169,7 +188,7 @@ CROSS JOIN LATERAL (
   WHERE r.activity_id = a.id AND r.lat IS NOT NULL AND r.lon IS NOT NULL
   ORDER BY r.ts LIMIT 1
 ) p
-WHERE a.is_run AND a.has_records AND a.local_date >= %(since)s
+WHERE {history} AND a.has_records AND a.local_date >= %(since)s
 """
 
 
@@ -178,32 +197,35 @@ class UsualStart:
     lat: float
     lon: float
     near: int
-    """Runs that started within :data:`START_RADIUS_M` of it."""
+    """Runs (or rides) that started within :data:`START_RADIUS_M` of it."""
     runs: int
-    """Runs of the period with a recorded position."""
+    """Runs (or rides) of the period with a recorded position."""
     since: date
+    of: str = "runs"
 
     def describe(self) -> str:
         return (
-            f"{self.near} of {self.runs} runs since {self.since.isoformat()} started within"
+            f"{self.near} of {self.runs} {self.of} since {self.since.isoformat()} started within"
             f" {START_RADIUS_M:.0f} m of it"
         )
 
 
-def usual_start(conn: Any, today: date, *, months: int = USUAL_MONTHS) -> UsualStart:
+def usual_start(
+    conn: Any, today: date, *, months: int = USUAL_MONTHS, of: str = "runs"
+) -> UsualStart:
     since = today - timedelta(days=round(months * 365.25 / 12))
-    rows = _query(conn, STARTS_SQL, {"since": since})
+    rows = _query(conn, _history_sql(STARTS_SQL, of), {"since": since})
     if not rows:
         raise RouteError(
-            f"no runs with recorded positions since {since.isoformat()}, so there is no usual"
+            f"no {of} with recorded positions since {since.isoformat()}, so there is no usual"
             " start: give --start as LAT,LON, a place or activity:ID"
         )
     lat = np.array([float(_value(r, "lat", 1)) for r in rows])
     lon = np.array([float(_value(r, "lon", 2)) for r in rows])
-    return cluster_start(lat, lon, since)
+    return cluster_start(lat, lon, since, of)
 
 
-def cluster_start(lat: np.ndarray, lon: np.ndarray, since: date) -> UsualStart:
+def cluster_start(lat: np.ndarray, lon: np.ndarray, since: date, of: str = "runs") -> UsualStart:
     """The median of the starts in the densest 3x3 block of :data:`START_CELL_M` cells."""
     origin = (float(np.median(lat)), float(np.median(lon)))
     grid = Grid(origin=origin, cell_m=START_CELL_M)
@@ -223,7 +245,7 @@ def cluster_start(lat: np.ndarray, lon: np.ndarray, since: date) -> UsualStart:
     dy = (lat - centre[0]) * M_PER_DEG
     dx = (lon - centre[1]) * M_PER_DEG * math.cos(math.radians(centre[0]))
     near = int((np.hypot(dx, dy) <= START_RADIUS_M).sum())
-    return UsualStart(centre[0], centre[1], near, len(lat), since)
+    return UsualStart(centre[0], centre[1], near, len(lat), since, of)
 
 
 def activity_point(conn: Any, activity_id: int, *, last: bool = False) -> tuple[float, float]:

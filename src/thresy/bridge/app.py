@@ -157,6 +157,8 @@ class Bridge:
                     if run["trigger"].startswith("morning_briefing")
                     else "what_post_run"
                     if run["trigger"].startswith("post_run")
+                    else "what_post_session"
+                    if run["trigger"].startswith("post_session")
                     else "what_proactive"
                 )
                 lang = self.settings.language

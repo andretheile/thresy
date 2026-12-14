@@ -126,6 +126,27 @@ def test_athlete_sex_is_m_or_f(monkeypatch) -> None:
         Settings(_env_file=None)
 
 
+def test_sports_default_to_run_and_debriefs_to_the_sports(monkeypatch) -> None:
+    monkeypatch.delenv("COACH_SPORTS", raising=False)
+    monkeypatch.delenv("COACH_DEBRIEF_SPORTS", raising=False)
+    plain = Settings(_env_file=None)
+    assert plain.sports == ("run",) and plain.debrief_sports == ("run",)
+    monkeypatch.setenv("COACH_SPORTS", " Run, ride ,strength,run,")
+    s = Settings(_env_file=None)
+    assert s.sports == ("run", "ride", "strength") and s.debrief_sports == s.sports
+    monkeypatch.setenv("COACH_DEBRIEF_SPORTS", "ride")
+    assert Settings(_env_file=None).debrief_sports == ("ride",)
+    monkeypatch.setenv("COACH_SPORTS", "")  # as copied from .env.example: unset
+    assert Settings(_env_file=None).sports == ("run",)
+    monkeypatch.setenv("COACH_SPORTS", "run,bike")
+    with pytest.raises(ValidationError, match="COACH_SPORTS: unknown sport 'bike'"):
+        Settings(_env_file=None)
+    monkeypatch.setenv("COACH_SPORTS", "run")
+    monkeypatch.setenv("COACH_DEBRIEF_SPORTS", "swimming")
+    with pytest.raises(ValidationError, match="COACH_DEBRIEF_SPORTS: unknown sport"):
+        Settings(_env_file=None)
+
+
 @pytest.mark.parametrize("field", ["cycle_tracking", "lifestyle_tracking"])
 def test_opt_in_settings_are_off_unless_set(monkeypatch, field: str) -> None:
     env = f"COACH_{field.upper()}"

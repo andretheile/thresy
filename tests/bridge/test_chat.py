@@ -398,6 +398,8 @@ def test_agent_environment_is_exactly_what_it_needs(make_harness) -> None:
                 "COACH_LANGUAGE": "en",
                 "COACH_NAME": "Thresy",
                 "COACH_RUN_ID": str(run_id),
+                "COACH_SPORTS": "run",  # the default, always explicit
+                "COACH_DEBRIEF_SPORTS": "run",
                 "COACH_CYCLE_TRACKING": "false",
                 "COACH_LIFESTYLE_TRACKING": "false",
             }

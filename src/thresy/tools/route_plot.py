@@ -286,6 +286,11 @@ new), so crossing a street run before does not chop the line; the reported share
 KNOWN_COLOR_ALPHA = 0.32
 NEW_DASHES = (0, (1.6, 1.1))
 """Dash pattern of the route on new ground, in multiples of the line width."""
+RIDE_LABELS = {
+    "en": {"route_familiar": "Route, ridden before", "route_known": "Earlier rides"},
+    "de": {"route_familiar": "Route, schon gefahren", "route_known": "Frühere Fahrten"},
+}
+"""The legend of a bike route, whose familiar ground is the athlete's rides."""
 KM_MARK_PT = 15.0
 START_MARK_PT = 14.0
 TITLE_MIN_PT = 10.0
@@ -481,6 +486,8 @@ def plot_route(
 
     plt = plots.pyplot()
     lab = plots.labels(lang)
+    if report.get("familiar_of") == "rides":
+        lab = {**lab, **RIDE_LABELS.get((lang or "en").lower()[:2], RIDE_LABELS["en"])}
     res = report["_res"]
     x, y = mercator(res.lat, res.lon)
     extent = _extent(x, y)

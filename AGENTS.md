@@ -2,6 +2,8 @@
 
 A personal running coach: Garmin data in Postgres, and a coding agent that answers chat messages. Read `docs/ARCHITECTURE.md` before changing anything; it is the contract between packages.
 
+The coach's own instructions (its `AGENTS.md`, playbooks and memory skeleton) are the workspace template in `src/thresy/workspace/template/`, shipped as package data; this file is for developers.
+
 ## Rules
 
 - This repository will be open source. Never commit anything specific to one athlete: names, places, coordinates, paces, heart-rate values, Garmin activity ids. `legacy/` and `private/` hold such data and are ignored by git. Fixtures in the repo must be synthetic.
