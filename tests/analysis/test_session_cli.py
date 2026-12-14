@@ -19,6 +19,7 @@ from tests.analysis.synth import (
     records,
 )
 from tests.analysis.test_intervals_top import hill_reps
+from tests.analysis.test_session_activity import length, put_swim
 from thresy.analysis.cli import app
 from thresy.config import get_settings
 
@@ -134,6 +135,7 @@ def test_zones(env, conn, data) -> None:
     assert "HR zones" in run_text("zones", "602")
     period = run_json("zones", "--days", "14")
     assert period["source"] == "garmin" and period["activities"] == 0
+    assert period["sport"] == "all"  # every sport by default, like every period
     own = run_json("zones", "--days", "14", "--own", "--sport", "all")
     assert own["source"] == "own" and own["activities"] == 0
     assert runner.invoke(app, ["zones", "602", "--days", "7"]).exit_code == 2
@@ -142,13 +144,22 @@ def test_zones(env, conn, data) -> None:
 
 
 @pytest.mark.db
-def test_effort(env, data) -> None:
+def test_effort(env, data, monkeypatch) -> None:
     out = run_json("effort", "604")
     assert out["sport"] == "ride" and out["power"]["np_w"] == 200
     assert out["trimp"]["value"] is None  # no thresholds and too few activities to observe
     assert "TRIMP" in run_text("effort", "604")
     period = run_json("effort", "--days", "7", "--sport", "all")
     assert period["totals"]["n"] == 0 and period["sessions"] == []
+    assert run_json("effort", "--days", "7")["sport"] == "all"
+    monkeypatch.delenv("COACH_ATHLETE_SEX", raising=False)
+    get_settings.cache_clear()
+    assert run_json("effort", "--days", "7")["sex"] == "m"  # no COACH_ATHLETE_SEX: m
+    monkeypatch.setenv("COACH_ATHLETE_SEX", "f")
+    get_settings.cache_clear()
+    assert run_json("effort", "--days", "7")["sex"] == "f"
+    assert run_json("effort", "--days", "7", "--sex", "m")["sex"] == "m"
+    assert run_json("effort", "--days", "7", "--sport", "run")["sport"] == ["run"]
     assert runner.invoke(app, ["effort", "604", "--sex", "x"]).exit_code == 2
     assert runner.invoke(app, ["effort", "604", "--days", "7"]).exit_code == 2
     assert runner.invoke(app, ["effort", "--days", "7", "--sport", "run,swimrun"]).exit_code == 2
@@ -227,3 +238,16 @@ def test_activity_for_a_hike_has_no_pa_hr(env, conn) -> None:
     text = run_text("activity", "606")
     assert "-7.5 bpm" in text and "Pa:HR" not in text and "terrain sets the pace" in text
     assert "splits (1000 m)" in text and "m/h" in text
+
+
+@pytest.mark.db
+def test_a_swim_says_why_it_has_no_plot(env, conn) -> None:
+    put_swim(conn, 1801, [length(n, "active", 30.0) for n in range(1, 41)])
+    out = run_json("activity", "1801", "--plot")
+    assert out["plot"] is None and out["plot_note"].startswith("no plot for swims")
+    assert out["swim"]["lengths"]["active"] == 40
+    shown = run_text("activity", "1801", "--plot")
+    assert "no plot for swims: the summary has the lengths" in shown
+    assert "plot:" not in shown and not list(env.rglob("*.png"))
+    plain = run_json("activity", "1801")
+    assert "plot" not in plain and "plot_note" not in plain

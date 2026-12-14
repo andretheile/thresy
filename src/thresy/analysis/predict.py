@@ -75,7 +75,7 @@ from typing import Any
 
 import numpy as np
 
-from thresy.analysis import fitness_common as fc
+from thresy.analysis import fmt, shared
 from thresy.analysis.errors import AnalysisError
 from thresy.analysis.output import speed_fields
 
@@ -140,10 +140,10 @@ class Input:
         out = asdict(self)
         out.pop("extra")
         out.update(self.extra)
-        out["label"] = fc.distance_label(self.distance_m)
+        out["label"] = shared.distance_label(self.distance_m)
         out.update(speed_fields(self.distance_m / self.time_s, "run"))
         for key in ("time_s", "flat_time_s", "predicted_s", "equivalent_s"):
-            out[key] = fc.rounded(out[key])
+            out[key] = fmt.rounded(out[key])
         out["weight"] = round(self.weight, 4)
         return out
 
@@ -324,7 +324,7 @@ def select(inputs: list[Input], distance_m: float, course_cost: float | None = N
         ref = min(near or kept, key=lambda x: x.equivalent_s)
         i.reference = {
             "kind": ref.kind,
-            "label": fc.distance_label(ref.distance_m),
+            "label": shared.distance_label(ref.distance_m),
             "local_date": ref.local_date,
             "rule": f"races within {RACE_SPAN_DAYS} days" if near else "all candidates",
         }
@@ -335,7 +335,7 @@ def select(inputs: list[Input], distance_m: float, course_cost: float | None = N
             i.used = False
             i.reason = (
                 f"sub-maximal: {i.vs_envelope_pct:.1f} % slower than the {ref.kind}"
-                f" {fc.distance_label(ref.distance_m)} of {ref.local_date} by Riegel"
+                f" {shared.distance_label(ref.distance_m)} of {ref.local_date} by Riegel"
                 f" {RIEGEL_EXPONENT} (allowed {(allowed - 1) * 100:.1f} %;"
                 f" {i.reference['rule']})"
             )
@@ -449,7 +449,7 @@ def predict(
     notes = select(inputs, distance_m, course_factor if course else None)
     result: dict[str, Any] = {
         "distance_m": round(distance_m, 1),
-        "label": fc.distance_label(distance_m),
+        "label": shared.distance_label(distance_m),
         "date": day,
         "inputs_from": day - timedelta(days=WINDOW_DAYS),
         "inputs_to": day - timedelta(days=1),
@@ -492,9 +492,9 @@ def predict(
         newest = min(counted_races, key=lambda i: i.age_days)
         if newest.age_days > OLD_RACE_DAYS:
             notes.append(
-                f"the newest race ({fc.distance_label(newest.distance_m)}) is from"
-                f" {newest.local_date}, {newest.age_days} days ago: if form has changed since,"
-                " so has the answer"
+                f"the newest race ({shared.distance_label(newest.distance_m)}) is from"
+                f" {newest.local_date}, {fmt.quantity(newest.age_days, 'day')} ago: if form has"
+                " changed since, so has the answer"
             )
     if course and abs(course["length_km"] * 1000 / distance_m - 1) > COURSE_LENGTH_TOL:
         notes.append(
@@ -504,8 +504,8 @@ def predict(
     longest = max(i.distance_m for i in inputs if i.used)
     if distance_m > longest * 1.5:
         notes.append(
-            f"{fc.distance_label(distance_m)} is far beyond the longest input"
-            f" ({fc.distance_label(longest)}): endurance over the extra distance is a guess"
+            f"{shared.distance_label(distance_m)} is far beyond the longest input"
+            f" ({shared.distance_label(longest)}): endurance over the extra distance is a guess"
         )
     if any(i.terrain_factor is None for i in inputs if i.used) and terrain:
         notes.append("inputs without per-second data are taken as run on flat ground")

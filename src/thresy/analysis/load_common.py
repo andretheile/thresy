@@ -1,5 +1,6 @@
-"""Shared pieces of the load group's library modules: sport selection, totals in SQL, the
-planned-workout kinds that count as hard, and small number helpers.
+"""Shared pieces of the load group's library modules: totals in SQL and the hours of the text
+tables. Sport selection is :mod:`thresy.analysis.shared`, dates and periods
+:mod:`thresy.analysis.periods`, hard sessions :mod:`thresy.analysis.hard`.
 
 Every module of the group aggregates in SQL over ``activities`` (its summary columns and
 ``raw`` keys), ``planned_workouts`` and ``races``; none reads per-second samples. Definitions:
@@ -8,13 +9,10 @@ docs/analysis/load.md. Standard library and psycopg only.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from datetime import date, timedelta
+from collections.abc import Mapping
 from typing import Any
 
 import psycopg
-
-from thresy.sports import SPORTS
 
 Conn = psycopg.Connection[Any]
 
@@ -39,41 +37,6 @@ TOTAL_KEYS: tuple[str, ...] = (
     "without_load",
 )
 """The keys of :func:`totals`, in order."""
-
-HARD_KINDS: tuple[str, ...] = ("threshold", "intervals", "hills", "tempo", "fartlek", "race")
-"""Planned-workout kinds (``coach plan --kind``) that count as hard sessions."""
-LONG_KIND = "long"
-"""The kind of a long run, counted apart from the hard sessions."""
-
-
-def parse_sports(text: str | None) -> list[str] | None:
-    """``--sport``: families separated by commas, or ``all``. ``None`` (no option) and ``all``
-    mean every family and return ``None``."""
-    if text is None:
-        return None
-    items = [s.strip().lower() for s in text.split(",") if s.strip()]
-    if not items:
-        raise ValueError("--sport is empty: give families such as run,ride or all")
-    if items == ["all"]:
-        return None
-    unknown = [s for s in items if s not in SPORTS]
-    if unknown:
-        raise ValueError(
-            f"unknown sport {', '.join(unknown)}; use one or more of {', '.join(SPORTS)} or all"
-        )
-    return list(dict.fromkeys(items))
-
-
-def sports_label(sports: Sequence[str] | None) -> str | list[str]:
-    """``"all"`` or the list of families, for the JSON output."""
-    return "all" if sports is None else list(sports)
-
-
-def sport_clause(sports: Sequence[str] | None) -> tuple[str, list[Any]]:
-    """A WHERE condition on ``sport`` and its parameters (``true`` for every family)."""
-    if sports is None:
-        return "true", []
-    return "sport = ANY(%s)", [list(sports)]
 
 
 def totals(row: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -103,25 +66,6 @@ def add_totals(a: Mapping[str, Any], b: Mapping[str, Any]) -> dict[str, Any]:
 
 def empty_totals() -> dict[str, Any]:
     return totals(None)
-
-
-def change_pct(now: float | None, before: float | None) -> float | None:
-    """``(now - before) / before`` in percent, one decimal; None without a base."""
-    if now is None or not before:
-        return None
-    return round((now - before) / before * 100, 1)
-
-
-def same_day_last_year(day: date) -> date:
-    """The same calendar day a year earlier (28 February for 29 February)."""
-    try:
-        return day.replace(year=day.year - 1)
-    except ValueError:
-        return day.replace(year=day.year - 1, day=28)
-
-
-def monday_of(day: date) -> date:
-    return day - timedelta(days=day.weekday())
 
 
 def hours(seconds: float | None) -> str:

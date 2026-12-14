@@ -124,6 +124,7 @@ def make_settings(test_db, tmp_path: Path, **overrides: Any) -> Settings:
         "tz": TZ,
         "language": "en",
         "name": "Thresy",
+        "athlete_sex": None,  # not from the developer's environment
         "runner": "fake",
         "telegram_token": TOKEN,
         "telegram_chat_ids": CHAT,

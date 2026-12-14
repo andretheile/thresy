@@ -16,7 +16,7 @@ by wake date. Definitions (docs/analysis/recovery.md, ``hrv``):
 * **First 3 hours**: the mean of the 5-minute readings in the first three hours after sleep
   start, awake periods left out, as :mod:`thresy.analysis.night` defines it.
 * **Back in band after races and hard days**
-  (:func:`thresy.analysis.recovery_common.hard_days`): calendar nights after the day until the
+  (:func:`thresy.analysis.hard.hard_days`): calendar nights after the day until the
   first night that is not below the band (0 = the first night after was not below), and
   likewise until the first night not below the own baseline.
 
@@ -31,6 +31,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from thresy.analysis import hard as hard_rules
 from thresy.analysis import recovery_common as rc
 from thresy.analysis.own_history import own_history
 
@@ -265,8 +266,8 @@ def analyze(
         "mean_ms": ms(base.mean) if base else None,
     }
 
-    threshold = rc.hard_load_threshold(conn, end)
-    events = rc.hard_days(conn, start, end, threshold=threshold["training_load"])
+    threshold = hard_rules.load_threshold(conn, end)
+    events = hard_rules.hard_days(conn, start, end, threshold=threshold["training_load"])
     recovery = recovery_after(events, nights, end)
     races = [r for r in recovery if "race" in r["reasons"]]
     hard = [r for r in recovery if "race" not in r["reasons"]]

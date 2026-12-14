@@ -34,6 +34,7 @@ from typing import Any
 
 import psycopg
 
+from thresy.analysis.fmt import quantity
 from thresy.sports import SPORTS
 
 
@@ -382,8 +383,8 @@ def observed_resting_hr(conn: psycopg.Connection[Any], day: date) -> Threshold |
         sport=None,
         valid_from=None,
         source=OBSERVED,
-        basis=f"median of {row['n']} days of Garmin's resting heart rate, {row['first']} to"
-        f" {row['last']}",
+        basis=f"median of {quantity(row['n'], 'day')} of Garmin's resting heart rate,"
+        f" {row['first']} to {row['last']}",
         n=int(row["n"]),
     )
 

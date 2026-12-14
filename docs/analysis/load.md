@@ -4,7 +4,7 @@ Training volume and load over days, weeks, months and years; how intensity was d
 how regularly the athlete trains; how much of the plan was done; how hard sessions were spaced;
 and how tapers before races went. The commands live in `thresy.analysis.commands.load`, the
 library in `thresy.analysis` (`load_rolling`, `weeks`, `months`, `distribution`, `consistency`,
-`adherence`, `quality`, `taper`, with shared pieces in `load_common`);
+`adherence`, `quality`, `taper`, with shared pieces in `load_common`, `periods` and `shared`);
 `coach analysis catalog --group load` lists them with the questions they answer.
 
 Conventions shared by every command (selecting an activity, output, plots, times) and the
@@ -28,14 +28,15 @@ Common to the group:
   training load (no heart rate, some sports, old imports) counts as 0; every total says how
   many such activities it holds (`without_load`).
 - **Sports.** `--sport` takes families separated by commas (`run,ride`) or `all`; the default
-  is every family (`weeks` keeps runs as its default). Totals come with a per-sport breakdown
+  is every family, except `weeks`, which keeps runs ([conventions](../analysis.md)). Totals come with a per-sport breakdown
   (`per_sport`, the sport with the most time first).
 - **Totals** have the same keys everywhere: `activities`, `distance_km`, `time_s`, `ascent_m`,
   `training_load`, `without_load`.
-- **Hard sessions from the plan.** A session is hard when it is a planned workout of kind
-  `threshold`, `intervals`, `hills`, `tempo`, `fartlek` or `race` that was done; `long` runs
-  are counted apart (`HARD_KINDS`, `LONG_KIND` in `load_common`). "Done" and the matching of
-  workouts to activities follow [`adherence`](#adherence).
+- **Hard sessions** follow the rules every group shares
+  ([Hard sessions](../analysis.md#hard-sessions)): a race, the planned workout's kind, or for
+  an unplanned activity Garmin's intensity signals (time in zones 4-5, anaerobic training
+  effect, Garmin's label); long runs (`long`, planned, or unplanned with a top-decile load)
+  are counted apart. The matching of workouts to activities follows [`adherence`](#adherence).
 
 ## `load`
 
@@ -59,10 +60,12 @@ How high the load of the last days is, against what is usual for this athlete.
   highest window, `n` the number of earlier windows. Added: `max` with its end date `max_to`
   (the most recent of equal ones), and `from`/`to`, the end dates compared. Overlapping
   windows are not independent: 365 7-day windows are about 52 different weeks.
-- **Hard sessions** (`hard_sessions`) of each window from the plan (above), with the long runs
-  apart. `plan_first_date` is the first date in `planned_workouts`; when it lies after the
-  window's start, `plan_covers_window` is false and `note` says that the counts are too low.
-  Without any planned workout the counts are null.
+- **Hard sessions** (`hard_sessions`) of each window of the selected sports
+  ([the shared rules](../analysis.md#hard-sessions)), with the long runs apart: `count`,
+  `long_runs`, and per session `date`, `kind`, `title`, `workout_id`, `activity_id`, `how`,
+  `source`, `reasons`, `garmin_reasons`, `sport` and `training_load`. `plan_first_date` is the first date in
+  `planned_workouts`; when it lies after the window's start, `plan_covers_window` is false and
+  `note` says that the sessions before it are judged by Garmin's numbers.
 - **Acute:chronic workload ratio** (`acwr`), on the daily load with rest days as 0:
   - *Rolling* (Hulin et al. 2014, Gabbett 2016): mean daily load of the last 7 days divided by
     the mean daily load of the last 28 days (both ending `--date`).
@@ -266,23 +269,17 @@ the hard ones and long runs. `own_history.hard_7d` puts `hard_7d` against the nu
 sessions in every 7-day window that ended in the 365 days before (windows reaching before the
 first activity left out), judged by the same rules; `rank` 1 is the most.
 
-- **From the plan** (`source: plan`, reason `plan:<kind>`): an activity matched to a planned
-  workout (as [`adherence`](#adherence) matches) takes the workout's kind: hard for the hard
-  kinds, long for `long`, easy for every other kind, whatever Garmin says. A workout of a hard
-  kind or `long` marked done without an activity counts too.
-- **From Garmin** (`source: garmin`) for an activity without a planned workout (before the
-  plan started, or an extra session), when at least one holds:
-  - `aerobic_te`: Garmin's aerobic training effect ≥ 3.5 (`AEROBIC_TE_HARD`; Garmin calls
-    3.0-3.9 "improving", 4.0-4.9 "highly improving");
-  - `anaerobic_te`: Garmin's anaerobic training effect ≥ 2.0 (`ANAEROBIC_TE_HARD`; 2.0 starts
-    Garmin's "maintaining" band of anaerobic capacity);
-  - `load_top_decile`: the training load is above the 90th percentile of the same sport's
-    training loads in the 365 days up to the end (`load_thresholds`, with the number of
-    activities), used only with at least 20 such activities.
-  
-  The training effects come from the summary columns, else from Garmin's summary in `raw`
-  (`aerobicTrainingEffect`, `anaerobicTrainingEffect`). These constants are this project's
-  choices to call a session hard, not Garmin's.
+- **Hard, long or easy** by the rules every group shares
+  ([Hard sessions](../analysis.md#hard-sessions)): a race (`source: race`), the planned
+  workout's kind (`source: plan`, reason `plan:<kind>`), or for an activity without a planned
+  workout Garmin's numbers (`source: garmin`): hard with `zones_4_5`, `anaerobic_te` or
+  `garmin_label`, long with `load_top_decile` alone. `hard_load_threshold` is the load of
+  `load_top_decile` with the number of activities it was taken over; `rules` repeats the
+  constants. Every session with an activity shows `garmin_reasons`, `z45_min`, `te_label` and
+  `aerobic_te` (shown, no signal: it rises with duration).
+- **Harder than planned**: a planned easy session with an intensity signal stays easy here
+  (the plan says what it was for) and has `harder_than_planned: true`; the text lists it on its
+  own line. `hrv` and `readiness` count it as a hard day.
 - `plan_first_date` and `plan_covers_period` say whether the plan reaches back over the whole
   period; before it, every session is judged by Garmin's numbers.
 

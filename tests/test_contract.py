@@ -53,6 +53,7 @@ def test_contract_toml_is_valid_and_complete() -> None:
     optional_envs = {item["env"] for item in settings["optional"]}
     assert {
         "COACH_TZ",
+        "COACH_ATHLETE_SEX",
         "COACH_NO_DOTENV",
         "COACH_SYNC_FEEDS",
         "COACH_SYNC_FEEDS_EXCLUDE",

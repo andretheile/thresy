@@ -139,7 +139,7 @@ def test_plot_segment_flips_best_label_near_right_edge(tmp_path, monkeypatch) ->
     from thresy.analysis import plots
 
     captured: list[dict[str, object]] = []
-    real_plt = plots._plt()
+    real_plt = plots.pyplot()
     orig_annotate = real_plt.Axes.annotate
 
     def spy_annotate(self, text, xy, *args, **kwargs):

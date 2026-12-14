@@ -35,7 +35,9 @@ from typing import Any
 
 from psycopg.rows import dict_row
 
-from thresy.analysis.load_common import TIME_SQL, Conn, monday_of
+from thresy.analysis.load_common import TIME_SQL, Conn
+from thresy.analysis.periods import monday_of
+from thresy.analysis.shared import raw_number
 
 STATES: tuple[str, ...] = ("done", "skipped", "missed", "unclear", "open")
 """States of a counted workout (see the module docstring)."""
@@ -48,10 +50,7 @@ CROSS_KIND = "cross"
 
 def _raw_number(column: str, key: str) -> str:
     """A summary column, else the same value from the Garmin summary in ``raw``."""
-    return (
-        f"coalesce({column}, CASE WHEN jsonb_typeof(raw->'{key}') = 'number'"
-        f" THEN (raw->>'{key}')::float8 END) AS {column}"
-    )
+    return f"coalesce({column}, {raw_number(key, None)}) AS {column}"
 
 
 _ACTIVITY_COLUMNS = f"""id, local_date, start_local, start_utc, sport, is_run, type, name,

@@ -19,6 +19,7 @@ common part is reported separately.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from itertools import pairwise
 from typing import Any
 
@@ -383,6 +384,59 @@ def _sample_xy(conn: Conn, activity_id: int, origin: tuple[float, float]) -> np.
     return _project(arr[:, 0], arr[:, 1], *origin)
 
 
+@dataclass(frozen=True)
+class CourseTrack:
+    """An activity's GPS track sampled every 5 s, in metres around ``origin``, with the
+    :data:`COVER_CELL_M` grid cells it passes through."""
+
+    activity_id: int
+    origin: tuple[float, float]
+    xy: np.ndarray
+    cells: set[tuple[int, int]]
+
+    def near(self, other: CourseTrack) -> float:
+        """The share of this track's points within about :data:`COVER_CELL_M` of ``other``'s
+        track (both projected around the same origin)."""
+        return _covered(self.xy, other.cells, COVER_CELL_M)
+
+
+def course_track(
+    conn: Conn, activity_id: int, origin: tuple[float, float] | None = None
+) -> CourseTrack | None:
+    """The track of ``activity_id`` for coverage tests, projected around ``origin`` (default:
+    the south-west corner of its own positions). None when it has no GPS positions and no
+    ``origin`` is given."""
+    if origin is None:
+        box = conn.execute(
+            "SELECT min(lat) AS lat0, min(lon) AS lon0 FROM activity_records"
+            " WHERE activity_id = %s",
+            (activity_id,),
+        ).fetchone()
+        if box is None or box["lat0"] is None:
+            return None
+        origin = (float(box["lat0"]), float(box["lon0"]))
+    return _track(conn, activity_id, origin)
+
+
+def _track(conn: Conn, activity_id: int, origin: tuple[float, float]) -> CourseTrack:
+    xy = _sample_xy(conn, activity_id, origin)
+    return CourseTrack(activity_id, origin, xy, _cells(xy, COVER_CELL_M))
+
+
+def coverage(
+    conn: Conn, ref_id: int, cand_id: int, *, ref: CourseTrack | None = None
+) -> float | None:
+    """The share of the reference's track (sampled every 5 s) that lies within about
+    :data:`COVER_CELL_M` of the candidate's track, 0 to 1: 1 when the candidate ran all of the
+    reference's course. None when either has no GPS positions. Pass ``ref`` (from
+    :func:`course_track`) when testing many candidates against one reference."""
+    ref = ref if ref is not None else course_track(conn, ref_id)
+    if ref is None:
+        return None
+    cand = _track(conn, cand_id, ref.origin)
+    return ref.near(cand) if len(cand.xy) else None
+
+
 def find_same_course(
     conn: Conn,
     ref: Activity,
@@ -426,20 +480,19 @@ def find_same_course(
     if not candidate_ids:
         return []
     by_id = {a.id: a for a in find_activities(conn, runs_only=not all_types, with_records=True)}
-    ref_xy = _sample_xy(conn, ref.id, origin)
-    ref_cells = _cells(ref_xy, COVER_CELL_M)
+    ref_track = _track(conn, ref.id, origin)
     out = []
     for activity_id in candidate_ids:
         activity = by_id.get(activity_id)
         if activity is None:
             continue
-        xy = _sample_xy(conn, activity_id, origin)
-        if len(xy) == 0:
+        cand = _track(conn, activity_id, origin)
+        if len(cand.xy) == 0:
             continue
-        coverage = _covered(ref_xy, _cells(xy, COVER_CELL_M), COVER_CELL_M)
-        if coverage < min_coverage:
+        covered = ref_track.near(cand)
+        if covered < min_coverage:
             continue
-        on_course = _covered(xy, ref_cells, COVER_CELL_M)
+        on_course = cand.near(ref_track)
         out.append(
             {
                 "activity_id": activity_id,
@@ -448,7 +501,7 @@ def find_same_course(
                 "distance_km": rounded(
                     activity.distance_m / 1000 if activity.distance_m else None, 2
                 ),
-                "coverage": round(coverage, 2),
+                "coverage": round(covered, 2),
                 "on_course": round(on_course, 2),
             }
         )

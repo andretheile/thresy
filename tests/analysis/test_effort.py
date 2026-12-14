@@ -14,8 +14,8 @@ from tests.analysis.synth import T0, Phase, frame, put_activity, records
 from thresy import store
 from thresy.analysis import effort as ef
 from thresy.analysis import thresholds as th
-from thresy.analysis.data import get_activity
-from thresy.analysis.session_common import activity_extras, load_frame
+from thresy.analysis.data import get_activity, load_records
+from thresy.analysis.session_common import activity_extras
 
 D = date(2030, 3, 4)
 
@@ -67,7 +67,7 @@ def test_session_effort_from_records(conn) -> None:
     thresholds(conn)
     put_activity(conn, 1201, records([Phase(3601, hr=170, power=300)]), t0=T0)
     activity = get_activity(conn, 1201)
-    out = ef.session_effort(conn, activity, activity_extras(conn, 1201), load_frame(conn, 1201))
+    out = ef.session_effort(conn, activity, activity_extras(conn, 1201), load_records(conn, 1201))
     assert out["trimp"]["method"] == "samples"
     assert out["trimp"]["resting_hr"]["source"] == "manual"
     assert out["hr_tss"]["value"] == pytest.approx(100, abs=0.1)
@@ -113,4 +113,4 @@ def test_period_effort(conn) -> None:
     assert t["n"] == 2 and t["training_load"] == 101 and t["trimp"] == pytest.approx(2 * one, 0.01)
     assert t["hr_tss"] == pytest.approx(2 * ef.hr_tss(one, 170, 50, 190), abs=0.2)
     assert out["threshold_sources"]["lthr"] == ["manual"]
-    assert ef.period_effort(conn, days=7, end=D, sport="ride")["totals"]["n"] == 0
+    assert ef.period_effort(conn, days=7, end=D, sports=["ride"])["totals"]["n"] == 0

@@ -4,7 +4,8 @@ For each window (the N local days ending with the end date, included): activitie
 time, ascent and Garmin's training load, in total and per sport; the same distance and load
 against every window of the same length that ended on a day from ``since`` to the day before
 (:func:`thresy.analysis.own_history.own_history`, plus the largest with its end date); the hard
-sessions and long runs of the window from the plan (:mod:`thresy.analysis.adherence`).
+sessions and long runs of the window by the rules every group shares
+(:mod:`thresy.analysis.hard`).
 
 For the end date also: the acute:chronic workload ratio as rolling means (7 against 28 days)
 and as exponentially weighted moving averages (Williams et al. 2017, N = 7 and 28 days), and
@@ -25,19 +26,16 @@ from typing import Any
 
 from psycopg.rows import dict_row
 
-from thresy.analysis import adherence
+from thresy.analysis.hard import HARD_KINDS, classify
 from thresy.analysis.load_common import (
-    HARD_KINDS,
-    LONG_KIND,
     TOTALS_SQL,
     Conn,
     add_totals,
     empty_totals,
-    sport_clause,
-    sports_label,
     totals,
 )
 from thresy.analysis.own_history import own_history
+from thresy.analysis.shared import sport_clause, sports_label
 
 DEFAULT_WINDOWS: tuple[int, ...] = (7, 28)
 """``--windows``: the window lengths in days."""
@@ -241,38 +239,41 @@ def monotony(load: Sequence[float], first: date, end: date) -> dict[str, Any]:
 
 
 def hard_sessions(
-    conn: Conn, start: date, end: date, today: date, plan_first: date | None
+    sessions: Sequence[dict[str, Any]], start: date, end: date, plan_first: date | None
 ) -> dict[str, Any]:
-    """Done workouts of a hard kind (:data:`HARD_KINDS`) and long runs from ``start`` to
-    ``end``, matched as :mod:`thresy.analysis.adherence` does."""
-    matched = adherence.match(conn, start, end, today)
-    done = [w for w in matched["workouts"] if w["state"] == "done"]
+    """The hard sessions and long runs from ``start`` to ``end`` among ``sessions``
+    (:func:`thresy.analysis.hard.classify` of the longest window)."""
 
-    def item(w: dict[str, Any]) -> dict[str, Any]:
-        a = w["activity"]
+    def item(s: dict[str, Any]) -> dict[str, Any]:
         return {
-            "date": w["date"],
-            "kind": w["kind"],
-            "title": w["title"],
-            "workout_id": w["id"],
-            "activity_id": a["id"] if a else w["activity_id"],
-            "how": w["how"] or "marked",
+            "date": s["date"],
+            "kind": s["kind"],
+            "title": s["title"],
+            "workout_id": s["workout_id"],
+            "activity_id": s["activity_id"],
+            "how": s["how"],
+            "source": s["source"],
+            "reasons": s["reasons"],
+            "garmin_reasons": s["garmin_reasons"],
+            "sport": s["sport"],
+            "training_load": s["training_load"],
         }
 
-    hard = [item(w) for w in done if w["kind"] in HARD_KINDS]
-    long_runs = [item(w) for w in done if w["kind"] == LONG_KIND]
+    window = [s for s in sessions if start <= s["date"] <= end]
+    hard = [item(s) for s in window if s["type"] == "hard"]
+    long_runs = [item(s) for s in window if s["type"] == "long"]
     note = None
     covers = plan_first is not None and plan_first <= start
     if plan_first is None:
-        note = "no planned workouts are stored, so hard sessions cannot be counted from the plan"
+        note = "no planned workouts are stored: every session is judged by Garmin's numbers"
     elif not covers:
         note = (
-            f"the plan starts on {plan_first.isoformat()}, after the window starts: the counts"
-            " are too low"
+            f"the plan starts on {plan_first.isoformat()}, after the window starts: earlier"
+            " sessions are judged by Garmin's numbers"
         )
     return {
-        "count": len(hard) if plan_first is not None else None,
-        "long_runs": len(long_runs) if plan_first is not None else None,
+        "count": len(hard),
+        "long_runs": len(long_runs),
         "plan_first_date": plan_first,
         "plan_covers_window": covers,
         "note": note,
@@ -303,6 +304,8 @@ def evaluate(
     plan_first = row["d"] if row else None
     km, load = _series(days, first, end) if first else ([], [])
     km_prefix, load_prefix = _prefix(km), _prefix(load)
+    sessions = classify(conn, end - timedelta(days=max(windows) - 1), end, today=today,
+                        sports=sports)  # fmt: skip
     out_windows = []
     for n in windows:
         start = end - timedelta(days=n - 1)
@@ -321,7 +324,7 @@ def evaluate(
                 "total": total,
                 "per_sport": per_sport,
                 "own_history": history,
-                "hard_sessions": hard_sessions(conn, start, end, today, plan_first),
+                "hard_sessions": hard_sessions(sessions, start, end, plan_first),
             }
         )
     return {

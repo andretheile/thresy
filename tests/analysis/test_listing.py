@@ -9,7 +9,6 @@ from typer.testing import CliRunner
 
 from tests import synthetic
 from thresy import store
-from thresy.analysis import listing
 from thresy.analysis.cli import app
 from thresy.config import get_settings
 
@@ -118,16 +117,6 @@ def test_text_shows_sport_speed_ascent_per_km_and_load(env, history) -> None:
     header, *lines = runner.invoke(app, ["list"]).output.strip().splitlines()
     assert " pace " in header and "pace/speed" not in header
     assert "6:40" in {line.split()[0]: line for line in lines}["2"]  # 80 min for 12 km
-
-
-def test_parse_sports() -> None:
-    assert listing.parse_sports(None) is None
-    assert listing.parse_sports("all") is None
-    assert listing.parse_sports(" Run, ride,run ") == ["run", "ride"]
-    with pytest.raises(ValueError, match="empty"):
-        listing.parse_sports(",")
-    with pytest.raises(ValueError, match="unknown sport"):
-        listing.parse_sports("run,cycling")
 
 
 def test_the_catalog_outputs_of_list_are_real_keys(env, history) -> None:

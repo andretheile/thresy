@@ -6,7 +6,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from tests.analysis.load_data import act, workout
+from tests.analysis.load_data import act, hr_zones, workout
 from thresy.analysis import quality as qu
 
 pytestmark = pytest.mark.db
@@ -29,15 +29,16 @@ def test_hard_from_the_plan_and_from_garmin(conn) -> None:
     # planned and matched: the kind decides, whatever Garmin says
     act(conn, 1, day(1), load=60, aerobic_te=2.0)
     workout(conn, day(1), "intervals", "Reps", status="done", activity_id=1)
-    act(conn, 2, day(3), load=60, aerobic_te=4.2)
-    workout(conn, day(3), "easy", "Easy")  # matched by its day's only run
+    act(conn, 2, day(3), load=60, **hr_zones(15))
+    workout(conn, day(3), "easy", "Easy")  # matched by its day's only run: harder than planned
     act(conn, 3, day(5), km=24, load=150)
     workout(conn, day(5), "long", "Long", status="done", activity_id=3)
     # not planned: Garmin's numbers decide
-    act(conn, 4, day(9), load=60, aerobic_te=3.6)
+    act(conn, 4, day(9), load=60, **hr_zones(8, 4))
     act(conn, 5, day(10), load=60, anaerobic_te=2.1)
-    act(conn, 6, day(12), load=250)
+    act(conn, 6, day(12), km=30, load=250, aerobic_te=4.1, **hr_zones(3))  # big, not intense
     act(conn, 7, day(13), load=60)  # easy
+    act(conn, 9, day(11), load=None, aerobic_te=3.8)  # steady: aerobic TE is no signal
     act(conn, 8, day(20), load=300, aerobic_te=4.5)  # before the period
     r = qu.quality(conn, D, today=D, days=14)
     by_id = {s["activity_id"]: s for s in r["sessions"]}
@@ -45,18 +46,24 @@ def test_hard_from_the_plan_and_from_garmin(conn) -> None:
         "hard", "plan", ["plan:intervals"],
     )  # fmt: skip
     assert (by_id[2]["type"], by_id[2]["source"]) == ("easy", "plan")
-    assert by_id[3]["type"] == "long"
-    assert (by_id[4]["type"], by_id[4]["reasons"]) == ("hard", ["aerobic_te"])
+    assert by_id[2]["harder_than_planned"] and by_id[2]["garmin_reasons"] == ["zones_4_5"]
+    assert by_id[3]["type"] == "long" and not by_id[3]["harder_than_planned"]
+    assert (by_id[4]["type"], by_id[4]["reasons"]) == ("hard", ["zones_4_5"])
+    assert by_id[4]["z45_min"] == 12
     assert (by_id[5]["type"], by_id[5]["reasons"]) == ("hard", ["anaerobic_te"])
-    assert (by_id[6]["type"], by_id[6]["reasons"]) == ("hard", ["load_top_decile"])
+    assert (by_id[6]["type"], by_id[6]["reasons"]) == ("long", ["load_top_decile"])
     assert (by_id[7]["type"], by_id[7]["source"]) == ("easy", "none")
+    assert (by_id[9]["type"], by_id[9]["reasons"], by_id[9]["garmin_reasons"]) == ("easy", [], [])
     assert 8 not in by_id
     # 28 loads in the year: 10..200, five times 60, 150, 250, 300 -> p90 = 190 + 0.3 * 10
-    assert r["load_thresholds"]["run"] == {"n": 28, "p90": 193.0}
-    assert (r["hard"], r["long"], r["hard_7d"], r["long_7d"]) == (4, 1, 1, 1)
+    t = r["hard_load_threshold"]
+    assert (t["training_load"], t["activities"], t["quantile"]) == (193.0, 28, 0.9)
+    assert r["rules"]["min_load_history"] == 20
+    assert r["rules"]["zones_4_5_min"] == 10 and "TEMPO" not in r["rules"]["hard_labels"]
+    assert (r["hard"], r["long"], r["hard_7d"], r["long_7d"]) == (3, 2, 1, 1)
     key = [(s["date"], s["type"], s["days_since_previous"]) for s in r["key_sessions"]]
     assert key == [
-        (day(12), "hard", 8),  # the hard run on D-20, before the period
+        (day(12), "long", 8),  # the big run on D-20, before the period
         (day(10), "hard", 2),
         (day(9), "hard", 1),
         (day(5), "long", 4),
@@ -77,7 +84,7 @@ def test_a_done_hard_workout_without_activity_counts(conn) -> None:
 
 def test_load_rule_needs_enough_history_and_sport_filter(conn) -> None:
     act(conn, 1, day(1), load=500)
-    act(conn, 2, day(2), type_key="cycling", load=60, aerobic_te=3.8)
+    act(conn, 2, day(2), type_key="cycling", load=60, **hr_zones(20))
     r = qu.quality(conn, D, today=D)
     by_id = {s["activity_id"]: s for s in r["sessions"]}
     assert by_id[1]["type"] == "easy"  # one run with a load is no history
@@ -96,10 +103,10 @@ def test_hard_sessions_of_7_days_against_the_year_before(conn) -> None:
     n = 0
     for week in range(19):
         for offset in (1, 3):
-            act(conn, 100 + n, first + timedelta(days=7 * week + offset), aerobic_te=4.0)
+            act(conn, 100 + n, first + timedelta(days=7 * week + offset), **hr_zones(12))
             n += 1
     for k, n_days in enumerate((1, 3, 5)):
-        act(conn, 300 + k, day(n_days), aerobic_te=4.0)
+        act(conn, 300 + k, day(n_days), **hr_zones(12))
     r = qu.quality(conn, D, today=D)
     h = r["own_history"]["hard_7d"]
     assert r["hard_7d"] == 3 and h["value"] == 3 and h["better"] == "higher"

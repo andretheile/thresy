@@ -158,6 +158,7 @@ services:
       COACH_LANGUAGE: ${COACH_LANGUAGE:-en}
       COACH_NAME: ${COACH_NAME:-Thresy}
       COACH_HOME_LOCATION: # handed to the agent by the bridge (for `coach weather`)
+      COACH_ATHLETE_SEX: # m or f, handed to the agent (`coach analysis effort --sex`)
       # `coach route` (docs/routes.md), handed to the agent by the bridge when set.
       COACH_ROUTE_PROVIDER:
       COACH_ROUTE_URL:

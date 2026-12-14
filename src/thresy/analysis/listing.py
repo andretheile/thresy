@@ -20,8 +20,6 @@ from typing import Any
 import psycopg
 from psycopg.rows import dict_row
 
-from thresy.sports import SPORTS
-
 SORTS: dict[str, str] = {
     "date": "start_utc DESC NULLS LAST, id",
     "distance": "distance_m DESC NULLS LAST, start_utc DESC NULLS LAST, id",
@@ -66,23 +64,6 @@ class Filters:
     max_km: float | None = None
     min_gain_per_km: float | None = None
     max_gain_per_km: float | None = None
-
-
-def parse_sports(text: str | None) -> list[str] | None:
-    """``--sport``: a comma-separated list of families, or ``all`` (``None``: every family)."""
-    if text is None:
-        return None
-    items = [s.strip().lower() for s in text.split(",") if s.strip()]
-    if not items:
-        raise ValueError("--sport is empty: give families such as run,ride or all")
-    if items == ["all"]:
-        return None
-    unknown = [s for s in items if s not in SPORTS]
-    if unknown:
-        raise ValueError(
-            f"unknown sport {', '.join(unknown)}; use one or more of {', '.join(SPORTS)} or all"
-        )
-    return list(dict.fromkeys(items))
 
 
 def list_activities(

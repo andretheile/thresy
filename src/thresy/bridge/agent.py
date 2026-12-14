@@ -187,6 +187,8 @@ class AgentService:
         }
         if s.database_url_ro:
             env["COACH_DATABASE_URL_RO"] = s.database_url_ro
+        if s.athlete_sex:
+            env["COACH_ATHLETE_SEX"] = s.athlete_sex
         if self.bs.home_location and self.bs.home_location.strip():
             env["COACH_HOME_LOCATION"] = self.bs.home_location.strip()
         env.update(agent_route_env())

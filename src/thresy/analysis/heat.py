@@ -49,7 +49,7 @@ from typing import Any
 
 import numpy as np
 
-from thresy.analysis import fitness_common as fc
+from thresy.analysis import fmt, periods, shared
 
 BIN_C = 5.0
 MIN_BIN_N = 3
@@ -94,28 +94,28 @@ def curve(items: list[dict[str, Any]], sport: str) -> dict[str, Any]:
     """Bins, best bin and warm slope over sessions with ``ef`` and ``temp_c`` (module
     docstring)."""
     with_t = [s for s in items if s.get("temp_c") is not None]
-    common_hr = fc.median(s["avg_hr"] for s in with_t)
+    common_hr = shared.median(s["avg_hr"] for s in with_t)
     groups: dict[float, list[dict[str, Any]]] = {}
     for s in with_t:
         groups.setdefault(bin_of(s["temp_c"]), []).append(s)
     bins = []
     for lo in sorted(groups):
         group = groups[lo]
-        ef = fc.median(s["ef"] for s in group)
+        ef = shared.median(s["ef"] for s in group)
         row: dict[str, Any] = {
             "from_c": lo,
             "to_c": lo + BIN_C,
             "centre_c": lo + BIN_C / 2,
             "n": len(group),
-            "ef_median": fc.rounded(ef, 3),
-            "avg_hr_median": fc.rounded(fc.median(s["avg_hr"] for s in group)),
+            "ef_median": fmt.rounded(ef, 3),
+            "avg_hr_median": fmt.rounded(shared.median(s["avg_hr"] for s in group)),
         }
         if sport == "run":
             row["pace_at_hr_s_per_km"] = (
-                fc.rounded(60000 / (ef * common_hr)) if ef and common_hr else None
+                fmt.rounded(60000 / (ef * common_hr)) if ef and common_hr else None
             )
         else:
-            row["power_at_hr_w"] = fc.rounded(ef * common_hr) if ef and common_hr else None
+            row["power_at_hr_w"] = fmt.rounded(ef * common_hr) if ef and common_hr else None
         bins.append(row)
     full = [b for b in bins if b["n"] >= MIN_BIN_N]
     best = max(full, key=lambda b: b["ef_median"]) if full else None
@@ -128,7 +128,7 @@ def curve(items: list[dict[str, Any]], sport: str) -> dict[str, Any]:
         warm = [s for s in with_t if s["temp_c"] >= best["from_c"]]
         temps = [s["temp_c"] for s in warm]
         if len(warm) >= MIN_SLOPE_SESSIONS and max(temps) - min(temps) >= BIN_C:
-            raw = fc.theil_sen(temps, [s["ef"] for s in warm])
+            raw = shared.theil_sen(temps, [s["ef"] for s in warm])
             if raw is not None:
                 slope = {
                     "from_c": best["from_c"],
@@ -139,7 +139,7 @@ def curve(items: list[dict[str, Any]], sport: str) -> dict[str, Any]:
         "bins": bins,
         "best_bin": None if best is None else {k: best[k] for k in ("from_c", "to_c", "n")},
         "warm_slope": slope,
-        "common_hr": fc.rounded(common_hr),
+        "common_hr": fmt.rounded(common_hr),
         "sessions_with_temp": len(with_t),
     }
 
@@ -162,7 +162,7 @@ def adjust(
     set_temperatures(conn, items, temp_source)
     built = curve(items, sport)
     temps = [s["temp_c"] for s in items if s.get("temp_c") is not None]
-    ref = fc.median(temps)
+    ref = shared.median(temps)
     ref_ef = ef_at(built, ref) if ref is not None else None
     adjusted = 0
     for s in items:
@@ -184,10 +184,10 @@ def adjust(
     else:
         text = (
             f"heat: EF moved to {ref:.0f} °C (watch, {temp_source}) with the own curve,"
-            f" {adjusted} of {len(items)} sessions"
+            f" {adjusted} of {fmt.quantity(len(items), 'session')}"
         )
     return {
-        "reference_c": fc.rounded(ref),
+        "reference_c": fmt.rounded(ref),
         "temp_source": temp_source,
         "adjusted": adjusted,
         "sessions": len(items),
@@ -212,17 +212,20 @@ def missing_temperature(
     ).fetchone()["n"]
     if temp_source == "summary" and in_records:
         reason = (
-            f"none of the {len(items)} sessions has a temperature in its summary, {in_records}"
+            f"none of the {fmt.quantity(len(items), 'session')} has a temperature in its summary,"
+            f" {in_records}"
             " have one in their records: try --temp-source records"
         )
     elif temp_source == "records" and in_summary:
         reason = (
-            f"none of the {len(items)} sessions has a temperature in its records, {in_summary}"
+            f"none of the {fmt.quantity(len(items), 'session')} has a temperature in its records,"
+            f" {in_summary}"
             " have one in their summary: try --temp-source summary"
         )
     else:
         reason = (
-            f"the watch recorded no temperature: none of the {len(items)} sessions has one in"
+            "the watch recorded no temperature: none of the "
+            f"{fmt.quantity(len(items), 'session')} has one in"
             " its summary (minTemperature) or its records (temp_c)"
         )
     return {
@@ -240,7 +243,7 @@ def heat(
     """The heat curve of the steady sessions of the last ``months`` months."""
     from thresy.analysis import efficiency as ef
 
-    since = fc.months_back(today, months)
+    since = periods.months_back(today, months)
     kept, filt = ef.steady_sessions(conn, sport, since, today)
     set_temperatures(conn, kept, temp_source)
     built = curve(kept, sport)
@@ -311,7 +314,7 @@ def format_text(result: dict[str, Any]) -> str:
     if slope:
         lines.append(
             f"from {slope['from_c']:.0f} °C up: {slope['ef_pct_per_c']:+.2f} % EF per °C"
-            f" ({slope['n']} sessions, Theil-Sen)"
+            f" ({fmt.quantity(slope['n'], 'session')}, Theil-Sen)"
         )
     elif result["best_bin"] is None:
         lines.append(f"no bin has {MIN_BIN_N} sessions yet")

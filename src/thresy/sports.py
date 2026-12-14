@@ -205,7 +205,9 @@ def format_speed(speed_mps: float | None, sport: str) -> str | None:
     """A speed in m/s as the family shows it (``"5:00/km"``, ``"28.4 km/h"``, ``"1:45/100m"``).
 
     ``None`` for a missing, zero or negative speed and for families that show time only.
-    Paces are cut to whole seconds, like the ``pace`` column of the ``runs`` view.
+    Paces are cut to whole seconds, like the ``pace`` column of the ``runs`` view, after
+    rounding away the floating-point error of ``metres / speed`` (1180 s over 5 km is 236 s per
+    km, not ``235.99999…`` cut to 3:55).
     """
     metric = display_metric(sport)
     if speed_mps is None or not math.isfinite(speed_mps) or speed_mps <= 0 or metric == TIME:
@@ -213,5 +215,5 @@ def format_speed(speed_mps: float | None, sport: str) -> str | None:
     if metric == SPEED_KMH:
         return f"{speed_mps * 3.6:.1f} km/h"
     metres, unit = _PACE_METRES[metric]
-    seconds = math.floor(metres / speed_mps)
+    seconds = math.floor(round(metres / speed_mps, 6))
     return f"{seconds // 60}:{seconds % 60:02d}/{unit}"

@@ -1,17 +1,18 @@
-"""Helpers shared by the fitness evaluations (bests, records, predict, efficiency, heat,
-terrain, fitness, thresholds-estimate, race-review).
+"""Small helpers every group of evaluations uses: sport selection, distances and durations from
+the command line, numbers in Garmin's JSON, robust statistics.
 
-Kept apart from the shared modules of the analysis package (``output``, ``own_history``) so the
-fitness group can change them without touching other groups' files; any of them may be promoted
-later. Standard library only.
-
-* :func:`raw_number`: a SQL expression for a number in ``activities.raw`` (Garmin's summary),
-  NULL when the key is missing or not a number.
+* :func:`parse_sports` reads ``--sport`` (families separated by commas, or ``all``);
+  :func:`sport_clause` turns the result into a WHERE condition, :func:`sports_label` into the
+  JSON value. :func:`check_sport` checks one family against the families an evaluation covers.
 * :func:`parse_distance` / :func:`parse_duration`: ``5k``, ``half``, ``1mi``, ``400`` and
-  ``20min``, ``1h``, ``30s`` from the command line.
-* :func:`season`: the calendar year a date falls in, as ``(first day, last day)``.
-* :func:`theil_sen`: a slope that a few outliers do not move.
-* :func:`median`, :func:`months_back`, :func:`month_key`.
+  ``20min``, ``1h``, ``30s`` from the command line, with :func:`distance_label` and
+  :func:`duration_label` for the text.
+* :func:`raw_number` / :func:`json_number`: a SQL expression for a number in Garmin's JSON
+  (``activities.raw``, the wellness payloads), NULL when the key is missing or not a number.
+* :func:`median` and :func:`theil_sen`: statistics that a few wrong values do not move.
+
+Dates and periods (weeks, months, seasons, year over year) are in
+:mod:`thresy.analysis.periods`. Standard library only.
 """
 
 from __future__ import annotations
@@ -19,30 +20,56 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Iterable, Sequence
-from datetime import date
 from statistics import median as _median
+from typing import Any
 
 from thresy.analysis.errors import AnalysisError
 from thresy.sports import SPORTS
 
-_SQL_KEY = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
+ALL = "all"
+"""``--sport all``: every family."""
 
 
-def raw_number(key: str, alias: str = "a") -> str:
-    """SQL for the number under ``key`` in ``<alias>.raw``: NULL when the key is missing or holds
-    no JSON number (Garmin sends ``null`` for values it does not have)."""
-    if not _SQL_KEY.match(key) or not _SQL_KEY.match(alias):
-        raise ValueError(f"not a plain key: {key!r}")
-    return (
-        f"CASE WHEN jsonb_typeof({alias}.raw->'{key}') = 'number'"
-        f" THEN ({alias}.raw->>'{key}')::float8 END"
-    )
+# Sport selection --------------------------------------------------------------------------------
+
+
+def parse_sports(text: str | None) -> list[str] | None:
+    """``--sport``: families separated by commas (``run,ride``), or ``all``.
+
+    ``None`` (no option) and ``all`` mean every family and return ``None``; otherwise the
+    families in the order given, each once. Raises ``ValueError`` (a bad option, exit code 2 in
+    the commands) for an empty value or an unknown family."""
+    if text is None:
+        return None
+    items = [s.strip().lower() for s in text.split(",") if s.strip()]
+    if not items:
+        raise ValueError("--sport is empty: give families such as run,ride or all")
+    if items == [ALL]:
+        return None
+    unknown = [s for s in items if s not in SPORTS]
+    if unknown:
+        raise ValueError(
+            f"unknown sport {', '.join(unknown)}; use one or more of {', '.join(SPORTS)} or all"
+        )
+    return list(dict.fromkeys(items))
+
+
+def sports_label(sports: Sequence[str] | None) -> str | list[str]:
+    """``"all"`` or the list of families, for the JSON output (``sport``)."""
+    return ALL if sports is None else list(sports)
+
+
+def sport_clause(sports: Sequence[str] | None, column: str = "sport") -> tuple[str, list[Any]]:
+    """A WHERE condition on ``column`` and its parameters (``true`` for every family)."""
+    if sports is None:
+        return "true", []
+    return f"{column} = ANY(%s)", [list(sports)]
 
 
 def check_sport(sport: str | None, allowed: Sequence[str], what: str) -> str:
-    """The family to evaluate: ``sport`` (lower case) when ``allowed`` has it, else an
-    :class:`AnalysisError` that says which families the evaluation covers. ``None`` means the
-    first allowed family."""
+    """The one family an evaluation runs for: ``sport`` (lower case) when ``allowed`` has it,
+    else an :class:`AnalysisError` that says which families the evaluation covers. ``None``
+    means the first allowed family."""
     if sport is None:
         return allowed[0]
     value = sport.strip().lower()
@@ -56,7 +83,7 @@ def check_sport(sport: str | None, allowed: Sequence[str], what: str) -> str:
     return value
 
 
-# Distances and durations ----------------------------------------------------------------------
+# Distances and durations ------------------------------------------------------------------------
 
 DISTANCE_WORDS: dict[str, float] = {
     "mile": 1609.344,
@@ -130,6 +157,7 @@ def parse_duration(text: str) -> float:
 
 
 def parse_durations(text: str | None) -> list[float] | None:
+    """A comma-separated list of :func:`parse_duration` values (``None`` stays ``None``)."""
     if text is None:
         return None
     items = [x for x in text.split(",") if x.strip()]
@@ -164,56 +192,42 @@ def duration_label(seconds: float) -> str:
     return f"{hours} h" if not rest else f"{hours} h {rest // 60} min"
 
 
-# Dates ------------------------------------------------------------------------------------------
+# Numbers in Garmin's JSON -----------------------------------------------------------------------
+
+_SQL_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 
 
-def season(day: date) -> tuple[date, date]:
-    """The calendar year of ``day`` as ``(1 January, 31 December)``: a season, in the fitness
-    evaluations."""
-    return date(day.year, 1, 1), date(day.year, 12, 31)
+def json_number(source: str, key: str) -> str:
+    """SQL for the number under ``key`` in the JSON expression ``source`` (a ``jsonb`` column
+    or path written in this code, such as ``raw_sleep->'dailySleepDTO'``): NULL when the key
+    is missing or holds no JSON number (Garmin sends ``null`` for values it does not have, and
+    a cast of a string would fail)."""
+    if not _SQL_NAME.match(key):
+        raise ValueError(f"not a plain key: {key!r}")
+    return (
+        f"CASE WHEN jsonb_typeof({source}->'{key}') = 'number'"
+        f" THEN ({source}->>'{key}')::float8 END"
+    )
 
 
-def month_key(day: date) -> str:
-    """``2030-04`` for any day of April 2030."""
-    return f"{day.year:04d}-{day.month:02d}"
-
-
-def months_back(today: date, months: int) -> date:
-    """The first day of the month ``months - 1`` months before ``today``'s month, so that
-    ``months`` calendar months end with the current one."""
-    if months < 1:
-        raise AnalysisError("--months must be at least 1")
-    index = today.year * 12 + today.month - 1 - (months - 1)
-    return date(index // 12, index % 12 + 1, 1)
-
-
-def month_list(first: date, last: date) -> list[str]:
-    """Every month from ``first`` to ``last`` as :func:`month_key` strings."""
-    out = []
-    index = first.year * 12 + first.month - 1
-    end = last.year * 12 + last.month - 1
-    while index <= end:
-        out.append(f"{index // 12:04d}-{index % 12 + 1:02d}")
-        index += 1
-    return out
-
-
-def shift_year(day: date, years: int) -> date:
-    """``day`` moved by whole years (29 February becomes 28 February)."""
-    try:
-        return day.replace(year=day.year + years)
-    except ValueError:
-        return day.replace(year=day.year + years, day=28)
+def raw_number(key: str, alias: str | None = "a") -> str:
+    """:func:`json_number` of ``key`` in an activity's Garmin summary, ``<alias>.raw`` (``raw``
+    without an alias)."""
+    if alias is not None and not _SQL_NAME.match(alias):
+        raise ValueError(f"not a plain alias: {alias!r}")
+    return json_number(f"{alias}.raw" if alias else "raw", key)
 
 
 # Statistics -------------------------------------------------------------------------------------
 
 
 def finite(values: Iterable[float | None]) -> list[float]:
+    """The values that are numbers, without None, NaN and infinities."""
     return [float(v) for v in values if v is not None and math.isfinite(float(v))]
 
 
 def median(values: Iterable[float | None]) -> float | None:
+    """The median of the :func:`finite` values; None without any."""
     xs = finite(values)
     return float(_median(xs)) if xs else None
 
@@ -230,9 +244,3 @@ def theil_sen(xs: Sequence[float], ys: Sequence[float]) -> float | None:
             if dx != 0:
                 slopes.append((ys[j] - ys[i]) / dx)
     return float(_median(slopes)) if slopes else None
-
-
-def rounded(value: float | None, digits: int = 1) -> float | None:
-    if value is None or not math.isfinite(value):
-        return None
-    return round(float(value), digits)

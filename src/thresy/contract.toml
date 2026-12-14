@@ -45,6 +45,7 @@ dotenv_behavior = "reads .env from the working directory by default; set COACH_N
 no_dotenv_env = "COACH_NO_DOTENV"
 optional = [
     { env = "COACH_TZ", default = "UTC", type = "iana_timezone", description = "Athlete IANA time zone (e.g. Europe/Berlin); determines local 'today' for sleep/wellness and activity lookback." },
+    { env = "COACH_ATHLETE_SEX", default = "", type = "string", description = "The athlete's sex, m or f: the default of `coach analysis effort --sex` (Banister's TRIMP weighting); unset or empty means m." },
     { env = "COACH_NO_DOTENV", default = "0", type = "bool", description = "Set to 1/true to ignore any .env file in the working directory." },
     { env = "COACH_SYNC_FEEDS", default = "all", type = "string", description = "Garmin feeds to fetch besides activities, wellness, records and gear: 'all' or a comma list of names from `coach sync feeds`; an unknown name is an error." },
     { env = "COACH_SYNC_FEEDS_EXCLUDE", default = "", type = "string", description = "Comma list of Garmin feeds never to fetch (applied after COACH_SYNC_FEEDS)." },

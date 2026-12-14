@@ -7,7 +7,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from tests.analysis.load_data import act, workout
+from tests.analysis.load_data import act, hr_zones, workout
 from thresy.analysis import load_rolling as lr
 
 pytestmark = pytest.mark.db
@@ -149,16 +149,21 @@ def test_hard_sessions_from_the_plan(conn) -> None:
     ]
     # the plan starts on D-5, after the 7-day window starts on D-6
     assert hs["plan_first_date"] == day(5) and hs["plan_covers_window"] is False
-    assert "too low" in hs["note"] and day(5).isoformat() in hs["note"]
+    assert "judged by Garmin" in hs["note"] and day(5).isoformat() in hs["note"]
     workout(conn, day(40), "easy", "Older plan")
     hs = lr.evaluate(conn, D, today=D)["windows"][0]["hard_sessions"]
     assert hs["plan_covers_window"] is True and hs["note"] is None
 
 
-def test_without_a_plan_hard_sessions_are_unknown(conn) -> None:
+def test_without_a_plan_garmin_judges_the_hard_sessions(conn) -> None:
     act(conn, 1, D)
+    act(conn, 2, day(1), **hr_zones(12))
+    act(conn, 3, day(2), aerobic_te=3.8)  # aerobic TE is no signal
     hs = lr.evaluate(conn, D, today=D)["windows"][0]["hard_sessions"]
-    assert hs["count"] is None and hs["long_runs"] is None and "no planned workouts" in hs["note"]
+    assert hs["count"] == 1 and hs["long_runs"] == 0 and "no planned workouts" in hs["note"]
+    (s,) = hs["sessions"]
+    assert (s["activity_id"], s["source"], s["reasons"]) == (2, "garmin", ["zones_4_5"])
+    assert s["garmin_reasons"] == ["zones_4_5"]
 
 
 def test_no_activities_at_all(conn) -> None:

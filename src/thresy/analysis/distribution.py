@@ -22,7 +22,9 @@ from typing import Any
 
 from psycopg.rows import dict_row
 
-from thresy.analysis.load_common import TIME_SQL, Conn, monday_of, sport_clause, sports_label
+from thresy.analysis.load_common import TIME_SQL, Conn
+from thresy.analysis.periods import monday_of
+from thresy.analysis.shared import raw_number, sport_clause, sports_label
 
 GARMIN_ZONES = 5
 GARMIN_TO_THREE: dict[int, int] = {1: 1, 2: 1, 3: 1, 4: 2, 5: 3}
@@ -73,10 +75,7 @@ def classify(low: float, moderate: float, high: float) -> str | None:
 
 
 def _zone_sql(i: int) -> str:
-    key = f"hrTimeInZone_{i}"
-    return (
-        f"CASE WHEN jsonb_typeof(raw->'{key}') = 'number' THEN (raw->>'{key}')::float8 END AS z{i}"
-    )
+    return f"{raw_number(f'hrTimeInZone_{i}', None)} AS z{i}"
 
 
 def _periods(today: date, weeks: int | None, months: int | None) -> list[tuple[date, date]]:

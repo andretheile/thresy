@@ -479,8 +479,8 @@ def segments_import(
         data,
         json_out,
         lambda: (
-            f"{len(segs)} segment(s): new {counts['new']}, updated {counts['updated']}, "
-            f"unchanged {counts['unchanged']}"
+            f"{c.quantity(len(segs), 'segment')}: new {counts['new']},"
+            f" updated {counts['updated']}, unchanged {counts['unchanged']}"
         ),
     )
 
@@ -562,7 +562,8 @@ def segments_history(
     def text() -> str:
         r = result
         lines = [
-            f"{seg.name} ({seg.key}): {r['count']} efforts in {r['activities']} activities"
+            f"{seg.name} ({seg.key}): {c.quantity(r['count'], 'effort')} in "
+            f"{c.quantity(r['activities'], 'activity', 'activities')}"
             + (f", HR band {hr_band}" if band else "")
             + f" · cache {r['cache']['cache']} ({r['cache']['scanned']} scanned)"
         ]
@@ -574,7 +575,8 @@ def segments_history(
             )
         if r["fit"]:
             lines.append(
-                f"pace at HR {fmt.num(r['at_hr'])}: fit over {r['fit']['n']} efforts, "
+                f"pace at HR {fmt.num(r['at_hr'])}: fit over"
+                f" {c.quantity(r['fit']['n'], 'effort')}, "
                 f"{r['fit']['slope_s_per_bpm']} s/km per bpm, r² {r['fit']['r2']}"
             )
         lines.append(
@@ -716,18 +718,13 @@ SinceOption = Annotated[
 ]
 
 
-def _activity_sport(conn: Any, activity_id: int) -> str:
-    row = conn.execute("SELECT sport FROM activities WHERE id = %s", (activity_id,)).fetchone()
-    return row["sport"] if row else "other"
-
-
 def _family(sport: str | None, allowed: tuple[str, ...], what: str, json_out: bool) -> str:
     """The sport family an evaluation runs for; a family it does not cover exits with code 2."""
-    from thresy.analysis import fitness_common as fc
+    from thresy.analysis import shared
     from thresy.analysis.errors import AnalysisError
 
     try:
-        return fc.check_sport(sport, allowed, what)
+        return shared.check_sport(sport, allowed, what)
     except AnalysisError as exc:
         raise fail(str(exc), as_json=json_out, code=2) from exc
 
@@ -786,20 +783,20 @@ def bests_cmd(
     json_out: JsonOption = False,
 ) -> None:
     from thresy.analysis import bests as bs
-    from thresy.analysis import fitness_common as fc
+    from thresy.analysis import shared
 
     if sport is not None:
         _family(sport, bs.SPORTS, "bests", json_out)
     with c.session(json_out) as conn:
         start = c.parse_date(since)
-        dists = fc.parse_distances(distances)
-        durs = fc.parse_durations(durations)
+        dists = shared.parse_distances(distances)
+        durs = shared.parse_durations(durations)
         today = c.today()
         sel = None
         family = sport
         if activity is not None:
             sel = c.select(conn, activity, False, None, runs_only=False, need_records=False)
-            own = _activity_sport(conn, sel.activity.id)
+            own = sel.activity.sport
             family = sport or own
             if family != own:
                 raise fail(
@@ -923,12 +920,12 @@ def predict_cmd(
     ] = False,
     json_out: JsonOption = False,
 ) -> None:
-    from thresy.analysis import fitness_common as fc
     from thresy.analysis import predict as pr
+    from thresy.analysis import shared
     from thresy.analysis.errors import AnalysisError
 
     try:
-        metres = fc.parse_distance(distance)
+        metres = shared.parse_distance(distance)
         day = c.parse_date(on_date)
     except AnalysisError as exc:
         raise fail(str(exc), as_json=json_out, code=2) from exc

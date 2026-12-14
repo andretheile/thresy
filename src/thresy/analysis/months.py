@@ -16,31 +16,14 @@ from typing import Any
 
 from psycopg.rows import dict_row
 
-from thresy.analysis.load_common import (
-    TOTALS_SQL,
-    Conn,
-    add_totals,
-    change_pct,
-    empty_totals,
-    same_day_last_year,
-    sport_clause,
-    sports_label,
-    totals,
-)
+from thresy.analysis.load_common import TOTALS_SQL, Conn, add_totals, empty_totals, totals
+from thresy.analysis.periods import change_pct, month_end, same_day_last_year
+from thresy.analysis.shared import sport_clause, sports_label
 
 DEFAULT_YEARS = 2
 """``--years``: this year and the one before."""
 CHANGE_KEYS: tuple[str, ...] = ("distance_km", "time_s", "training_load")
 """The totals compared year over year (``change_pct``)."""
-
-
-def _month_end(first: date) -> date:
-    nxt = date(first.year + (first.month == 12), first.month % 12 + 1, 1)
-    return nxt - timedelta(days=1)
-
-
-def _shift_year(first: date) -> date:
-    return date(first.year - 1, first.month, 1)
 
 
 def _by_month(
@@ -97,19 +80,19 @@ def months(
     if n_years < 1:
         raise ValueError("--years must be at least 1")
     first_shown = date(today.year - n_years + 1, 1, 1)
-    data = _by_month(conn, _shift_year(first_shown), today, sports)
+    data = _by_month(conn, same_day_last_year(first_shown), today, sports)
     out_months = []
     month = first_shown
     current = date(today.year, today.month, 1)
     while month <= current:
         partial = month == current
-        end = today if partial else _month_end(month)
+        end = today if partial else month_end(month)
         this = _combine(data.get(month, {}), month, end)
-        before_start = _shift_year(month)
+        before_start = same_day_last_year(month)
         if partial:
             before = period(conn, before_start, same_day_last_year(today), sports)
         else:
-            before = _combine(data.get(before_start, {}), before_start, _month_end(before_start))
+            before = _combine(data.get(before_start, {}), before_start, month_end(before_start))
         out_months.append(
             {
                 "month": month.strftime("%Y-%m"),
@@ -119,7 +102,7 @@ def months(
                 "change": _changes(this["total"], before["total"]),
             }
         )
-        month = _month_end(month) + timedelta(days=1)
+        month = month_end(month) + timedelta(days=1)
     year_totals = []
     for year in range(first_shown.year, today.year + 1):
         per_sport: dict[str, dict[str, Any]] = {}

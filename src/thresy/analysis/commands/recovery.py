@@ -22,44 +22,6 @@ from thresy.cli import JsonOption, fail
 app = typer.Typer()
 
 
-MAX_DAYS = 3660
-"""The longest period the recovery commands accept (about ten years)."""
-
-
-def date_window(
-    days: int | None,
-    end: str | None,
-    since: str | None = None,
-    until: str | None = None,
-    *,
-    default_days: int,
-) -> tuple[date, int]:
-    """The last day and the number of days from ``--days``/``--end`` or ``--since``/``--until``.
-
-    ``--until`` is ``--end`` under another name; ``--since`` replaces ``--days``. Raises
-    ``ValueError`` (a bad option) for both of a pair, a date range that runs backwards, or a
-    period outside 1 to :data:`MAX_DAYS` days."""
-    from thresy.analysis.errors import AnalysisError
-
-    if end and until and end != until:
-        raise ValueError("give --end or --until, not both")
-    if since and days is not None:
-        raise ValueError("give --since or --days, not both")
-    try:
-        last = c.parse_date(until or end) or c.today()
-        first = c.parse_date(since)
-    except AnalysisError as exc:
-        raise ValueError(str(exc)) from exc
-    if first is not None:
-        if first > last:
-            raise ValueError(f"--since {first} lies after the last day {last}")
-        days = (last - first).days + 1
-    days = default_days if days is None else days
-    if not 1 <= days <= MAX_DAYS:
-        raise ValueError(f"the period must be 1 to {MAX_DAYS} days, not {days}")
-    return last, days
-
-
 def _band(day: dict[str, Any]) -> str:
     from thresy.analysis import fmt
 
@@ -197,7 +159,7 @@ def wellness(
     from thresy.analysis import wellness as wl
 
     try:
-        last, days = date_window(days, end, since, until, default_days=28)
+        last, days = c.date_window(days, end, since, until, default_days=28)
     except ValueError as exc:
         raise fail(str(exc), as_json=json_out, code=2) from exc
     with c.session(json_out) as conn:
@@ -221,7 +183,7 @@ def wellness(
             return (
                 f"HRV {fmt.num(b['hrv'], 1)}, resting HR {fmt.num(b['resting_hr'], 1)}, sleep "
                 f"{fmt.duration(b['sleep_s'])}, score {fmt.num(b['sleep_score'])} "
-                f"({b['nights']} nights)"
+                f"({c.quantity(b['nights'], 'night')})"
             )
 
         lines = [
@@ -289,7 +251,7 @@ SINGLE_SIGNAL_SHOWN = 5
 
 def _period(days: int, end: str | None, json_out: bool) -> date:
     try:
-        last, _ = date_window(days, end, default_days=days)
+        last, _ = c.date_window(days, end, default_days=days)
     except ValueError as exc:
         raise fail(str(exc), as_json=json_out, code=2) from exc
     return last
@@ -325,8 +287,22 @@ def _night(wake_date: date) -> str:
     return f"last night ({wake_date})" if wake_date == c.today() else f"the night to {wake_date}"
 
 
-def _nights(n: int) -> str:
-    return f"{n} night" + ("" if n == 1 else "s")
+def _hard_why(day: dict[str, Any]) -> str:
+    """Why a day strained the body (thresy.analysis.hard.hard_days), with its load."""
+    from thresy.analysis import fmt
+
+    garmin = {
+        "zones_4_5": "zones 4-5",
+        "anaerobic_te": "anaerobic TE",
+        "garmin_label": "Garmin label",
+    }
+    parts = [f"race {day['race']}"] * bool(day["race"])
+    parts += [f"planned {k}" for k in day["planned"]]
+    parts += [garmin[r] for r in day["reasons"] if r in garmin]
+    if day["training_load"] is not None:
+        top = " (top decile)" if "load_top_decile" in day["reasons"] else ""
+        parts.append(f"load {fmt.num(day['training_load'])}{top}")
+    return ", ".join(parts)
 
 
 def _history(h: dict[str, Any] | None, show: Any = None) -> str:
@@ -344,8 +320,9 @@ HRV_HELP = c.paragraphs(
     night is low or high beyond 1 SD; the 7-night mean is low or high outside mean +- 0.5 SD
     (the normal range). Also the 7-night CV, streaks below the range and below the baseline,
     the first 3 h of the night to --end (awake periods left out, as coach analysis night), its
-    place among the nights of the year, and for each race and hard day the nights until HRV was
-    back in the range and back to the baseline.""",
+    place among the nights of the year, and for each race and hard day (a hard or long session,
+    or an intense or big one whatever the plan said) the nights until HRV was back in the range
+    and back to the baseline.""",
     """Definitions and sources: docs/analysis/recovery.md (hrv).""",
 )
 
@@ -428,7 +405,7 @@ def hrv(
                 lines.append(hist)
         w = r["rolling7"]
         lines.append(
-            f"7-night mean {fmt.num(w['mean_ms'])} ms ({w['nights']} nights) · z "
+            f"7-night mean {fmt.num(w['mean_ms'])} ms ({c.quantity(w['nights'], 'night')}) · z "
             f"{_signed(w['z'])}: {w['verdict'] or '-'} (normal range {fmt.num(w['normal_low_ms'])}"
             f"-{fmt.num(w['normal_high_ms'])} ms) · CV {fmt.num(w['cv_pct'], 1)} % (median of"
             f" the 60 nights before {fmt.num(w['cv_median_60_pct'], 1)} %)"
@@ -440,25 +417,17 @@ def hrv(
             )
         b, o = r["streaks"]["below_band"], r["streaks"]["below_baseline"]
         lines.append(
-            f"below Garmin's range: {_nights(s['nights_below_band'])}, {b['current']} in a row"
-            f" now, longest {b['longest']} · below own baseline (z < -1): "
-            f"{_nights(s['nights_below_baseline'])}, {o['current']} now, longest {o['longest']}"
+            f"below Garmin's range: {c.quantity(s['nights_below_band'], 'night')},"
+            f" {b['current']} in a row now, longest {b['longest']} · below own baseline (z < -1): "
+            f"{c.quantity(s['nights_below_baseline'], 'night')}, {o['current']} now,"
+            f" longest {o['longest']}"
         )
         if r["recovery"]:
             lines.append(
                 "after races and hard days, nights until HRV was back (Garmin range; own baseline):"
             )
             for e in r["recovery"]:
-                what = (
-                    f"race {e['race']}"
-                    if e["race"]
-                    else "hard ("
-                    + ", ".join(
-                        [f"load {fmt.num(e['training_load'])}"] * ("load" in e["reasons"])
-                        + [f"planned {k}" for k in e["planned"]]
-                    )
-                    + ")"
-                )
+                what = f"race {e['race']}" if e["race"] else f"{e['type']} ({_hard_why(e)})"
 
                 def back(n: int | None, when: date | None) -> str:
                     return "not back yet" if n is None else f"{n} (back {when})"
@@ -556,8 +525,8 @@ def rhr(
         r = result
         s = r["summary"]
         lines = [
-            f"resting HR, wake dates {r['from']} to {r['to']}: {s['days_with_value']} days with"
-            " a value"
+            f"resting HR, wake dates {r['from']} to {r['to']}:"
+            f" {c.quantity(s['days_with_value'], 'day')} with a value"
         ]
         lt = r["latest"]
         if lt is None:
@@ -576,12 +545,14 @@ def rhr(
         t = r["trend"]
         lines.append(
             f"last 7 days without provisional values: mean {fmt.num(t['mean_7_bpm'], 1)} bpm"
-            f" ({t['days']} days) against the 60-day mean {fmt.num(t['baseline_60_bpm'], 1)}:"
+            f" ({c.quantity(t['days'], 'day')}) against the 60-day mean"
+            f" {fmt.num(t['baseline_60_bpm'], 1)}:"
             f" {_signed(t['delta_bpm'])} bpm, z {_signed(t['z'])}"
         )
         e = r["streaks"]["elevated"]
         lines.append(
-            f"elevated (z >= 1): {s['days_elevated']} days, {e['current']} in a row now"
+            f"elevated (z >= 1): {c.quantity(s['days_elevated'], 'day')},"
+            f" {e['current']} in a row now"
             + (" (including a provisional value)" if e["current_includes_provisional"] else "")
             + f", longest {e['longest']}"
         )
@@ -662,7 +633,10 @@ def sleep(
     def text() -> str:
         r = result
         s, t, d = r["summary"], r["timing"], r["debt"]
-        lines = [f"sleep, wake dates {r['from']} to {r['to']}: {s['nights']} nights with sleep"]
+        lines = [
+            f"sleep, wake dates {r['from']} to {r['to']}:"
+            f" {c.quantity(s['nights'], 'night')} with sleep"
+        ]
         lt = r["latest"]
         if lt is None:
             seen = r["latest_synced"]
@@ -692,8 +666,9 @@ def sleep(
         w, f_ = t["work_days"], t["free_days"]
         if t["social_jet_lag_min"] is not None:
             lines.append(
-                f"work days ({w['nights']} nights): {w['start_local']}-{w['end_local']} · free"
-                f" days (wake Sat/Sun, {f_['nights']} nights): {f_['start_local']}-"
+                f"work days ({c.quantity(w['nights'], 'night')}):"
+                f" {w['start_local']}-{w['end_local']} · free days (wake Sat/Sun,"
+                f" {c.quantity(f_['nights'], 'night')}): {f_['start_local']}-"
                 f"{f_['end_local']} · social jet lag {fmt.num(t['social_jet_lag_min'])} min"
                 f" (mid-sleep {_signed(t['mid_shift_min'], 0)} min on free days)"
             )
@@ -705,7 +680,7 @@ def sleep(
         else:
             parts = [
                 f"last {n} nights {_debt(d[f'last{n}']['debt_s'])}"
-                f" ({d[f'last{n}']['nights']} nights)"
+                f" ({c.quantity(d[f'last{n}']['nights'], 'night')})"
                 for n in sl.DEBT_WINDOWS
             ]
             lines.append(
@@ -758,7 +733,8 @@ READINESS_HELP = c.paragraphs(
     """HRV (last night against the 60-night baseline, and the 7-night mean), resting heart rate
     (z against 60 days, provisional marked), last night's sleep (against the own median of 60
     nights), acute load (the 7 days before against the own 7-day sums of the year) and days
-    since the last race or hard day.""",
+    since the last race or hard day (a hard or long session, or an intense or big one whatever
+    the plan said).""",
     """No combined score; Garmin's own training readiness is not read yet (garmin: null).
     Definitions: docs/analysis/recovery.md (readiness).""",
 )
@@ -855,11 +831,7 @@ def readiness(
             lines.append("days since hard: no race or hard day in the last year")
         else:
             lh = hd["last_hard"]
-            why = ", ".join(
-                [f"race {lh['race']}"] * bool(lh["race"])
-                + [f"load {fmt.num(lh['training_load'])}"] * ("load" in lh["reasons"])
-                + [f"planned {k}" for k in lh["planned"]]
-            )
+            why = _hard_why(lh)
             lines.append(
                 f"days since hard: {hd['days']} ({lh['date']}: {why}): {hd['verdict'] or '-'}"
                 f" · usual gap median {fmt.num(hd['gap_median_days'])}, 90th percentile "
@@ -887,7 +859,7 @@ def _one_signal(
     recent_from = last - timedelta(days=SINGLE_SIGNAL_DAYS - 1)
     shown = [d for d in single if d["wake_date"] >= recent_from][-SINGLE_SIGNAL_SHOWN:]
     listed = "; ".join(f"{d['wake_date']} ({describe(d)})" for d in shown)
-    count = f"one signal: {len(single)} day" + ("" if len(single) == 1 else "s")
+    count = f"one signal: {c.quantity(len(single), 'day')}"
     if len(shown) == len(single):
         return f"{count}: {listed}", shown
     if shown:
@@ -939,7 +911,7 @@ def illness_watch(
         if "resting_hr" in d["fired"]:
             parts.append(
                 f"resting HR {_signed(d['resting_hr_delta_bpm'], 0)} bpm,"
-                f" {d['resting_hr_up_days']} days" + ("*" if d["provisional"] else "")
+                f" {c.quantity(d['resting_hr_up_days'], 'day')}" + ("*" if d["provisional"] else "")
             )
         if "hrv" in d["fired"]:
             parts.append(f"HRV z {_signed(d['hrv_z'])}")

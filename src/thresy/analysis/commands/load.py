@@ -11,8 +11,6 @@ None of them reads per-second samples or imports pandas: everything is aggregate
 
 from __future__ import annotations
 
-import inspect
-from collections.abc import Callable
 from typing import Annotated, Any
 
 import typer
@@ -25,13 +23,6 @@ from thresy.cli import JsonOption, fail
 app = typer.Typer()
 
 
-def _help[F: Callable[..., Any]](function: F) -> F:
-    """The docstring as one line per paragraph, so ``--help`` wraps it cleanly."""
-    doc = inspect.cleandoc(function.__doc__ or "")
-    function.__doc__ = c.paragraphs(*doc.split("\n\n"))
-    return function
-
-
 SportOption = Annotated[
     str | None,
     typer.Option(
@@ -41,34 +32,26 @@ SportOption = Annotated[
 ]
 
 
-def _sports(text: str | None, json_out: bool) -> list[str] | None:
-    from thresy.analysis.load_common import parse_sports
-
-    try:
-        return parse_sports(text)
-    except ValueError as exc:
-        raise fail(str(exc), as_json=json_out, code=2) from exc
-
-
-def _sport_text(label: Any) -> str:
-    return "every sport" if label == "all" else ", ".join(label)
-
-
 def _totals_line(t: dict[str, Any]) -> str:
     from thresy.analysis import fmt
 
     line = (
-        f"{_n(t['activities'], 'activity', 'activities')} · {fmt.num(t['distance_km'], 1)} km · "
-        f"{fmt.duration(t['time_s'])} · +{t['ascent_m']} m · load {t['training_load']}"
+        f"{c.quantity(t['activities'], 'activity', 'activities')} · "
+        f"{fmt.num(t['distance_km'], 1)} km · {fmt.duration(t['time_s'])} · "
+        f"+{t['ascent_m']} m · load {t['training_load']}"
     )
     if t.get("without_load"):
         line += f" ({t['without_load']} without load, counted as 0)"
     return line
 
 
-def _n(count: Any, word: str, plural: str | None = None) -> str:
-    """``1 day``, ``2 days``: the count with the noun in singular for exactly 1."""
-    return f"{count} {word if count == 1 else plural or word + 's'}"
+def _hard_label(session: dict[str, Any]) -> str:
+    """What made a session hard, in a word: the race, the planned kind or Garmin's reasons."""
+    if session["source"] == "race":
+        return "race"
+    if session["source"] == "plan":
+        return str(session["kind"])
+    return "+".join(session["reasons"])
 
 
 def _short(day: Any) -> str:
@@ -100,7 +83,7 @@ def _short(day: Any) -> str:
     doc="docs/analysis/load.md#load",
 )
 @app.command()
-@_help
+@c.doc_help
 def load(
     on_date: Annotated[
         str | None,
@@ -126,7 +109,8 @@ def load(
     Per window (the N days ending --date, included): activities, km, time, ascent and Garmin's
     training load, in total and per sport; distance and load against every window of the same
     length that ended from --since to the day before (median, p90, max with its end date, rank;
-    rank 1 = the highest); hard sessions and long runs from the plan. For --date also the
+    rank 1 = the highest); hard sessions and long runs (races, the plan, else Garmin's training
+    effects and load: docs/analysis.md, Hard sessions). For --date also the
     acute:chronic ratio (7 against 28 days, rolling means and EWMA) and Foster's monotony and
     strain over 7 days. Activities without a training load count as 0 and are counted. Every
     sport by default.
@@ -134,7 +118,7 @@ def load(
     from thresy.analysis import fmt
     from thresy.analysis import load_rolling as lr
 
-    families = _sports(sport, json_out)
+    families = c.sports(sport, json_out)
     try:
         lengths = [int(x) for x in windows.split(",") if x.strip()]
     except ValueError as exc:
@@ -168,12 +152,13 @@ def load(
 
     def text() -> str:
         r = result
-        lines = [f"load up to {r['date']} ({_sport_text(r['sport'])}; history since {r['since']})"]
+        lines = [f"load up to {r['date']} ({c.sport_text(r['sport'])}; history since {r['since']})"]
         if r["first_activity"] is None:
             return lines[0] + "\nno activities"
         for w in r["windows"]:
             lines.append(
-                f"{_n(w['days'], 'day')} ({w['from']} to {w['to']}): {_totals_line(w['total'])}"
+                f"{c.quantity(w['days'], 'day')} ({w['from']} to {w['to']}): "
+                + _totals_line(w["total"])
             )
             if len(w["per_sport"]) > 1:
                 lines.append(
@@ -193,15 +178,12 @@ def load(
                     + history_line("km", h["distance_km"], 1)
                 )
             hs = w["hard_sessions"]
-            if hs["count"] is None:
-                lines.append(f"  hard sessions: {hs['note']}")
-            else:
-                kinds = ", ".join(f"{s['kind']} {_short(s['date'])}" for s in hs["sessions"])
-                line = f"  hard sessions (plan): {hs['count']}" + (f" ({kinds})" if kinds else "")
-                line += f" · long runs: {hs['long_runs']}"
-                if hs["note"]:
-                    line += f" · {hs['note']}"
-                lines.append(line)
+            kinds = ", ".join(f"{_hard_label(s)} {_short(s['date'])}" for s in hs["sessions"])
+            line = f"  hard sessions: {hs['count']}" + (f" ({kinds})" if kinds else "")
+            line += f" · long runs: {hs['long_runs']}"
+            if hs["note"]:
+                line += f" · {hs['note']}"
+            lines.append(line)
         a, m = r["acwr"], r["monotony"]
         ro, ew = a["rolling"], a["ewma"]
         acwr = (
@@ -212,7 +194,8 @@ def load(
         )
         if not a["chronic_complete"]:
             acwr += (
-                f" · only {_n(a['history_days'], 'day')} of history: the chronic value is too low"
+                f" · only {c.quantity(a['history_days'], 'day')} of history: the chronic value"
+                " is too low"
             )
         lines.append(acwr)
         lines.append(
@@ -251,7 +234,7 @@ def load(
     doc="docs/analysis/load.md#weeks",
 )
 @app.command()
-@_help
+@c.doc_help
 def weeks(
     n_weeks: Annotated[int, typer.Option("--weeks", help="Number of weeks.")] = 12,
     all_types: AllTypesOption = False,
@@ -276,7 +259,7 @@ def weeks(
 
     if sport is not None and all_types:
         raise fail("give --sport or --all-types, not both", as_json=json_out, code=2)
-    families = _sports(sport, json_out) if sport is not None else None
+    families = c.sports(sport, json_out) if sport is not None else None
     with c.session(json_out) as conn:
         result = wk.weeks(
             conn,
@@ -363,7 +346,7 @@ def _hours_table(result: dict[str, Any]) -> str:
     doc="docs/analysis/load.md#months",
 )
 @app.command()
-@_help
+@c.doc_help
 def months(
     years: Annotated[
         int, typer.Option("--years", help="Calendar years to show, this one included.")
@@ -382,7 +365,7 @@ def months(
     from thresy.analysis import months as mo
     from thresy.analysis.load_common import hours
 
-    families = _sports(sport, json_out)
+    families = c.sports(sport, json_out)
     with c.session(json_out) as conn:
         result = mo.months(conn, c.today(), years, sports=families)
 
@@ -408,7 +391,7 @@ def months(
                 }
             )
         lines = [
-            f"months ({_sport_text(r['sport'])}); change against the same month last year"
+            f"months ({c.sport_text(r['sport'])}); change against the same month last year"
             " (* = so far, against the same days)",
             fmt.table(
                 rows,
@@ -475,7 +458,7 @@ def months(
     doc="docs/analysis/load.md#distribution",
 )
 @app.command()
-@_help
+@c.doc_help
 def distribution(
     n_weeks: Annotated[
         int | None, typer.Option("--weeks", help="Weeks to show (default 8).")
@@ -500,7 +483,7 @@ def distribution(
 
     if n_weeks is not None and n_months is not None:
         raise fail("give --weeks or --months, not both", as_json=json_out, code=2)
-    families = _sports(sport, json_out)
+    families = c.sports(sport, json_out)
     with c.session(json_out) as conn:
         result = di.distribution(conn, c.today(), weeks=n_weeks, months=n_months, sports=families)
 
@@ -521,7 +504,7 @@ def distribution(
         ]
         t = r["total"]
         lines = [
-            f"intensity per {r['period']} ({_sport_text(r['sport'])}), Garmin HR zones 1-3 low,"
+            f"intensity per {r['period']} ({c.sport_text(r['sport'])}), Garmin HR zones 1-3 low,"
             " 4 moderate, 5 high (% of zone time; * = so far)",
             fmt.table(
                 rows,
@@ -569,7 +552,7 @@ def distribution(
     doc="docs/analysis/load.md#consistency",
 )
 @app.command()
-@_help
+@c.doc_help
 def consistency(
     days: Annotated[int, typer.Option("--days", help="Number of days up to today.")] = 84,
     sport: SportOption = None,
@@ -583,21 +566,22 @@ def consistency(
     """
     from thresy.analysis import consistency as co
 
-    families = _sports(sport, json_out)
+    families = c.sports(sport, json_out)
     with c.session(json_out) as conn:
         result = co.consistency(conn, c.today(), days, sports=families)
 
     def block(name: str, s: dict[str, Any]) -> list[str]:
         gap, streak = s["longest_gap"], s["longest_streak"]
         lines = [
-            f"{name}: {_n(s['training_days'], 'training day')}, {_n(s['rest_days'], 'rest day')}"
+            f"{name}: {c.quantity(s['training_days'], 'training day')}, "
+            f"{c.quantity(s['rest_days'], 'rest day')}"
             f" of {s['days']} ({s['training_days_per_week']} per week), "
-            f"{_n(s['activities'], 'activity', 'activities')}",
-            f"  longest gap {_n(gap['days'], 'day')} ({_short(gap['from'])} to "
-            f"{_short(gap['to'])}) · longest streak {_n(streak['days'], 'day')} "
+            f"{c.quantity(s['activities'], 'activity', 'activities')}",
+            f"  longest gap {c.quantity(gap['days'], 'day')} ({_short(gap['from'])} to "
+            f"{_short(gap['to'])}) · longest streak {c.quantity(streak['days'], 'day')} "
             f"({_short(streak['from'])} to {_short(streak['to'])}) · current streak "
-            f"{_n(s['current_streak_days'], 'day')} · last {s['last_activity'] or '-'}"
-            + (f" ({_n(s['days_since_last'], 'day')} ago)" if s["days_since_last"] else ""),
+            f"{c.quantity(s['current_streak_days'], 'day')} · last {s['last_activity'] or '-'}"
+            + (f" ({c.quantity(s['days_since_last'], 'day')} ago)" if s["days_since_last"] else ""),
             "  weekdays: "
             + " ".join(
                 f"{w['weekday']} {w['training_days']}/{w['of_days']}" for w in s["weekdays"]
@@ -612,7 +596,7 @@ def consistency(
 
     def text() -> str:
         r = result
-        lines = [f"{r['from']} to {r['to']} ({_sport_text(r['sport'])})"]
+        lines = [f"{r['from']} to {r['to']} ({c.sport_text(r['sport'])})"]
         lines += block("all", r["total"])
         if len(r["per_sport"]) > 1:
             for s in r["per_sport"]:
@@ -647,7 +631,7 @@ def consistency(
     doc="docs/analysis/load.md#adherence",
 )
 @app.command()
-@_help
+@c.doc_help
 def adherence(
     n_weeks: Annotated[
         int, typer.Option("--weeks", help="Weeks to show, the current one included.")
@@ -769,7 +753,7 @@ def adherence(
     doc="docs/analysis/load.md#quality",
 )
 @app.command()
-@_help
+@c.doc_help
 def quality(
     days: Annotated[int, typer.Option("--days", help="Number of days up to today.")] = 14,
     sport: SportOption = None,
@@ -777,16 +761,20 @@ def quality(
 ) -> None:
     """Hard sessions and long runs of the last days, and the days between them.
 
-    Hard comes from the plan where an activity is matched to a planned workout (kinds
-    threshold, intervals, hills, tempo, fartlek, race; long runs apart); otherwise from Garmin:
-    aerobic training effect at least 3.5, anaerobic at least 2.0, or a training load in the top
-    decile of the sport's activities of the past year. Each session says which. The hard
-    sessions of the last 7 days are also put against every 7-day window of the year before.
+    Hard comes from a race that was run; else from the plan where an activity is matched to a
+    planned workout (kinds threshold, intervals, hills, tempo, fartlek, race; long runs apart);
+    otherwise from Garmin: at least 10 min in heart-rate zones 4-5, anaerobic training effect
+    at least 2.0, or Garmin's label threshold, VO2max, anaerobic or speed. An unplanned session
+    without these but with a training load in the top decile of the athlete's activities of
+    the past year (every sport) is long. Each session says which, and a planned easy session
+    with such a signal is marked harder than planned (docs/analysis.md, Hard sessions). The
+    hard sessions of the last 7 days are also put against every 7-day window of the year
+    before.
     """
     from thresy.analysis import fmt
     from thresy.analysis import quality as qu
 
-    families = _sports(sport, json_out)
+    families = c.sports(sport, json_out)
     with c.session(json_out) as conn:
         today = c.today()
         result = qu.quality(conn, today, today=today, days=days, sports=families)
@@ -794,11 +782,11 @@ def quality(
     def text() -> str:
         r = result
         lines = [
-            f"{r['from']} to {r['to']} ({_sport_text(r['sport'])}): hard sessions "
-            f"{r['hard_7d']} in 7 days, {r['hard']} in {_n(r['days'], 'day')} · long runs "
-            f"{r['long_7d']} in 7 days, {r['long']} in {_n(r['days'], 'day')} · closest "
+            f"{r['from']} to {r['to']} ({c.sport_text(r['sport'])}): hard sessions "
+            f"{r['hard_7d']} in 7 days, {r['hard']} in {c.quantity(r['days'], 'day')} · long runs "
+            f"{r['long_7d']} in 7 days, {r['long']} in {c.quantity(r['days'], 'day')} · closest "
             + (
-                f"{_n(r['min_days_apart'], 'day')} apart"
+                f"{c.quantity(r['min_days_apart'], 'day')} apart"
                 if r["min_days_apart"] is not None
                 else "- (fewer than two)"
             )
@@ -816,18 +804,32 @@ def quality(
                 f"the plan starts on {r['plan_first_date']}: earlier sessions are judged by"
                 " Garmin's numbers"
             )
-        for s in r["key_sessions"]:
+
+        def signals(s: dict[str, Any]) -> str:
             te = ""
             if s["aerobic_te"] is not None or s["anaerobic_te"] is not None:
                 te = f" · TE {fmt.num(s['aerobic_te'], 1)}/{fmt.num(s['anaerobic_te'], 1)}"
+            if s["z45_min"] is not None:
+                te += f" · Z4-5 {fmt.num(s['z45_min'])} min"
+            return te
+
+        for s in r["key_sessions"]:
             gap = (
                 f" (+{s['days_since_previous']} d)" if s["days_since_previous"] is not None else ""
             )
             what = s["name"] or s["sport"] or ""
+            extra = [g for g in s["garmin_reasons"] if g not in s["reasons"]]
             lines.append(
                 f"{s['date']}{gap} {s['type']}: {what} · {fmt.num(s['distance_km'], 1)} km · "
-                f"load {fmt.num(s['training_load'])}{te} · by {', '.join(s['reasons'])}"
+                f"load {fmt.num(s['training_load'])}{signals(s)} · by {', '.join(s['reasons'])}"
+                + (f" (Garmin: {', '.join(extra)})" if extra else "")
             )
+        for s in r["sessions"]:
+            if s["harder_than_planned"]:
+                lines.append(
+                    f"{s['date']} harder than planned ({s['kind']}): {s['name'] or s['sport']}"
+                    f"{signals(s)} · Garmin: {', '.join(s['garmin_reasons'])}"
+                )
         return "\n".join(lines)
 
     c.out(result, json_out, text)
@@ -848,7 +850,7 @@ def quality(
     doc="docs/analysis/load.md#taper",
 )
 @app.command()
-@_help
+@c.doc_help
 def taper(
     race: Annotated[
         str | None,
@@ -867,7 +869,7 @@ def taper(
     from thresy.analysis import fmt
     from thresy.analysis import taper as tp
 
-    families = _sports(sport, json_out)
+    families = c.sports(sport, json_out)
     with c.session(json_out) as conn:
         result = tp.taper(conn, c.today(), race=c.parse_date(race), sports=families)
 
@@ -897,7 +899,7 @@ def taper(
                 }
             )
         lines = [
-            f"tapers ({_sport_text(r['sport'])}): km/load per week, base (6 weeks) against"
+            f"tapers ({c.sport_text(r['sport'])}): km/load per week, base (6 weeks) against"
             " taper (3 weeks before the race); drop in %",
             fmt.table(
                 rows,
@@ -914,7 +916,8 @@ def taper(
         ]
         partial = [x for x in r["races"] if not x["taper"]["complete"]]
         for x in partial:
-            lines.append(f"{x['date']} {x['name']}: taper so far ({_n(x['taper']['days'], 'day')})")
+            so_far = c.quantity(x["taper"]["days"], "day")
+            lines.append(f"{x['date']} {x['name']}: taper so far ({so_far})")
         return "\n".join(lines)
 
     c.out(result, json_out, text)

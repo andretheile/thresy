@@ -671,7 +671,7 @@ def drawn(monkeypatch) -> list:
     from thresy.analysis import plots
 
     figures: list = []
-    save = plots._save
+    save = plots.save
 
     def keep(fig, name, out_dir):
         from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -681,7 +681,7 @@ def drawn(monkeypatch) -> list:
         figures.append(fig)
         return path
 
-    monkeypatch.setattr(plots, "_save", keep)
+    monkeypatch.setattr(plots, "save", keep)
     return figures
 
 
@@ -801,7 +801,7 @@ def test_a_long_title_wraps_instead_of_widening_the_picture(tmp_path, drawn) -> 
 def test_a_title_shrinks_when_two_lines_are_not_enough() -> None:
     from thresy.analysis import plots
 
-    plt = plots._plt()
+    plt = plots.pyplot()
     fig = plt.figure(figsize=(3, 2))
 
     def parts(n: int) -> str:
@@ -825,7 +825,7 @@ def test_a_name_without_room_goes_into_the_legend(tmp_path, drawn, monkeypatch) 
 def test_labels_avoid_what_is_blocked() -> None:
     from thresy.analysis import plots
 
-    plt = plots._plt()
+    plt = plots.pyplot()
     fig, ax = plt.subplots(figsize=(3, 3))
     ax.set_xlim(0, 10)
     ax.set_ylim(0, 10)

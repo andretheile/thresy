@@ -42,7 +42,7 @@ from typing import Any
 
 import numpy as np
 
-from thresy.analysis import fitness_common as fc
+from thresy.analysis import fmt, periods
 from thresy.analysis.errors import AnalysisError
 
 MINETTI = (155.4, -30.4, -43.3, 46.3, 19.5, 3.6)
@@ -223,8 +223,8 @@ def curve(
             "to_pct": float(centre + CLASS_PCT / 2),
             "pieces": n,
             "activities": len(set(activities[sel].tolist())) if n else 0,
-            "pace_s_per_km": fc.rounded(pace),
-            "avg_hr": fc.rounded(float(np.median(hrs[sel]))) if n else None,
+            "pace_s_per_km": fmt.rounded(pace),
+            "avg_hr": fmt.rounded(float(np.median(hrs[sel]))) if n else None,
             "minetti_relative": round(float(relative_cost(centre)), 3),
         }
         if centre == 0 and n >= MIN_CLASS_PIECES:
@@ -257,7 +257,7 @@ def own_curve(
     activity at a time (see the module docstring)."""
     from thresy.analysis.data import load_records
 
-    since = fc.months_back(today, months)
+    since = periods.months_back(today, months)
     rows = conn.execute(
         """SELECT id, local_date FROM activities
             WHERE sport = 'run' AND has_records AND local_date BETWEEN %s AND %s
@@ -309,7 +309,8 @@ def format_text(result: dict[str, Any]) -> str:
     band = result["hr_band"]
     lines = [
         f"pace against gradient: {result['pieces']} pieces of {result['piece_m']:g} m from "
-        f"{result['activities_used']} of {result['activities_read']} runs with records "
+        f"{result['activities_used']} of {fmt.quantity(result['activities_read'], 'run')}"
+        " with records "
         f"({result['from']} to {result['to']}), heart rate {band['low_bpm']:.0f}-"
         f"{band['high_bpm']:.0f}",
     ]

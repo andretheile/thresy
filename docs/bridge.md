@@ -107,6 +107,7 @@ it the bridge passes exactly:
 | `COACH_TZ` and `TZ` | `COACH_TZ` (so `date` in the agent's shell is local time) |
 | `COACH_LANGUAGE`, `COACH_NAME` | as configured |
 | `COACH_HOME_LOCATION` | as configured, if set (the default place of `coach weather`) |
+| `COACH_ATHLETE_SEX` | as configured, if set (`m` or `f`: the default of `coach analysis effort --sex`) |
 | `COACH_RUN_ID` | the `agent_runs.id` of this run |
 
 **Model tier and reasoning effort** are chosen per kind of run: runs that answer the athlete
@@ -295,8 +296,9 @@ of these learn their usage from `--help`, which is written for the agent.
 Core settings used: `COACH_DATABASE_URL`, `COACH_DATABASE_URL_RO`, `COACH_AGENT_DATABASE_URL`,
 `COACH_DATA_DIR`, `COACH_WORKSPACE_DIR`, `COACH_TZ`, `COACH_LANGUAGE`, `COACH_NAME`,
 `COACH_RUNNER` (plus the runner's own `COACH_<NAME>_*`), `COACH_TELEGRAM_TOKEN`,
-`COACH_TELEGRAM_CHAT_IDS`, and `COACH_HOME_LOCATION` (only handed on to the agent; the setting
-belongs to `coach weather`, `thresy.tools.weather.WeatherSettings`). The bridge's own
+`COACH_TELEGRAM_CHAT_IDS`, `COACH_HOME_LOCATION` (only handed on to the agent; the setting
+belongs to `coach weather`, `thresy.tools.weather.WeatherSettings`) and `COACH_ATHLETE_SEX` (only
+handed on to the agent, for `coach analysis effort`). The bridge's own
 (`thresy.bridge.settings.BridgeSettings`):
 
 | Variable | Default | Meaning |

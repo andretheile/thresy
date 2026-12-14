@@ -13,15 +13,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from thresy.analysis.data import AnalysisError, Conn, resolve_activity
-from thresy.analysis.session_common import (
-    RangeSpec,
-    Track,
-    activity_extras,
-    index_range,
-    load_frame,
-    point_t,
-)
+from thresy.analysis.data import AnalysisError, Conn, load_records, resolve_activity
+from thresy.analysis.session_common import RangeSpec, Track, index_range, point_t
 
 MAX_STRETCHES = 12
 """At most this many stretches in one call."""
@@ -61,8 +54,7 @@ def stretches(conn: Conn, specs: list[RangeSpec]) -> list[dict[str, Any]]:
     for activity_id in dict.fromkeys(a.id for _, a in resolved):
         group = [(k, s, a) for k, (s, a) in enumerate(resolved) if a.id == activity_id]
         activity = group[0][2]
-        sport = activity_extras(conn, activity_id)["sport"]
-        track = Track(load_frame(conn, activity_id), activity, sport)
+        track = Track(load_records(conn, activity_id), activity, activity.sport)
         for k, spec, _ in group:
             out[k] = stretch_of(track, spec)
         del track

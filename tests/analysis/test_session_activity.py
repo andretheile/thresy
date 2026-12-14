@@ -8,13 +8,13 @@ from datetime import date, timedelta
 import pytest
 
 from tests import synthetic
-from tests.analysis.synth import T0, Phase, put_activity, records
+from tests.analysis.synth import T0, Phase, frame, put_activity, records
 from thresy import store
 from thresy.analysis import activity as act
 from thresy.analysis import session_activity as sa
 from thresy.analysis import thresholds as th
-from thresy.analysis.data import get_activity
-from thresy.analysis.session_common import activity_extras, load_frame
+from thresy.analysis.data import get_activity, load_records
+from thresy.analysis.session_common import activity_extras
 from thresy.fit import Length
 
 D = date(2030, 3, 4)
@@ -23,7 +23,7 @@ D = date(2030, 3, 4)
 def summary(conn, activity_id: int) -> dict:
     activity = get_activity(conn, activity_id)
     extras = activity_extras(conn, activity_id)
-    df = load_frame(conn, activity_id)
+    df = load_records(conn, activity_id)
     result = act.summarize(activity, df)
     return sa.add_sport(conn, result, activity, extras["sport"], extras, df)
 
@@ -108,7 +108,7 @@ def test_split_length_by_sport() -> None:
 def test_a_run_is_left_alone(conn) -> None:
     put_activity(conn, 1604, records([Phase(1200)]))
     activity = get_activity(conn, 1604)
-    df = load_frame(conn, 1604)
+    df = load_records(conn, 1604)
     before = act.summarize(activity, df)
     after = sa.add_sport(conn, act.summarize(activity, df), activity, "run", {}, df)
     assert after == before and "sport" not in after
@@ -167,3 +167,39 @@ def test_a_swim_without_lengths_uses_the_summary(conn) -> None:
     s = sa.swim_summary(conn, activity, activity_extras(conn, 1702))["swim"]
     assert s["lengths"]["total"] == 0 and s["pace_s_per_100m"] == 130
     assert s["pace_basis"] == "summary (distance / moving time)"
+
+
+@pytest.mark.parametrize(
+    ("sport", "expected"),
+    [
+        (
+            "run",
+            ["Pace [min/km]", "Heart rate [bpm]", "Power [W]", "Altitude [m]", "Cadence [spm]"],
+        ),
+        (
+            "ride",
+            ["Speed [km/h]", "Heart rate [bpm]", "Power [W]", "Altitude [m]", "Cadence [rpm]"],
+        ),
+        ("swim", ["Heart rate [bpm]", "Altitude [m]", "Cadence [rpm]"]),
+        ("row", ["Pace [min/500 m]", "Heart rate [bpm]", "Altitude [m]", "Cadence [rpm]"]),
+    ],
+)
+def test_the_activity_plot_follows_the_sport(monkeypatch, tmp_path, sport, expected) -> None:
+    from thresy.analysis import plots
+
+    recs = records([Phase(600, speed=3.0 if sport != "ride" else 9.0)])
+    if sport != "run":
+        recs = [replace(r, cadence_spm=None, cadence_rpm=30.0) for r in recs]
+    if sport in ("swim", "row"):
+        recs = [replace(r, power_w=None) for r in recs]
+    drawn: list = []
+    real_save = plots.save
+
+    def keep(fig, name, out_dir):
+        drawn.append([ax.get_ylabel() for ax in fig.axes])
+        return real_save(fig, name, out_dir)
+
+    monkeypatch.setattr(plots, "save", keep)
+    path = plots.plot_activity("x", frame(recs), [], lang="en", name="a", out_dir=tmp_path,
+                               sport=sport)  # fmt: skip
+    assert path.exists() and drawn == [expected]

@@ -157,6 +157,19 @@ and at least ±2 % (`MIN_RANGE_PCT`), the scatter of one race day to the next. W
 inputs near D it is a few per cent; it widens with scattered inputs and with distance from them.
 A note says when D is more than 1.5 times the longest input.
 
+**Known limit: a change of form bends the exponent.** The fit reads all inputs as one athlete
+in one form; the weights favour recent results but do not take the change out. When the inputs
+span months in which the athlete's form changed, the fitted exponent b partly absorbs that
+change. Older, shorter and faster efforts (a 5 km and a 10 km from a fitter spell) against a
+recent, longer and slower race (a half run in lesser form) look like an athlete who slows
+unusually much with distance, and push b up: the recent race is then carried down to shorter
+distances with too steep an exponent, and the prediction leans fast (for a distance far beyond
+the inputs it leans slow instead). The inputs' `residual_pct` shows the pattern: the old short
+efforts fast, the recent long race slow. A fitted b near the top of its range, from inputs of
+different spells of form, is a reason to set the prediction beside the newest race's own
+`equivalent_s` (carried with Riegel's 1.06) before trusting it. The method stays as it is: which
+part of a slower result is form and which is distance cannot be told from the times alone.
+
 **Course.** `--course` is an activity or a GPX file, cut to a stretch with `@FROM-TO` as in
 [`grades`](#grades); its elevation is smoothed the same way. It is cut into 100 m pieces and its
 `cost_factor = Σ length · C(grade) / (Σ length · C(0))` with Minetti's energy cost of running

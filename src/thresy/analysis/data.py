@@ -7,6 +7,8 @@ Record frames returned by :func:`load_records` use short column names:
 ``t``     seconds since the first record (wall clock, pauses included)
 ``lat``   ``lon`` degrees; ``alt`` metres; ``dist`` cumulative metres (never decreasing)
 ``speed`` metres per second; ``hr`` bpm; ``cad`` steps per minute; ``power`` watts
+``cad_rpm`` revolutions or strokes per minute (rides, swims, rowing and paddling record this
+          instead of steps)
 ``resp``  breaths per minute; ``temp`` degrees Celsius
 ``dt``    seconds since the previous sample (0 for the first)
 ``paused`` the gap before this sample is longer than :data:`PAUSE_GAP_S` (the watch was paused)
@@ -35,6 +37,7 @@ import psycopg
 from psycopg.rows import dict_row, tuple_row
 
 from thresy.analysis.errors import AnalysisError
+from thresy.sports import OTHER, RUN
 
 Conn = psycopg.Connection[Any]
 
@@ -58,8 +61,12 @@ RECORD_COLUMNS = {
     "power_w": "power",
     "resp_rate": "resp",
     "temp_c": "temp",
+    "cadence_rpm": "cad_rpm",
 }
-NUMERIC = ("t", "lat", "lon", "alt", "dist", "speed", "hr", "cad", "power", "resp", "temp")
+"""Column of ``activity_records`` -> short name in the record frames."""
+NUMERIC = (
+    "t", "lat", "lon", "alt", "dist", "speed", "hr", "cad", "cad_rpm", "power", "resp", "temp",
+)  # fmt: skip
 
 
 # Activities -----------------------------------------------------------------------------------
@@ -67,7 +74,7 @@ NUMERIC = ("t", "lat", "lon", "alt", "dist", "speed", "hr", "cad", "power", "res
 _ACTIVITY_SQL = """
 SELECT id, start_utc, start_local, local_date, type, is_run, name, distance_m, duration_s,
        moving_s, avg_hr, max_hr, elev_gain_m, elev_loss_m, avg_cadence_spm, avg_power_w,
-       has_records
+       has_records, sport
 FROM activities
 """
 
@@ -91,6 +98,13 @@ class Activity:
     avg_cadence_spm: float | None
     avg_power_w: float | None
     has_records: bool
+    sport: str = ""
+    """The sport family (``activities.sport``); when not given, ``run`` for a run and ``other``
+    for anything else."""
+
+    def __post_init__(self) -> None:
+        if not self.sport:
+            object.__setattr__(self, "sport", RUN if self.is_run else OTHER)
 
     @property
     def utc_offset(self) -> timedelta:

@@ -94,22 +94,14 @@ def _same_route(conn: Conn, ref: Activity, ids: list[int]) -> dict[int, float]:
     """Coverage of the reference track by each candidate, for those on the same course."""
     from thresy.analysis import route
 
-    box = conn.execute(
-        "SELECT min(lat) AS lat0, min(lon) AS lon0 FROM activity_records WHERE activity_id = %s",
-        (ref.id,),
-    ).fetchone()
-    if box is None or box["lat0"] is None:
+    ref_track = route.course_track(conn, ref.id)
+    if ref_track is None:
         raise ValueError("the activity has no GPS positions; --same-route needs them")
-    origin = (float(box["lat0"]), float(box["lon0"]))
-    ref_xy = route._sample_xy(conn, ref.id, origin)
     found = {}
     for activity_id in ids:
-        xy = route._sample_xy(conn, activity_id, origin)
-        if len(xy) == 0:
-            continue
-        coverage = route._covered(ref_xy, route._cells(xy, route.COVER_CELL_M), route.COVER_CELL_M)
-        if coverage >= ROUTE_MIN_COVERAGE:
-            found[activity_id] = round(coverage, 2)
+        covered = route.coverage(conn, ref.id, activity_id, ref=ref_track)
+        if covered is not None and covered >= ROUTE_MIN_COVERAGE:
+            found[activity_id] = round(covered, 2)
     return found
 
 

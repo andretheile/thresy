@@ -1,9 +1,10 @@
 # Analysis
 
-`coach analysis …` turns the per-second records, laps and wellness data in Postgres into the
-numbers a coach needs: splits, interval reps, segment histories, course comparisons, the
-gradients of courses, heart-rate plausibility, the HRV curve of a night, wellness trends and
-weekly volume. The commands are thin wrappers around library functions in `thresy.analysis`
+`coach analysis …` turns the per-second records, laps, summaries and wellness data in Postgres
+into the numbers a coach needs: one session in detail and sessions compared, time in zones and
+load, readiness and recovery from sleep, HRV and resting heart rate, training volume and load
+over weeks and months, how the plan was followed, best efforts, race predictions and reviews,
+efficiency over months, segment histories and course comparisons. The commands are thin wrappers around library functions in `thresy.analysis`
 that work on pandas frames, so an agent can also import them for questions no command covers.
 
 Every evaluation is listed in a **catalog** with the question it answers
@@ -11,10 +12,10 @@ Every evaluation is listed in a **catalog** with the question it answers
 
 | group | evaluations | file |
 | --- | --- | --- |
-| session | `activity`, `intervals`, `intervals-compare`, `sensor` | [analysis/session.md](analysis/session.md) |
-| recovery | `night`, `wellness` | [analysis/recovery.md](analysis/recovery.md) |
-| load | `weeks` | [analysis/load.md](analysis/load.md) |
-| fitness | `route find`, `route compare`, `grades`, `segments …` | [analysis/fitness.md](analysis/fitness.md) |
+| session | `activity`, `laps`, `timeline`, `stretch`, `drift`, `zones`, `effort`, `intervals`, `intervals-compare`, `compare`, `similar`, `sensor` | [analysis/session.md](analysis/session.md) |
+| recovery | `night`, `wellness`, `hrv`, `rhr`, `sleep`, `readiness`, `illness-watch` | [analysis/recovery.md](analysis/recovery.md) |
+| load | `load`, `weeks`, `months`, `distribution`, `consistency`, `adherence`, `quality`, `taper` | [analysis/load.md](analysis/load.md) |
+| fitness | `bests`, `records`, `predict`, `efficiency`, `heat`, `terrain`, `fitness`, `thresholds-estimate`, `race-review`, `route find`, `route compare`, `grades`, `segments …` | [analysis/fitness.md](analysis/fitness.md) |
 | sport | none yet | [analysis/sport.md](analysis/sport.md) |
 | helpers | `list`, `catalog`, `coach athlete thresholds`, `coach schema`, `coach sql`, `coach chat search`, `coach plan show`, `coach weather`, `coach sync feeds`, `coach sync feed` | this file, [bridge.md](bridge.md#tools-the-agent-runs), [workspace.md](workspace.md#the-planning-tools), [sync.md](sync.md#garmin-feeds) |
 
@@ -38,6 +39,14 @@ Conventions shared by every command:
 - **Times.** Timer time (watch pauses excluded) unless a field says `elapsed`. A gap of more
   than 10 s between two records counts as a pause. Standing still means speed below 0.5 m/s;
   averages of cadence and power use samples at 1 m/s or faster.
+- **Sports.** Commands over a period take `--sport` as families separated by commas
+  (`run,ride`) or `all`, and count every sport by default; `weeks` and `list` keep runs as
+  their default, as they always had. A bad family exits with code 2; JSON `sport` is `"all"`
+  or the list of families. Evaluations that work on one family at a time (`bests`, `records`,
+  `efficiency`, `heat`, `terrain`, `fitness`) take one family, run by default, and say which
+  they cover; `thresholds-estimate` covers run, ride and swim unless `--sport` names one.
+- **Hard sessions** are judged by one rule set everywhere (`hrv`, `readiness`, `quality`,
+  `load`): [Hard sessions](#hard-sessions).
 
 ## The catalog
 
@@ -186,6 +195,68 @@ why a kind has none. For evaluations: `zones_in_force(conn, sport, day)` returns
 zones, chosen by the same rule, and `time_in_zones(zone_set, values, durations)` the time and
 share per zone of a series (seconds per sample, missing values counted apart).
 
+## Hard sessions
+
+`hrv`, `readiness`, `quality` and `load` count hard sessions by the same rules
+(`thresy.analysis.hard`). A *session* is an activity, a planned workout marked done without an
+activity, or a race run without an activity. Each is typed `hard`, `long` or `easy`, with
+`source` and `reasons`, by the first rule that applies:
+
+1. **Race** (`source: race`, reason `race`): a race in `races` with status `done` or `dnf`, or
+   with an activity linked. It makes the linked activity hard, else the activity of the race's
+   date whose distance is closest to the race's (the longest when the race has no distance),
+   else it counts on its own.
+2. **Plan** (`source: plan`, reason `plan:<kind>`): an activity matched to a planned workout
+   (as [`adherence`](analysis/load.md#adherence) matches: linked, or the only free run of the
+   day) takes the workout's kind: hard for `threshold`, `intervals`, `hills`, `tempo`,
+   `fartlek` and `race` (`HARD_KINDS`), long for `long`, easy for every other kind, whatever
+   Garmin says: the plan said what the session was for. A workout of a hard kind or `long`
+   marked done without an activity counts too.
+3. **Garmin** (`source: garmin`) for an activity without a planned workout (before the plan
+   started, or an extra session). It is hard with at least one intensity signal:
+   - `zones_4_5`: at least 10 minutes (`HARD_Z45_MIN`) in Garmin's heart-rate zones 4 and 5
+     (`hrTimeInZone_4` + `hrTimeInZone_5` of the summary). A threshold or interval session
+     spends that long there; a steady or long run seldom does;
+   - `anaerobic_te`: Garmin's anaerobic training effect ≥ 2.0 (the start of Garmin's
+     "maintaining" band of anaerobic capacity);
+   - `garmin_label`: Garmin's training-effect label (`trainingEffectLabel`) is
+     `LACTATE_THRESHOLD`, `VO2MAX`, `ANAEROBIC_CAPACITY` or `SPEED` (`HARD_LABELS`). `TEMPO`
+     and `AEROBIC_BASE` are left out: Garmin gives them by the aerobic effect, so steady runs
+     and long runs get them too.
+
+   Without an intensity signal it is long with `load_top_decile`: Garmin's training load at or
+   above the 90th percentile of the positive loads of every activity, all sports together, in
+   the 365 days up to the end of the period, used only with at least 20 such activities
+   (`hard_load_threshold` in JSON). At or above, so that a load many sessions share at the top
+   still counts; all sports together, so that a sport with low loads is not judged against
+   itself alone. A session that was big and intense is hard and carries both reasons.
+   Otherwise the activity is easy (`source: none`).
+
+**Aerobic training effect is no signal.** Garmin's aerobic training effect rises with the
+duration of a session, so steady runs and long runs reach the values of hard ones: on real
+data a rule of aerobic TE ≥ 3.5 made close to half of all runs hard, where a polarized plan has
+20-30 %. It is shown with each session (`aerobic_te`) but decides nothing.
+
+**Garmin reasons for every activity.** Each session with an activity carries
+`garmin_reasons`, the reasons rule 3 finds whatever rule typed it, with `z45_min` (minutes in
+zones 4 and 5) and `te_label`. A planned easy session with an intensity signal stays easy (the
+plan decides the type) and is marked `harder_than_planned`.
+
+**Two questions from one classification.** `quality` and `load` ask *which sessions were
+meant to be hard*: they count the types above. `hrv` and `readiness` ask *which days strained
+the body*, for the recovery after them: a day counts (`hard_days`) when a session on it is
+typed hard or long, is a race, or has Garmin reasons, an intensity signal or
+`load_top_decile`, whatever the plan said. So a planned long run counts, and so does a planned
+easy run that was run hard. Each such day has a `type` (`hard` with a race, a hard session or
+an intensity signal, else `long`), its `reasons` (`race` first: `race`, `plan:<kind>`,
+`zones_4_5`, `anaerobic_te`, `garmin_label`, `load_top_decile`), the race name, the planned
+kinds typed hard or long, the activity ids and the day's largest training load.
+
+The training effects come from the summary columns, else from Garmin's summary in `raw`
+(`aerobicTrainingEffect`, `anaerobicTrainingEffect`); the zone times and the label from `raw`.
+Sessions without an activity count under every `--sport`. The thresholds are this project's
+choices, not Garmin's; the JSON repeats them under `rules`.
+
 ## Output conventions
 
 New commands follow these rules (helpers in `thresy.analysis.output`):
@@ -193,10 +264,13 @@ New commands follow these rules (helpers in `thresy.analysis.output`):
 - **Text and JSON.** Text for the chat by default, short enough to read on a phone; `--json`
   prints everything with keys that stay stable once published (add keys, do not rename them).
   Errors are `error: …` on stderr, `{"error": …}` with `--json`; exit code 2 for bad options.
-- **Units in key names**: `_s`, `_min`, `_m`, `_km`, `_bpm`, `_w`, `_s_per_km`, `_s_per_100m`,
-  `_s_per_500m`, `_mps`, `_kmh`, `_m_per_km`, `_pct` (0–100), `_spm`, `_rpm`
-  (`output.UNIT_SUFFIXES`); a fraction from 0 to 1 is a `share`. Keys named after a database
-  column keep its name (`avg_hr`, `max_hr` are bpm).
+- **Units in key names**: `_s`, `_ms`, `_min`, `_m`, `_km`, `_bpm`, `_w`, `_s_per_km`,
+  `_s_per_100m`, `_s_per_500m`, `_mps`, `_kmh`, `_m_per_km`, `_pct` (0–100), `_spm`, `_rpm`,
+  `_per_min` (`output.UNIT_SUFFIXES`); a fraction from 0 to 1 is a `share`. Rates per minute
+  name what is counted: `_bpm` heartbeats, `_spm` steps, `_rpm` revolutions or strokes
+  (cadence, stroke rate), `_per_min` anything else (breaths). Keys named after a database
+  column or a Garmin value keep its name (`avg_hr`, `max_hr` are bpm, `resp_rate` breaths per
+  minute).
 - **Dates** are the athlete's local dates (`local_date`, `wake_date`; "today" in `COACH_TZ`);
   local times are naive ISO strings in keys ending `_local`, UTC only in keys ending `_utc`.
 - **Plots.** `--plot` writes a PNG to `COACH_WORKSPACE_DIR/out/` with a deterministic name,
@@ -207,6 +281,12 @@ New commands follow these rules (helpers in `thresy.analysis.output`):
   `pace_s_per_100m`, `pace_s_per_500m`) and `speed_text`.
 - **Aggregate in SQL.** Commands over many activities filter, aggregate and sort in the
   database and never load many activities' per-second samples into Python.
+- **Shared helpers** instead of a group's own copy: `thresy.analysis.shared` (`--sport`
+  parsing, distances and durations such as `5k` or `20min`, numbers in Garmin's JSON,
+  Theil-Sen), `thresy.analysis.periods` (weeks, months, seasons, year over year),
+  `thresy.analysis.commands.common` (options, `date_window` for `--days`/`--end` against
+  `--since`/`--until`, `doc_help`, `quantity` for "1 day" against "2 days") and
+  `thresy.analysis.plots` (`pyplot`, `legend`, `suptitle`, `save`).
 - **Compared with the athlete's own history**, a value carries an `own_history` object (below).
 
 ## Own history

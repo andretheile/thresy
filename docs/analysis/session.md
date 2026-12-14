@@ -111,7 +111,11 @@ above. Other families get the same sections with additions, and `sport` in the J
   beside it, SWOLF, stroke rate, strokes per length and heart rate. A swim given by id needs no
   per-second data.
 
-The plot is the run's plot for every family (pace over distance).
+The plot follows the family, over distance: pace per km for walks and hikes, km/h for rides,
+skiing and paddling, pace per 500 m for rowing (no speed panel for sports shown by time only),
+then heart rate, power where the records have it, altitude, and cadence in steps or in
+revolutions and strokes per minute. Swims have no plot: with `--plot`, `plot` is null and
+`plot_note` (also in the text) says that the summary has the lengths.
 
 ## `laps`
 
@@ -226,7 +230,7 @@ shaded.
 coach analysis zones 123456
 coach analysis zones --last --hr-model pct_lthr --json
 coach analysis zones --days 28                    # Garmin's zones from the summaries
-coach analysis zones --days 28 --sport all --own --limit 30
+coach analysis zones --days 28 --sport run --own --limit 30
 ```
 
 **One activity.** The zones in force on the activity's date for its sport
@@ -248,7 +252,8 @@ to the next sample (nothing across a pause).
 [`sensor`](#sensor) first.
 
 **A period** (`--days N`, the days up to today; `--sport` families separated by commas or
-`all`, default `run`). By default Garmin's own time in zones from the summaries,
+`all`, default every sport, as for every period: [conventions](../analysis.md)). `sport` in the
+JSON is `"all"` or the list of families. By default Garmin's own time in zones from the summaries,
 `hrTimeInZone_<n>` and `powerTimeInZone_<n>` in `activities.raw`, summed in SQL (`source:
 "garmin"`). These are Garmin's zones as set on the watch or in Garmin Connect, not the
 thresholds here, and they only exist for activities whose summary has them (`activities` per
@@ -262,7 +267,7 @@ many activities each covers, so a change of thresholds inside the period shows.
 ```sh
 coach analysis effort 123456
 coach analysis effort --last --sex f --json
-coach analysis effort --days 7 --sport all
+coach analysis effort --days 7 --sport run
 ```
 
 How hard a session was, in the measures the coach meets elsewhere:
@@ -273,8 +278,8 @@ How hard a session was, in the measures the coach meets elsewhere:
   of the 365 days before (rank 1 = the highest).
 - **Banister TRIMP** (`trimp`): with the heart-rate reserve fraction
   x = (HR − resting) / (max − resting), clipped to 0…1, TRIMP = Σ minutes × x × a × e^(b·x),
-  with a = 0.64, b = 1.92 for men and a = 0.86, b = 1.67 for women (`--sex`, default `m`;
-  the data do not record the athlete's sex). From the per-second heart rate when the activity
+  with a = 0.64, b = 1.92 for men and a = 0.86, b = 1.67 for women (`--sex`, default the
+  setting `COACH_ATHLETE_SEX`, else `m`; the data do not record the athlete's sex). From the per-second heart rate when the activity
   has records (`method: "samples"`, each sample standing for the timer time to the next), else
   from the average heart rate and the moving time (`method: "average_hr"`, Banister's original
   form). Resting and maximum heart rate are the values in force on the day for the sport; an
@@ -296,7 +301,7 @@ How hard a session was, in the measures the coach meets elsewhere:
 the session, and none is stored: `planned_workouts` has no such column, the Garmin summaries
 seen so far carry no rating, and chat messages are not data. sRPE is therefore left out.
 
-**A period** (`--days N`, `--sport` as in [`zones`](#zones), default `run`): every session of
+**A period** (`--days N`, `--sport` as in [`zones`](#zones), default every sport): every session of
 the days up to today (`sessions`, oldest first) with Garmin's `training_load`, `tss` and
 `intensity_factor`, and TRIMP and hrTSS from the average heart rate and the moving time (no
 records are read), with the thresholds in force on each session's date; `threshold_sources`

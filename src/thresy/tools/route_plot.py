@@ -479,7 +479,7 @@ def plot_route(
     """Write ``<out>/<name>.png``; returns its path and what happened with the tiles."""
     from thresy.analysis import plots
 
-    plt = plots._plt()
+    plt = plots.pyplot()
     lab = plots.labels(lang)
     res = report["_res"]
     x, y = mercator(res.lat, res.lon)
@@ -488,7 +488,7 @@ def plot_route(
     map_w = FIG_W_IN - 0.1
     map_h = map_w * aspect
     fig = plt.figure(figsize=(FIG_W_IN, 1.0))
-    # The title starts at 1 % of the width (plots._title) and ends where the map ends.
+    # The title starts at 1 % of the width (plots.suptitle) and ends where the map ends.
     title, title_pt = fit_title(fig, title, map_w + 0.05 - 0.01 * FIG_W_IN, plots.TITLE_PT)
     title_in = TITLE_IN + title.count("\n") * title_pt * 1.25 / 72
     height = title_in + map_h + LEGEND_IN + PROFILE_IN + BOTTOM_IN
@@ -574,8 +574,8 @@ def plot_route(
         top=(BOTTOM_IN + PROFILE_IN + LEGEND_IN - 0.08) / height,
     )
     _profile(ax_p, report, lab, plots)
-    plots._title(fig, title, title_pt)
-    return plots._save(fig, name, out_dir), info
+    plots.suptitle(fig, title, title_pt)
+    return plots.save(fig, name, out_dir), info
 
 
 def _route_layer(

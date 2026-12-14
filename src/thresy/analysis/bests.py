@@ -45,7 +45,7 @@ from typing import Any
 
 import numpy as np
 
-from thresy.analysis import fitness_common as fc
+from thresy.analysis import periods, shared
 from thresy.analysis.errors import AnalysisError
 from thresy.analysis.output import speed_fields
 from thresy.analysis.own_history import own_history
@@ -110,7 +110,9 @@ def key_size(key: str) -> int:
 
 def label(kind: Kind, size: float) -> str:
     """``5 km`` for a split, ``20 min`` for a power."""
-    return fc.distance_label(size) if kind.value_key == "time_s" else fc.duration_label(size)
+    if kind.value_key == "time_s":
+        return shared.distance_label(size)
+    return shared.duration_label(size)
 
 
 # SQL --------------------------------------------------------------------------------------------
@@ -187,10 +189,10 @@ def _change(kind: Kind, now: dict[str, Any] | None, then: dict[str, Any] | None)
 def season_bests(conn: Any, sport: str, *, since: date | None, until: date) -> dict[str, Any]:
     """Bests per key in the period, last season and all time (see the module docstring)."""
     kind = KINDS[sport]
-    lo = since or fc.season(until)[0]
+    lo = since or periods.season(until)[0]
     if lo > until:
         raise AnalysisError(f"--since {lo} lies after {until}")
-    last_lo, last_hi = fc.season(date(lo.year - 1, 1, 1))
+    last_lo, last_hi = periods.season(date(lo.year - 1, 1, 1))
     period = window_bests(conn, kind, lo, until)
     last = window_bests(conn, kind, last_lo, min(last_hi, until))
     ever = window_bests(conn, kind, None, until)
@@ -370,7 +372,7 @@ def record_bests(
             found = best_over_distance(dist, timer, metres)
             item: dict[str, Any] = {
                 "distance_m": round(metres, 1),
-                "label": fc.distance_label(metres),
+                "label": shared.distance_label(metres),
             }
             if found is None:
                 item.update(time_s=None, note="longer than the activity")
@@ -391,7 +393,7 @@ def record_bests(
     wanted = durations or [s for s in RECORD_DURATIONS_S if s <= total_s]
     for seconds in wanted:
         found = best_power(timer, power, seconds)
-        item = {"duration_s": seconds, "label": fc.duration_label(seconds)}
+        item = {"duration_s": seconds, "label": shared.duration_label(seconds)}
         if found is None:
             item.update(power_w=None, note="longer than the activity")
         else:

@@ -129,10 +129,7 @@ def list_cmd(
     from thresy.analysis import fmt
     from thresy.analysis import listing as ls
 
-    try:
-        families = ls.parse_sports(sport)
-    except ValueError as exc:
-        raise fail(str(exc), as_json=json_out, code=2) from exc
+    families = c.sports(sport, json_out)
     with c.session(json_out) as conn:
         start = c.parse_date(since)
         if days:
