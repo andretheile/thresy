@@ -248,9 +248,20 @@ score**; `deviations` lists the components away from normal.
 | `days_since_hard` | days since the last race or [hard day](#what-the-wellness-data-hold) up to the day (0 = today), that day's reasons, the median and 90th percentile of the gaps between hard days over the year | low at 0 or 1 day, high above the 90th percentile of the gaps (at least 5 gaps), else normal |
 
 The acute load is computed here from `training_log` (every sport); the full load evaluations
-are in [load.md](load.md). `garmin` is null and `garmin_note` says why: Garmin's own training
-readiness will come from a typed view over the stored `training_readiness` feed once real
-payloads have been inspected. When the night to the day has not been synced, `synced` is false
+are in [load.md](load.md).
+
+**Garmin's own training readiness** (`garmin_readiness`, the last line of the text) stands beside
+the components and is never one of them: Garmin's score of the day from the
+[`garmin_training_readiness`](../garmin-views.md#garmin_training_readiness) view (the wake-up
+calculation, `context` `AFTER_WAKEUP_RESET`, when there is one), its `level` and `feedback`
+(Garmin's codes), and its `factors` (sleep, sleep history, recovery time, HRV, acute load, stress
+history), each with Garmin's percent and word, lowest percent first: the main factors are the
+first ones. `median_60` is the median of Garmin's score over the 60 days before (`baseline_days`
+scores, at least 14), `diff` the day's score minus it, `own_history` the rank among them; with
+fewer scores these are null. Null when Garmin's readiness of the day is not stored (the text:
+"none stored"). It is Garmin's estimate from Garmin's own model, and the text says so.
+
+When the night to the day has not been synced, `synced` is false
 and `latest_synced` names the newest synced night; HRV and sleep then have no verdict. With
 cycle tracking, the HRV and resting-HR verdicts are taken after the usual shift of the phase
 ([cycle](#in-the-recovery-evaluations)).

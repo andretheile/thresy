@@ -64,6 +64,11 @@ uncertainty of the exponent, :data:`EXPONENT_SD` · |log D - the inputs' weighte
 distance| (an assumption of this command for how far an individual's exponent strays). It is at
 least ±:data:`MIN_RANGE_PCT` %, the day-to-day scatter of a race. With consistent inputs near D
 it is a few per cent; it widens with scattered inputs and with distance from them.
+
+**Garmin's own prediction** (``garmin_prediction``, :func:`garmin_prediction`): for 5 km, 10 km,
+half and marathon, Garmin's newest race prediction dated before the race day
+(``garmin_race_predictions``), shown beside thresy's with its date and the difference to the
+flat-course time. It is Garmin's estimate from its own model and never an input of the fit.
 """
 
 from __future__ import annotations
@@ -431,6 +436,17 @@ def heat(temp_c: float | None) -> dict[str, Any] | None:
     }
 
 
+def garmin_prediction(conn: Any, distance_m: float, day: date) -> dict[str, Any] | None:
+    """Garmin's newest prediction for ``distance_m`` dated before ``day`` (like the inputs,
+    nothing from the race day itself), or None: not one of Garmin's distances, or none stored."""
+    from thresy.analysis import garmin_views
+
+    found = garmin_views.prediction_for(conn, distance_m, day)
+    if found is None:
+        return None
+    return {**found, "source": "Garmin's own estimate (race predictor), not part of the fit"}
+
+
 def predict(
     conn: Any,
     distance_m: float,
@@ -455,6 +471,7 @@ def predict(
         "inputs_to": day - timedelta(days=1),
         "course": course,
         "heat": heat(temp_c),
+        "garmin_prediction": garmin_prediction(conn, distance_m, day),
         "inputs": [],
         "notes": notes,
     }
@@ -528,6 +545,10 @@ def predict(
         n_left_out=sum(1 for i in inputs if not i.used),
         inputs=[i.as_dict() for i in inputs],
     )
+    g = result["garmin_prediction"]
+    if g is not None:
+        g["vs_flat_time_s"] = round(g["time_s"] - flat, 1)
+        g["vs_flat_time_pct"] = round((g["time_s"] / flat - 1) * 100, 1)
     return result
 
 
@@ -557,7 +578,10 @@ def format_text(result: dict[str, Any]) -> str:
             f"left out: {i['local_date']} {i['kind']} {i['label']}: {i['reason']}"
             for i in result["inputs"]
         ]
-        return "\n".join([f"{head}: no prediction", *result["notes"], *left])
+        lines = [f"{head}: no prediction", *result["notes"], *left]
+        if result.get("garmin_prediction"):
+            lines.append(garmin_text(result["garmin_prediction"]))
+        return "\n".join(lines)
     ex = result["exponent"]
     lines = [
         f"{head}: {fmt.duration(result['time_s'])} ({result['speed_text']}), likely"
@@ -567,6 +591,8 @@ def format_text(result: dict[str, Any]) -> str:
         f" {fmt.duration(result['flat_time_s'])}; range from the inputs' spread"
         f" {result['scatter_pct']:.1f} % and the exponent {ex['uncertainty_pct']:.1f} %",
     ]
+    if result.get("garmin_prediction"):
+        lines.append(garmin_text(result["garmin_prediction"]))
     if result["course"]:
         co = result["course"]
         lines.append(
@@ -614,3 +640,18 @@ def format_text(result: dict[str, Any]) -> str:
     )
     lines.extend(result["notes"])
     return "\n".join(lines)
+
+
+def garmin_text(g: dict[str, Any]) -> str:
+    """The line of Garmin's own prediction."""
+    from thresy.analysis import fmt
+
+    line = f"Garmin's own prediction ({g['date']}): {fmt.duration(g['time_s'])}"
+    if g.get("vs_flat_time_pct") is not None:
+        word = "slower" if g["vs_flat_time_s"] > 0 else "faster"
+        line += (
+            f", {abs(g['vs_flat_time_pct']):.1f} % {word} than thresy's flat-course time"
+            if abs(g["vs_flat_time_s"]) >= 0.5
+            else ", the same as thresy's flat-course time"
+        )
+    return line + " (Garmin's estimate, not part of the fit)"

@@ -17,9 +17,9 @@ def test_version_matches_the_package_metadata() -> None:
 
 def test_packaged_migrations_are_discoverable() -> None:
     migrations = migrate.discover()
-    assert [m.version for m in migrations] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    assert [m.version for m in migrations] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     assert migrations[0].filename == "0001_init.sql"
-    assert migrations[-1].filename == "0011_manual_sessions.sql"
+    assert migrations[-1].filename == "0012_garmin_views.sql"
     assert migrations[0].path.parent == migrate.default_migrations_dir()
 
 
@@ -97,6 +97,13 @@ def test_contract_toml_is_valid_and_complete() -> None:
         view_cols["training_log"]
     )
     assert view_cols["bikes"] == view_cols["shoes"]
+    # The Garmin views (0012) hold no account or device ids and no position.
+    garmin = [v for v in db["views"] if v.startswith("garmin_")] + ["body_weight"]
+    assert len(garmin) == 8
+    for view in garmin:
+        cols = set(view_cols[view])
+        assert not {"user_id", "device_id", "lat", "lon", "latitude", "longitude"} & cols, view
+        assert not any("profile" in c or "station" in c for c in cols), view
 
     # Every table and view named in the contract must exist in the packaged SQL migrations.
     all_sql = "\n".join(m.path.read_text("utf-8") for m in migrate.discover())

@@ -90,3 +90,38 @@ def test_fitness_command(env, data) -> None:
     assert "20:40" in text and "20:25" in text and "compare the best months" in text
     assert "best 5 km:" not in text
     assert runner.invoke(app, ["fitness", "--sport", "swim"]).exit_code == 2
+
+
+@pytest.mark.db
+def test_garmins_daily_scores_by_month(env, data) -> None:
+    from tests import garmin_synth as gs
+
+    conn = data
+    before = runner.invoke(app, ["fitness", "--months", "3"]).output
+    assert "precise" not in before and "endurance" not in before  # nothing stored: as before
+    for day, run, ride, endurance, hill in (
+        (date(2030, 4, 2), 50.4, 54.0, 6100, 60),
+        (date(2030, 4, 28), 50.9, None, 6150, 62),
+        (date(2030, 6, 12), 52.6, 55.5, 6400, 66),
+    ):
+        gs.put(conn, "max_metrics", day.isoformat(),
+               [gs.vo2max_entry(day, run=run, ride=ride)], day=day)  # fmt: skip
+        gs.put(conn, "endurance_score", day.isoformat(), gs.endurance_score(day, endurance),
+               day=day)  # fmt: skip
+        gs.put(conn, "hill_score", day.isoformat(), gs.hill_score(day, hill, 50, 70), day=day)
+    out = ft.fitness(conn, "run", today=TODAY, months=3)
+    months = {m["month"]: m for m in out["months"]}
+    april = months["2030-04"]
+    assert (april["vo2max_precise"], april["endurance_score"], april["hill_score"]) == (
+        50.9,
+        6150,
+        62,
+    )
+    assert months["2030-05"]["vo2max_precise"] is None and months["2030-06"]["hill_score"] == 66
+    ride = ft.fitness(conn, "ride", today=TODAY, months=3)
+    ride_april = {m["month"]: m for m in ride["months"]}["2030-04"]
+    assert ride_april["vo2max_precise"] == 54.0 and ride_april["hill_score"] is None
+    text = runner.invoke(app, ["fitness", "--months", "3"]).output
+    header = next(line for line in text.splitlines() if line.startswith("month"))
+    assert header.split()[-3:] == ["precise", "endurance", "hill"]
+    assert "Garmin's own estimates" in text and "52.6" in text and "6400" in text

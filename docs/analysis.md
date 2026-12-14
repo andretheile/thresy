@@ -15,7 +15,7 @@ Every evaluation is listed in a **catalog** with the question it answers
 | session | `activity`, `laps`, `timeline`, `stretch`, `drift`, `zones`, `effort`, `intervals`, `intervals-compare`, `compare`, `similar`, `sensor` | [analysis/session.md](analysis/session.md) |
 | recovery | `night`, `wellness`, `hrv`, `rhr`, `sleep`, `readiness`, `illness-watch`, `cycle`, `lifestyle` | [analysis/recovery.md](analysis/recovery.md) |
 | load | `load`, `weeks`, `months`, `distribution`, `consistency`, `adherence`, `quality`, `taper` | [analysis/load.md](analysis/load.md) |
-| fitness | `bests`, `records`, `predict`, `efficiency`, `heat`, `terrain`, `fitness`, `thresholds-estimate`, `race-review`, `route find`, `route compare`, `grades`, `segments …` | [analysis/fitness.md](analysis/fitness.md) |
+| fitness | `bests`, `records`, `predict`, `efficiency`, `heat`, `terrain`, `fitness`, `thresholds-estimate`, `race-review`, `route find`, `route compare`, `grades`, `segments …`, `garmin-status` | [analysis/fitness.md](analysis/fitness.md) |
 | sport | `power-curve`, `ride-climbs`, `cadence`, `indoor-outdoor`, `swim`, `swim-trend`, `css` | [analysis/sport.md](analysis/sport.md) |
 | helpers | `list`, `catalog`, `coach athlete thresholds`, `coach athlete cycle` ([analysis/recovery.md](analysis/recovery.md#cycle)), `coach athlete log` ([analysis/recovery.md](analysis/recovery.md#lifestyle)), `coach manual` ([analysis/load.md](analysis/load.md), logged sessions), `coach schema`, `coach sql`, `coach chat search`, `coach plan show`, `coach weather`, `coach sync feeds`, `coach sync feed` | this file, [bridge.md](bridge.md#tools-the-agent-runs), [workspace.md](workspace.md#the-planning-tools), [sync.md](sync.md#garmin-feeds) |
 

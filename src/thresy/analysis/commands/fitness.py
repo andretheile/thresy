@@ -4,8 +4,8 @@
 and ``terrain`` (the athlete's own curves), ``fitness`` (markers by month),
 ``thresholds-estimate`` (suggested thresholds with evidence), ``race-review`` (a race after the
 fact), ``grades`` (how hilly courses are), ``segments list|import|history|match`` (fixed
-segments over time) and ``route find|compare`` (runs on the same course). Definitions:
-docs/analysis/fitness.md.
+segments over time), ``route find|compare`` (runs on the same course) and ``garmin-status``
+(Garmin's own estimates). Definitions: docs/analysis/fitness.md.
 """
 
 from __future__ import annotations
@@ -948,7 +948,10 @@ TempSourceOption = Annotated[
     str,
     typer.Option(
         "--temp-source",
-        help="summary (Garmin's lowest watch reading, default) or records (their median).",
+        help=(
+            "summary (Garmin's lowest watch reading, default), records (their median) or"
+            " weather (the air, Garmin's activity weather)."
+        ),
     ),
 ]
 
@@ -958,7 +961,9 @@ def _temp_source(value: str, json_out: bool) -> str:
 
     if value not in TEMP_SOURCES:
         raise fail(
-            f"--temp-source takes summary or records, not {value!r}", as_json=json_out, code=2
+            f"--temp-source takes summary, records or weather, not {value!r}",
+            as_json=json_out,
+            code=2,
         )
     return value
 
@@ -1025,11 +1030,14 @@ HEAT_HELP = c.paragraphs(
     wrist is warmed by the skin and reads above the air, by several degrees, most in the cold:
     the lowest reading is closest to the air. Compare the bins with each other, not with a
     weather report.""",
+    """When the watch recorded no temperature at all, the air temperature of Garmin's activity
+    weather (a station near the start) is used instead, and the output says so; --temp-source
+    weather asks for it always. Watch and air degrees are never mixed in one curve.""",
 )
 
 
 @catalog.evaluation(
-    "coach analysis heat [--sport S] [--months N] [--temp-source summary|records]",
+    "coach analysis heat [--sport S] [--months N] [--temp-source summary|records|weather]",
     question=(
         "How much does warm weather cost the athlete: pace (or power) at the same heart rate in"
         " bins of temperature?"
@@ -1131,11 +1139,20 @@ def terrain_cmd(
     "coach analysis fitness [--sport S] [--months N]",
     question=(
         "How have the fitness markers developed month by month: Garmin's VO2max, the efficiency"
-        " of steady sessions and the best efforts?"
+        " of steady sessions, the best efforts, and Garmin's endurance and hill score?"
     ),
     group="fitness",
     sports=("run", "ride"),
-    outputs=("months", "vo2max", "ef_trend", "bests", "own_history"),
+    outputs=(
+        "months",
+        "vo2max",
+        "ef_trend",
+        "bests",
+        "own_history",
+        "vo2max_precise",
+        "endurance_score",
+        "hill_score",
+    ),
     doc="docs/analysis/fitness.md#fitness",
 )
 @app.command("fitness")
@@ -1149,7 +1166,9 @@ def fitness_cmd(
     analysis efficiency) and the month's best of Garmin's summary bests (runs: 1 km, 5 km,
     10 km, half; rides: best power over 1, 5, 20, 60 min). Then the VO2max of the first and the
     newest month with its rank among all values, and the EF trend. A month without a hard effort
-    has a slow best, so the bests get no trend: read the best months.
+    has a slow best, so the bests get no trend: read the best months. Next to them, where
+    Garmin has them: its daily VO2max with one decimal, endurance score and (runs) hill score,
+    the newest of each month (Garmin's own estimates).
     """
     from thresy.analysis import fitness_trend as ft
 
@@ -1157,6 +1176,61 @@ def fitness_cmd(
     with c.session(json_out) as conn:
         result = ft.fitness(conn, family, today=c.today(), months=months)
     c.out(result, json_out, lambda: ft.format_text(result))
+
+
+# garmin-status ---------------------------------------------------------------------------------
+
+GARMIN_STATUS_HELP = c.paragraphs(
+    """Garmin's own numbers, each with its date: training status, acute and chronic load
+    (ACWR), load balance, training readiness, VO2max, endurance and hill score, race
+    predictions, lactate threshold and FTP. The newest value on or before --date, the value
+    --days before for the change, and over the window the days per training status and the
+    range of the readiness score.""",
+    """Every line is Garmin's own estimate from Garmin's own models: thresy shows it as Garmin
+    computed it and never mixes it into its own evaluations. Sections Garmin has nothing for are
+    named at the end.""",
+)
+
+
+@catalog.evaluation(
+    "coach analysis garmin-status [--days N] [--date D]",
+    question=(
+        "What do Garmin's own models say now: training status, load and ACWR, load balance,"
+        " readiness, VO2max, race predictions, lactate threshold and FTP, and how did they move?"
+    ),
+    group="fitness",
+    sports="all",
+    outputs=(
+        "training_status",
+        "load",
+        "load_balance",
+        "readiness",
+        "vo2max",
+        "scores",
+        "race_predictions",
+        "thresholds",
+        "missing",
+    ),
+    doc="docs/analysis/fitness.md#garmin-status",
+)
+@app.command("garmin-status", help=GARMIN_STATUS_HELP)
+def garmin_status_cmd(
+    days: Annotated[
+        int, typer.Option("--days", help="Window in days, up to --date, for the changes.")
+    ] = 28,
+    on: Annotated[
+        str | None, typer.Option("--date", help="The day YYYY-MM-DD (default: today).")
+    ] = None,
+    json_out: JsonOption = False,
+) -> None:
+    from thresy.analysis import garmin_status as gs
+
+    if days < 1:
+        raise fail("--days must be at least 1", as_json=json_out, code=2)
+    with c.session(json_out) as conn:
+        day = c.parse_date(on) or c.today()
+        result = gs.garmin_status(conn, day, days=days)
+    c.out(result, json_out, lambda: gs.format_text(result))
 
 
 # thresholds-estimate ---------------------------------------------------------------------------

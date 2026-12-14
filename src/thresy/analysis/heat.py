@@ -8,14 +8,18 @@ temperatures.
 
 * ``summary`` (default): Garmin's ``minTemperature`` of the activity summary;
 * ``records``: the median of the per-second ``temp_c`` of the activity, computed in the database
-  (one number per activity).
+  (one number per activity);
+* ``weather``: the air temperature of Garmin's activity weather (``garmin_weather.temp_c``,
+  the reading of a weather station near the start; :mod:`thresy.analysis.garmin_views`).
 
-Both come from the watch's own sensor. A watch on the wrist is warmed by the skin and covered by
-a sleeve: it reads above the air, by several degrees, most in the cold and when standing, least
-in a breeze or at speed. The lowest reading of a session is the one closest to the air, so the
-summary's minimum is the default; the median of the records sits higher. The bins are therefore
-in watch degrees: compare them with each other, not with a weather report. A Garmin Tempe or
-another external sensor, where it was paired, reads the air.
+The first two come from the watch's own sensor. A watch on the wrist is warmed by the skin and
+covered by a sleeve: it reads above the air, by several degrees, most in the cold and when
+standing, least in a breeze or at speed. The lowest reading of a session is the one closest to
+the air, so the summary's minimum is the default; the median of the records sits higher. The
+bins are therefore in watch degrees: compare them with each other, not with a weather report. A
+Garmin Tempe or another external sensor, where it was paired, reads the air. Garmin's activity
+weather is the air at a station near the start, once per activity: it misses a run's own
+microclimate (sun, shade, a valley) and the warming over a long session.
 
 **Curve** (:func:`curve`): bins :data:`BIN_C` °C wide (``[0, 5)``, ``[5, 10)`` …); per bin the
 number of sessions, the median EF and heart rate, and the pace at the common heart rate (runs:
@@ -35,10 +39,12 @@ adjusted EF = its EF · curve(reference) / curve(its temperature), with the medi
 the sessions as the reference.
 
 **No temperature.** Many watches record none: their summaries have no ``minTemperature`` and
-their records no ``temp_c``. :func:`missing_temperature` then says which source is empty and
-whether the other has data. The way forward is the air temperature of Garmin's activity weather
-(the activity feed :data:`WEATHER_FEED`, which the sync stores for new activities in
-``garmin_payloads``); thresy does not read that payload yet.
+their records no ``temp_c``. Then the air temperature of Garmin's activity weather is used
+instead, for every session (:func:`resolve`; ``temp_used`` says ``weather``): watch and air
+degrees are never mixed in one curve. Only when neither exists does :func:`missing_temperature`
+say which source is empty and whether another has data, and the way forward
+(:data:`WEATHER_TEXT`): the activity feed :data:`WEATHER_FEED`, which the sync stores for new
+activities and ``coach sync backfill --activity-feeds`` for older ones.
 """
 
 from __future__ import annotations
@@ -54,22 +60,36 @@ from thresy.analysis import fmt, periods, shared
 BIN_C = 5.0
 MIN_BIN_N = 3
 MIN_SLOPE_SESSIONS = 6
-TEMP_SOURCES = ("summary", "records")
+TEMP_SOURCES = ("summary", "records", "weather")
+WATCH_SOURCES = ("summary", "records")
 WEATHER_FEED = "weather"
 """The Garmin activity feed with the air temperature (:mod:`thresy.garmin.feeds`)."""
 WEATHER_TEXT = (
-    f"Garmin's activity weather (feed {WEATHER_FEED!r}, stored by the sync for new activities)"
-    " has the air temperature; thresy does not read it yet"
+    f"Garmin's activity weather (feed {WEATHER_FEED!r}) has the air temperature, but none is"
+    " stored for these sessions: the sync stores it for new activities, `coach sync backfill"
+    " --since DATE --activity-feeds` for older ones"
 )
+SOURCE_TEXT = {
+    "summary": "lowest watch reading; the watch reads above the air",
+    "records": "median of records; the watch reads above the air",
+    "weather": "air, Garmin's activity weather",
+}
 
 
 def set_temperatures(conn: Any, items: list[dict[str, Any]], source: str) -> None:
     """Set ``temp_c`` on each session from ``source`` (None when it has none)."""
     if source not in TEMP_SOURCES:
-        raise ValueError(f"unknown temperature source {source!r}; use summary or records")
+        raise ValueError(f"unknown temperature source {source!r}; use summary, records or weather")
     if source == "summary":
         for s in items:
             s["temp_c"] = s.get("temp_min_c")
+        return
+    if source == "weather":
+        from thresy.analysis import garmin_views
+
+        air = garmin_views.weather_temps(conn, [s["id"] for s in items])
+        for s in items:
+            s["temp_c"] = air.get(s["id"])
         return
     ids = [s["id"] for s in items]
     found = {}
@@ -155,11 +175,35 @@ def ef_at(result: dict[str, Any], temp_c: float) -> float | None:
     return float(np.interp(temp_c, xs, ys))
 
 
+def resolve(
+    conn: Any, items: list[dict[str, Any]], source: str
+) -> tuple[str | None, dict[str, Any] | None]:
+    """Set ``temp_c`` from ``source``; when the watch has no temperature at all (neither in the
+    summaries nor in the records), from Garmin's activity weather instead.
+
+    Returns the source used (None when no session has a temperature) and
+    :func:`missing_temperature` for the requested source (None when some session has one)."""
+    set_temperatures(conn, items, source)
+    if not items or any(s.get("temp_c") is not None for s in items):
+        return source, None
+    missing = missing_temperature(conn, items, source)
+    if (
+        missing is not None
+        and source in WATCH_SOURCES
+        and not missing["in_summary"]
+        and not missing["in_records"]
+        and missing["in_weather"]
+    ):
+        set_temperatures(conn, items, "weather")
+        return "weather", None
+    return None, missing
+
+
 def adjust(
     conn: Any, items: list[dict[str, Any]], sport: str, *, temp_source: str = "summary"
 ) -> dict[str, Any]:
     """Set ``ef_adjusted`` on every session (see the module docstring); returns how."""
-    set_temperatures(conn, items, temp_source)
+    used, missing = resolve(conn, items, temp_source)
     built = curve(items, sport)
     temps = [s["temp_c"] for s in items if s.get("temp_c") is not None]
     ref = shared.median(temps)
@@ -173,7 +217,6 @@ def adjust(
         if here:
             s["ef_adjusted"] = s["ef"] * ref_ef / here
             adjusted += 1
-    missing = missing_temperature(conn, items, temp_source)
     if missing:
         text = f"heat: not adjusted, {missing['reason']}. {missing['way_forward']}"
     elif ref_ef is None:
@@ -182,13 +225,21 @@ def adjust(
             " temperature"
         )
     else:
+        where = (
+            "air, Garmin's activity weather: the watch recorded none"
+            if used == "weather" and temp_source != "weather"
+            else "air, Garmin's activity weather"
+            if used == "weather"
+            else f"watch, {temp_source}"
+        )
         text = (
-            f"heat: EF moved to {ref:.0f} °C (watch, {temp_source}) with the own curve,"
+            f"heat: EF moved to {ref:.0f} °C ({where}) with the own curve,"
             f" {adjusted} of {fmt.quantity(len(items), 'session')}"
         )
     return {
         "reference_c": fmt.rounded(ref),
         "temp_source": temp_source,
+        "temp_used": used,
         "adjusted": adjusted,
         "sessions": len(items),
         "bins": built["bins"],
@@ -201,6 +252,8 @@ def missing_temperature(
     conn: Any, items: list[dict[str, Any]], temp_source: str
 ) -> dict[str, Any] | None:
     """Why no session has a temperature, or None when some have one (or there are none)."""
+    from thresy.analysis import garmin_views
+
     if not items or any(s.get("temp_c") is not None for s in items):
         return None
     ids = [s["id"] for s in items]
@@ -210,7 +263,18 @@ def missing_temperature(
             WHERE activity_id = ANY(%s) AND temp_c IS NOT NULL""",
         (ids,),
     ).fetchone()["n"]
-    if temp_source == "summary" and in_records:
+    in_weather = len(garmin_views.weather_temps(conn, ids))
+    if temp_source == "weather":
+        watch = (
+            f": try --temp-source {'summary' if in_summary else 'records'}"
+            if in_summary or in_records
+            else ""
+        )
+        reason = (
+            f"none of the {fmt.quantity(len(items), 'session')} has Garmin's activity weather"
+            f" stored{watch}"
+        )
+    elif temp_source == "summary" and in_records:
         reason = (
             f"none of the {fmt.quantity(len(items), 'session')} has a temperature in its summary,"
             f" {in_records}"
@@ -228,12 +292,19 @@ def missing_temperature(
             f"{fmt.quantity(len(items), 'session')} has one in"
             " its summary (minTemperature) or its records (temp_c)"
         )
+    way_forward = WEATHER_TEXT
+    if in_weather and temp_source != "weather":
+        way_forward = (
+            f"Garmin's activity weather has the air temperature of {in_weather} of them:"
+            " --temp-source weather"
+        )
     return {
         "sessions": len(items),
         "in_summary": in_summary,
         "in_records": in_records,
+        "in_weather": in_weather,
         "reason": reason,
-        "way_forward": WEATHER_TEXT,
+        "way_forward": way_forward,
     }
 
 
@@ -245,7 +316,7 @@ def heat(
 
     since = periods.months_back(today, months)
     kept, filt = ef.steady_sessions(conn, sport, since, today)
-    set_temperatures(conn, kept, temp_source)
+    used, missing = resolve(conn, kept, temp_source)
     built = curve(kept, sport)
     return {
         "sport": sport,
@@ -253,10 +324,11 @@ def heat(
         "from": since,
         "to": today,
         "temp_source": temp_source,
+        "temp_used": used,
         "filter": filt,
         **built,
         "sessions_without_temp": len(kept) - built["sessions_with_temp"],
-        "no_temperature": missing_temperature(conn, kept, temp_source),
+        "no_temperature": missing,
     }
 
 
@@ -265,10 +337,13 @@ def format_text(result: dict[str, Any]) -> str:
     from thresy.analysis import fmt
 
     sport = result["sport"]
-    source = "lowest watch reading" if result["temp_source"] == "summary" else "median of records"
+    used = result.get("temp_used") or result["temp_source"]
+    source = SOURCE_TEXT[used]
+    if used == "weather" and result["temp_source"] != "weather":
+        source += ": the watch recorded none"
     lines = [
-        f"{sport} EF ({result['unit']}) against temperature ({source}; the watch reads above the"
-        f" air), steady sessions {result['from']} to {result['to']}",
+        f"{sport} EF ({result['unit']}) against temperature ({source}), steady sessions"
+        f" {result['from']} to {result['to']}",
         ef.filter_text(result["filter"])
         + (
             f", {result['sessions_without_temp']} without temperature"

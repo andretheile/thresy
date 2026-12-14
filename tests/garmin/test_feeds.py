@@ -4,12 +4,13 @@ and ``fetch_feed`` reaches only Connect API paths (the library runs offline)."""
 from __future__ import annotations
 
 import inspect
-from datetime import date
+from datetime import date, timedelta
 
 import garminconnect
 import pytest
 from garminconnect.client import Client
 
+from tests import garmin_synth as gs
 from tests.garmin.offline import OfflineGarmin, api_error
 from thresy.garmin import ConnectClient, GarminError, GarminNotFound, feeds
 from thresy.garmin.fake import FakeGarminClient
@@ -71,13 +72,64 @@ def test_strip_identity_removes_names_contacts_locations_serials_and_credentials
         "trainingStatus": {"LoadFocus": 3, "userName": "x"},
     }
     assert feeds.strip_identity(payload) == {
-        "userProfilePK": 1,
         "nested": [{"value": 41}, {"kept": "plain text"}],
         "calendarDate": "2030-01-02",
         "trainingStatus": {"LoadFocus": 3},
     }
     assert feeds.strip_identity([1, "a"]) == [1, "a"]
     assert feeds.strip_identity(None) is None
+
+
+def test_account_and_device_ids_go_and_device_map_keys_become_placeholders() -> None:
+    day = date(2030, 1, 2)
+    old = gs.status_record(day - timedelta(days=1), device=gs.OTHER_DEVICE)
+    raw = gs.training_status(
+        day, gs.status_record(day), gs.balance_record(day), gs.vo2max_entry(day, run=52.3),
+        other_status=old,
+    )  # fmt: skip
+    stripped = feeds.strip_identity(raw)
+    status = stripped["mostRecentTrainingStatus"]
+    # The primary training device is "device" in every map of the payload, the other one
+    # "device_2"; ids are gone wherever they were.
+    assert list(status["latestTrainingStatusData"]) == ["device", "device_2"]
+    primary = status["latestTrainingStatusData"]["device"]
+    assert primary["primaryTrainingDevice"] is True and "deviceId" not in primary
+    assert primary["acuteTrainingLoadDTO"]["dailyAcuteChronicWorkloadRatio"] == 1.1
+    balance = stripped["mostRecentTrainingLoadBalance"]["metricsTrainingLoadBalanceDTOMap"]
+    assert list(balance) == ["device"] and "deviceId" not in balance["device"]
+    assert "userId" not in stripped and "userId" not in status
+    assert stripped["mostRecentVO2Max"]["generic"]["vo2MaxPreciseValue"] == 52.3
+    assert all("deviceId" not in d for d in status["recordedDevices"])
+    assert status["recordedDevices"][0]["deviceName"] == "Watch"
+    text = repr(stripped)
+    assert str(gs.DEVICE) not in text and str(gs.OTHER_DEVICE) not in text
+    assert str(gs.USER) not in text
+    # Stripping twice changes nothing.
+    assert feeds.strip_identity(stripped) == stripped
+
+    # The history: reportData.<DEVICE_ID>[] with records of both devices.
+    history = gs.training_status_history(
+        day, day, [gs.status_record(day), gs.status_record(day, device=gs.OTHER_DEVICE)]
+    )
+    report = feeds.strip_identity(history)["reportData"]
+    assert sorted(report) == ["device", "device_2"]
+    assert report["device"][0]["primaryTrainingDevice"] is True
+
+    # Lists of records lose the account and device ids; their other keys stay.
+    readiness = feeds.strip_identity([gs.readiness_record(day, 60)])
+    assert "userProfilePK" not in readiness[0] and "deviceId" not in readiness[0]
+    assert readiness[0]["primaryActivityTracker"] is True and readiness[0]["score"] == 60
+    ftp = feeds.strip_identity(gs.lactate_threshold(day, 170, 0.34, 300))
+    assert "userProfilePk" not in ftp["power"] and ftp["power"]["weight"] == 70.0
+
+    # A map under another name counts as keyed by device id only when every entry says so.
+    other = {"byDevice": {"77": {"deviceId": 77, "x": 1}}, "zones": {"1": {"low": 100}}}
+    assert feeds.strip_identity(other) == {"byDevice": {"device": {"x": 1}},
+                                           "zones": {"1": {"low": 100}}}  # fmt: skip
+    assert feeds.device_labels(other) == {"77": "device"}
+    # Weather keeps its coordinates and station: the activity's own track is stored anyway.
+    w = gs.weather(day, 50, 41, 70)
+    assert feeds.strip_identity(w) == w
 
 
 def test_parse_names_and_select() -> None:

@@ -297,3 +297,36 @@ def test_an_old_newest_race_gets_a_note(conn) -> None:
     summary(conn, 81, days_before(5), distance=12000.0, fastestSplit_10000=2390.0)
     race_free = pr.predict(conn, 5000, day=TODAY)
     assert race_free["n_inputs"] == 2
+
+
+@pytest.mark.db
+def test_garmins_own_prediction_beside_and_never_in_the_fit(env, conn) -> None:
+    from tests import garmin_synth as gs
+
+    race(conn, days_before(10), "10k", 10.0, time_s=2400.0)
+    alone = pr.predict(conn, 21097.5, day=TODAY)
+    assert alone["garmin_prediction"] is None
+    for days, half in ((40, 5400.0), (3, 5300.0)):
+        day = days_before(days)
+        gs.put(conn, "race_predictions", day.isoformat(),
+               [gs.race_prediction(day, 1150, 2390, half, 11200)], day=day)  # fmt: skip
+    # Today's prediction may already know today's race: like the inputs it is not used.
+    gs.put(conn, "race_predictions", TODAY.isoformat(),
+           [gs.race_prediction(TODAY, 1000, 2000, 4000, 9000)], day=TODAY)  # fmt: skip
+    out = pr.predict(conn, 21097.5, day=TODAY)
+    assert out["time_s"] == alone["time_s"] and out["inputs"] == alone["inputs"]
+    g = out["garmin_prediction"]
+    assert (g["date"], g["time_s"], g["distance_m"]) == (days_before(3), 5300.0, 21097.5)
+    assert g["vs_flat_time_s"] == pytest.approx(5300 - out["flat_time_s"], abs=0.1)
+    assert g["source"].startswith("Garmin's own estimate")
+    assert pr.predict(conn, 15000, day=TODAY)["garmin_prediction"] is None  # not Garmin's
+    text = runner.invoke(app, ["predict", "half"]).output
+    assert f"Garmin's own prediction ({days_before(3)}): 1:28:20, " in text
+    assert (
+        "0.1 % slower than thresy's flat-course time (Garmin's estimate, not part of the fit)"
+        in text
+    )
+    before = as_json("predict", "5k", "--date", days_before(20).isoformat())
+    assert before["garmin_prediction"]["time_s"] == 1150.0  # the one of 40 days before
+    nothing = runner.invoke(app, ["predict", "marathon", "--date", days_before(300).isoformat()])
+    assert "no prediction" in nothing.output and "Garmin's own" not in nothing.output

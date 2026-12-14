@@ -21,8 +21,9 @@ What it fixes compared with the old once-a-day bot:
 | `coach sync feeds [--json]` | Every [Garmin feed](#garmin-feeds): scope, enabled, stored rows, last fetch and change, last error, unavailable until. Database only; works with the agent's role. |
 | `coach sync feed NAME [--day DATE \| --activity ID] [--json]` | A stored feed payload, the latest by default. Database only, never Garmin; works with the agent's role. |
 | `coach sync forget FEED... [--json]` | Delete every stored payload of the named feeds, their history included, and print how many went. Asks no questions; needs the read/write role, not the agent's (see [Privacy](#privacy)). |
+| `coach sync scrub [--dry-run] [--json]` | Apply today's identity rules (see [Privacy](#privacy)) to the payloads already stored, keep `fetched_at` and `changed_at`, delete a payload that would be left empty, and print how many changed. Idempotent; run it once after upgrading from 0.2.0. `--dry-run` only counts and works with the agent's role; the change needs the read/write role. |
 
-Exit codes: 0 success, 1 failure (`feed`: nothing stored; `forget`: a role that may not delete), 2 invalid arguments (`feed`, `forget`: an unknown feed; `feed`: both `--day` and `--activity`) or a settings error (`COACH_SYNC_FEEDS` names an opt-in feed whose setting is off), 3 not finished yet (a login waiting for its verification code, or `request --wait` timing out while the request is still pending).
+Exit codes: 0 success, 1 failure (`feed`: nothing stored; `forget`, `scrub`: a role that may not change payloads), 2 invalid arguments (`feed`, `forget`: an unknown feed; `feed`: both `--day` and `--activity`) or a settings error (`COACH_SYNC_FEEDS` names an opt-in feed whose setting is off), 3 not finished yet (a login waiting for its verification code, or `request --wait` timing out while the request is still pending).
 
 On a database that has not been migrated (a missing table or column), the commands that use it stop with one line instead of a traceback: ``error: database is not migrated (relation "agent_requests" does not exist); run `coach db migrate` ``.
 
@@ -114,7 +115,7 @@ Garmin offers far more than activities, sleep, HRV and daily stats: training rea
 
 ### Raw first, typed later
 
-Every payload is stored as Garmin sent it in `garmin_payloads` (`jsonb`), except for the identity fields removed before storing. Nothing in the sync reads a payload's inner structure, so a changed shape cannot break a pass. Typed views or columns come later, once real payloads have been looked at; whoever reads `raw` must expect shapes to differ between feeds, accounts and devices, and keys to be missing.
+Every payload is stored as Garmin sent it in `garmin_payloads` (`jsonb`), except for the identity fields removed before storing. Nothing in the sync reads a payload's inner structure, so a changed shape cannot break a pass. Typed views over the feeds whose real payloads have been looked at (training readiness and status, race predictions, VO2max, endurance and hill score, thresholds, activity weather, weigh-ins) are described in [garmin-views.md](garmin-views.md); whoever reads `raw` directly must expect shapes to differ between feeds, accounts and devices, and keys to be missing.
 
 | Scope | Key | Fetched |
 |---|---|---|
@@ -223,6 +224,8 @@ While its setting is off, an opt-in feed is not part of `all`, the backfill skip
 Feeds already stored stay stored when they are switched off or excluded. `coach sync forget FEED...` deletes them (docs/deploy.md, "Privacy").
 
 Before storing, every payload loses, recursively and case-insensitively: display, full, first, last, nick and user names (also of owners, creators and updaters), email addresses (also as values), phone numbers, addresses, locations (`location`, `locationName`, `...Location`), birth dates, profile image URLs, serial numbers, and anything that looks like a credential (`password`, `token`, `secret`, `cookie`, `apiKey`, `authorization`). Coordinates are not removed: weather and splits may hold positions along an activity, which `activities` and `activity_records` hold anyway. Tokens and credentials are never stored.
+
+Account and device numbers go too (since 0.3.0): the account ids `userProfilePK`, `userProfileId`, `userProfileNumber`, `userId`, `userPk`, `userGuid`, `userUuid`, `ownerId`, `ownerProfilePk`, `ownerProfileId`, `creatorId`, `authorId`, `updaterId`, `customerId`, `profileId`, `profilePk` and `garminGuid` (`ACCOUNT_ID_KEYS` in `thresy.garmin.feeds`), and the device ids `deviceId` and `deviceIds`, also at the end of a longer key (`primaryDeviceId`). Some payloads key maps by device id (`latestTrainingStatusData`, `metricsTrainingLoadBalanceDTOMap`, a history's `reportData`, or any map whose numeric keys equal the `deviceId` of their entries): those keys become `device`, `device_2`, … with the primary training device first and the others by id, the same in every map of one payload. `primaryTrainingDevice` stays, so which entry is the main watch is still known. A key such as `activityId` is kept: activity ids are in `activities` anyway. Payloads stored by 0.2.0 still hold these numbers: `coach sync scrub` removes them in place (the typed views read both shapes, so it is not needed for them). The weather payload keeps its coordinates and station name, for the reason above; the views do not expose them.
 
 ### Storage
 

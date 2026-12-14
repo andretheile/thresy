@@ -681,6 +681,77 @@ def forget(conn: Conn, names: Iterable[str]) -> dict[str, int]:
     return deleted
 
 
+SCRUB_BATCH = 200
+
+
+def scrub(conn: Conn, config: SyncConfig, *, dry_run: bool = False) -> dict[str, Any]:
+    """Apply the current identity rules (:func:`thresy.garmin.feeds.strip_identity` with the
+    feed's drop keys, as the sync applies them before storing) to every stored payload.
+
+    Payloads stored by an older version can still hold what newer rules remove (account and
+    device ids since 0.3.0). A payload that changes is rewritten in place; ``fetched_at`` and
+    ``changed_at`` stay as they are, because Garmin's data did not change. A payload that
+    would be empty afterwards is deleted, as the sync would not have stored it. Idempotent:
+    a second run changes nothing. ``dry_run`` only counts. Reads in batches by primary key, so
+    a large table never sits in memory at once.
+
+    Returns ``{"examined", "changed", "deleted", "by_feed": {feed: changed or deleted}}``.
+    """
+    examined = changed = deleted = 0
+    by_feed: dict[str, int] = {}
+    last: tuple[str, str] = ("", "")
+    while True:
+        rows = conn.execute(
+            "SELECT feed, key, raw FROM garmin_payloads WHERE (feed, key) > (%s, %s)"
+            " ORDER BY feed, key LIMIT %s",
+            (*last, SCRUB_BATCH),
+        ).fetchall()
+        if not rows:
+            break
+        with conn.transaction():
+            for row in rows:
+                examined += 1
+                feed = registry.BY_NAME.get(row["feed"]) or registry.HISTORY_FEEDS.get(row["feed"])
+                drop = config.drop_keys(feed) if feed else registry.IDENTITY_KEYS
+                clean = registry.strip_identity(row["raw"], drop)
+                if clean == row["raw"]:
+                    continue
+                by_feed[row["feed"]] = by_feed.get(row["feed"], 0) + 1
+                if store.is_empty_payload(clean):
+                    deleted += 1
+                    if not dry_run:
+                        conn.execute(
+                            "DELETE FROM garmin_payloads WHERE feed = %s AND key = %s",
+                            (row["feed"], row["key"]),
+                        )
+                    continue
+                changed += 1
+                if not dry_run:
+                    conn.execute(
+                        "UPDATE garmin_payloads SET raw = %s WHERE feed = %s AND key = %s",
+                        (store.to_jsonb(clean), row["feed"], row["key"]),
+                    )
+        last = (rows[-1]["feed"], rows[-1]["key"])
+    return {
+        "examined": examined,
+        "changed": changed,
+        "deleted": deleted,
+        "by_feed": dict(sorted(by_feed.items())),
+        "dry_run": dry_run,
+    }
+
+
+def scrub_text(report: Mapping[str, Any]) -> str:
+    verb = "would change" if report["dry_run"] else "changed"
+    gone = "would delete" if report["dry_run"] else "deleted"
+    lines = [f"{name}: {n}" for name, n in report["by_feed"].items()]
+    lines.append(
+        f"{report['examined']} stored payloads examined: {verb} {report['changed']},"
+        f" {gone} {report['deleted']} (empty without their identity fields)"
+    )
+    return "\n".join(lines)
+
+
 def history_cost(feeds: Iterable[Feed], since: date, until: date) -> int:
     """Requests a backfill of ``since``..``until`` makes for the feeds' history."""
     days = (until - since).days + 1

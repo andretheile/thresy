@@ -13,6 +13,11 @@ sessions and the best efforts.
   in SQL. A month's best depends on whether a hard effort happened that month: a month without
   one has a slow "best". So there is no first-to-latest trend of the bests (it would compare a
   race month with a base month); read the best months (:data:`BESTS_NOTE`).
+* **Garmin's daily scores** (:func:`thresy.analysis.garmin_views.by_month`): the newest of the
+  month of Garmin's VO2max with one decimal (``vo2max_precise``, from max metrics: the value
+  Garmin keeps per day, not the one stamped on activities), endurance score and, for runs, hill
+  score. Garmin's own estimates, shown beside the others; the text shows their columns only
+  when a month has one.
 """
 
 from __future__ import annotations
@@ -34,6 +39,12 @@ SHOWN = {
     "ride": ("maxAvgPower_300", "maxAvgPower_1200"),
 }
 """The keys the text shows; JSON has all of :data:`TREND_KEYS`."""
+GARMIN_KEYS = ("vo2max_precise", "endurance_score", "hill_score")
+"""Per-month keys of Garmin's daily scores (None when Garmin has none that month)."""
+GARMIN_NOTE = (
+    "precise: Garmin's daily VO2max with one decimal; endurance, hill: Garmin's endurance and"
+    " hill score; the newest of the month, Garmin's own estimates"
+)
 BESTS_NOTE = (
     "a month's best depends on whether a hard effort happened that month: compare the best"
     " months, not the first and the last"
@@ -84,8 +95,10 @@ SELECT DISTINCT ON (month, key) to_char(local_date, 'YYYY-MM') AS month, key, va
 def fitness(conn: Any, sport: str, *, today: date, months: int) -> dict[str, Any]:
     """Markers by month for ``sport`` over the last ``months`` calendar months."""
     from thresy.analysis import efficiency as ef
+    from thresy.analysis import garmin_views
 
     since = periods.months_back(today, months)
+    garmin = garmin_views.by_month(conn, sport, since, today)
     vo2 = vo2max_by_month(conn, sport, since, today)
     best = bests_by_month(conn, sport, since, today)
     kept, filt = ef.steady_sessions(conn, sport, since, today)
@@ -103,6 +116,7 @@ def fitness(conn: Any, sport: str, *, today: date, months: int) -> dict[str, Any
                 "ef_median": e["ef_median"] if e else None,
                 "ef_n": e["n"] if e else 0,
                 "bests": best.get(month, {}),
+                **{k: garmin.get(month, {}).get(k) for k in GARMIN_KEYS},
             }
         )
     with_vo2 = [r for r in rows if r["vo2max_last"] is not None]
@@ -142,16 +156,22 @@ def format_text(result: dict[str, Any]) -> str:
     kind = bs.KINDS[sport]
     shown = SHOWN[sport]
     lines = [f"{sport} fitness by month, {result['from']} to {result['to']}"]
+    garmin = [k for k in GARMIN_KEYS if any(r.get(k) is not None for r in result["months"])]
     rows = [
         r
         for r in result["months"]
-        if r["vo2max_last"] is not None or r["ef_median"] is not None or r["bests"]
+        if r["vo2max_last"] is not None
+        or r["ef_median"] is not None
+        or r["bests"]
+        or any(r.get(k) is not None for k in garmin)
     ]
     if not rows:
         lines.append("no VO2max, steady sessions or bests in the period")
         return "\n".join(lines)
     columns = [("month", "month"), ("vo2", "VO2max"), ("ef", "EF")]
     columns += [(k, bs.label(kind, bs.key_size(k))) for k in shown]
+    labels = {"vo2max_precise": "precise", "endurance_score": "endurance", "hill_score": "hill"}
+    columns += [(k, labels[k]) for k in garmin]
     table_rows = []
     for r in rows:
         row = {
@@ -161,6 +181,8 @@ def format_text(result: dict[str, Any]) -> str:
         }
         for k in shown:
             row[k] = bs.value_text(kind, r["bests"].get(k), with_pace=False)
+        for k in garmin:
+            row[k] = fmt.num(r.get(k), 1 if k == "vo2max_precise" else 0)
         table_rows.append(row)
     lines.append(fmt.table(table_rows, columns))
     v = result["vo2max"]
@@ -176,4 +198,6 @@ def format_text(result: dict[str, Any]) -> str:
         "VO2max: Garmin's newest estimate of the month; EF: median of steady sessions; bests:"
         f" {result['bests_note']}"
     )
+    if garmin:
+        lines.append(GARMIN_NOTE)
     return "\n".join(lines)

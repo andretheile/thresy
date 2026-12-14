@@ -190,6 +190,15 @@ inputs are not corrected for the temperature they were run in (the watch's tempe
 high, see [`heat`](#heat)): from summer inputs a cool race comes out on the slow side. The
 athlete's own heat curve from `heat` shows how much warmth costs them in easy running.
 
+**Garmin's own prediction.** For 5 km, 10 km, half and marathon (within 0.5 %), `garmin_prediction`
+holds Garmin's newest race prediction dated before the race day (from the
+[`garmin_race_predictions`](../garmin-views.md#garmin_race_predictions) view): its `date`,
+`time_s`, and `vs_flat_time_s` and `vs_flat_time_pct` against thresy's flat-course time. The
+text shows it on its own line, "Garmin's estimate, not part of the fit": it comes from Garmin's
+own model (from VO2max and recent training, not from race results) and is never an input or a
+weight of the prediction above. Null for other distances or when none is stored; also shown when
+thresy has no prediction.
+
 ## `efficiency`
 
 ```sh
@@ -236,7 +245,9 @@ window (`own_history`: rank 1 is the highest EF).
 with the athlete's own curve from [`heat`](#heat): `EF · curve(reference) / curve(its
 temperature)`, the curve interpolated between the centres of its bins with at least 3 sessions.
 Sessions without a temperature keep their EF; with fewer than two such bins nothing is adjusted.
-Monthly medians and the trend then use the adjusted EF (`ef_adjusted`).
+Monthly medians and the trend then use the adjusted EF (`ef_adjusted`). The temperature is the
+one of `heat` (`--temp-source`, and Garmin's activity weather when the watch recorded none);
+`heat.temp_used` and the text say which.
 
 EF compares like with like only roughly: wind, surface, shoes, sleep and the time since the last
 hard session all move it. Read the trend over months, not the step from one session to the
@@ -252,11 +263,14 @@ coach analysis heat --months 36 --temp-source records --json
 How much warmth costs the athlete: the EF of the steady sessions of [`efficiency`](#efficiency)
 (same EF, same filter) against temperature, over the last `--months` (default 24).
 
-**Temperature** comes from the watch:
+**Temperature** comes from the watch, or from Garmin's activity weather:
 
 - `--temp-source summary` (default): Garmin's `minTemperature` of the activity summary;
 - `--temp-source records`: the median of the per-second `temp_c` of the activity, computed in
-  the database (one number per activity).
+  the database (one number per activity);
+- `--temp-source weather`: the air temperature of Garmin's activity weather, a weather station
+  near the start at about the start time ([`garmin_weather`](../garmin-views.md#garmin_weather),
+  `temp_c`; readings outside −50 to 60 °C are dropped).
 
 A watch on the wrist is warmed by the skin and often covered by a sleeve: it reads above the
 air, by several degrees, most in the cold and when standing, least in a breeze or at speed. The
@@ -265,11 +279,18 @@ the records sits higher. The bins are in watch degrees: compare them with each o
 weather report. An external sensor (a Garmin Tempe), where it was paired, reads the air.
 
 Many watches record no temperature at all: no `minTemperature` in the summary, no `temp_c` in the
-records. Then there is no curve, and `no_temperature` says which source is empty, whether the
-other one has data (then try the other `--temp-source`), and the way forward: Garmin's activity
-weather, the activity feed `weather` that the sync stores for new activities, has the air
-temperature at the start. thresy does not read that payload yet; a typed view of it will come
-with the other feeds. `efficiency --heat-adjust` gives the same reason when it cannot adjust.
+records. Then the air temperature of Garmin's activity weather is used for every session instead,
+and the output says so: `temp_used` is `weather` (`temp_source` stays what was asked), and the
+text reads "(air, Garmin's activity weather: the watch recorded none)". The station's air is
+cooler than the watch reads and misses the run's own sun, shade and the warming over a long
+session, so the bins are then in air degrees; watch and air degrees are never mixed in one curve
+(when some sessions have a watch temperature, only those count). When neither exists there is no
+curve, `temp_used` is null, and `no_temperature` says which source is empty, whether another has
+data (`in_summary`, `in_records`, `in_weather`; then try that `--temp-source`), and the way
+forward: the activity feed `weather`, which the sync stores for new activities, and `coach sync
+backfill --since DATE --activity-feeds` for older ones. `efficiency --heat-adjust` uses the same
+temperature, says which in its `heat.text` (`temp_used` in JSON), and gives the same reason when
+it cannot adjust.
 
 **Bins** of 5 °C (`[10, 15)` …): per bin the number of sessions, the median EF and heart rate,
 and the pace at the athlete's common heart rate (the median heart rate of all sessions with a
@@ -343,6 +364,43 @@ aggregated in SQL or from summary columns:
   month of base training has a slow "best" and a race month a fast one. So the bests get no
   first-to-latest trend (it would mostly compare a race month with a base month); compare the
   best months (`bests_note` says so), or use [`bests`](#bests) for the season against the last.
+- **Garmin's daily scores** (Garmin's own estimates, from the views of
+  [garmin-views.md](../garmin-views.md)): per month the newest of `vo2max_precise` (Garmin's
+  daily VO2max with one decimal from max metrics, [`garmin_vo2max`](../garmin-views.md#garmin_vo2max);
+  for rides the cycling value), `endurance_score` and, for runs, `hill_score`
+  ([`garmin_scores`](../garmin-views.md#garmin_scores)); null when Garmin has none that month.
+  The text adds the columns `precise`, `endurance` and `hill` only when some month has a value,
+  so the table is unchanged without these feeds.
+
+## `garmin-status`
+
+```sh
+coach analysis garmin-status               # today, changes over 28 days
+coach analysis garmin-status --days 90 --date 2030-05-02 --json
+```
+
+Garmin's own numbers in one place, as Garmin computed them, each with its date, from the views
+of [garmin-views.md](../garmin-views.md). Every line ends "· Garmin's estimate": these come from
+Garmin's own models, and thresy neither checks nor mixes them into its own evaluations. For each,
+the newest value on or before `--date` (default today) and, for the change, the newest on or
+before the day `--days` (default 28) before it (`then`):
+
+| key | what | view |
+| --- | --- | --- |
+| `training_status` | Garmin's training status (`status`, a code such as `PRODUCTIVE`; `status_code`; `feedback`; `since`; `paused`), and `days_by_status`: the days per status in the window | `garmin_training_status` |
+| `load` | ACWR with Garmin's `acwr_status`, acute and chronic load, Garmin's range of the chronic load, and `then` | `garmin_training_status` |
+| `load_balance` | Garmin's 4-week load in aerobic low, aerobic high and anaerobic, each `below`, `within` or `above` Garmin's target range, and Garmin's feedback | `garmin_training_status` |
+| `readiness` | the newest training readiness score and level in the window, and the window's median, lowest and highest score | `garmin_training_readiness` |
+| `vo2max` | `run` and `ride`: Garmin's daily VO2max (one decimal), `then` and `change` | `garmin_vo2max` |
+| `scores` | `endurance_score` and `hill_score`, `then` and `change` | `garmin_scores` |
+| `race_predictions` | 5 km, 10 km, half and marathon in seconds, `then_s` and `change_s` | `garmin_race_predictions` |
+| `thresholds` | lactate threshold heart rate and speed (with `pace_s_per_km`), running and cycling FTP, each `{date, value}` | `garmin_thresholds` |
+
+A section with nothing stored is null and listed in `missing` (the text names them at the end).
+Garmin's codes stay codes in JSON; the text writes them as words. The lactate threshold speed is
+read as Garmin sends it in units of 10 m/s (see the view). The morning view of Garmin's
+readiness with its factors is in [`readiness`](recovery.md#readiness), Garmin's prediction for one
+race beside thresy's in [`predict`](#predict).
 
 ## `thresholds-estimate`
 
