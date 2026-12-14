@@ -16,17 +16,22 @@ Definitions: docs/analysis/recovery.md (``lifestyle``).
   manual entry of the same kind on the same date replaces the Garmin one (the athlete said it
   to the coach, often with an amount or a time). Garmin's other behaviours logged ``YES`` are
   kept apart (``garmin_other``): they are listed, not counted as a kind.
+* **The athlete's own effect** (:func:`analyze`, ``coach analysis lifestyle``): per kind, the
+  nights after an evening with it against the other nights of the period, nights after a
+  strain day left out of both. An association in the athlete's own data, not proof.
 
-Standard library only.
+No numpy.
 """
 
 from __future__ import annotations
 
 import math
+import statistics
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 # Constants --------------------------------------------------------------------------------------
 
@@ -422,3 +427,112 @@ def delete(conn: Any, entry_id: int) -> Entry:
             f"no lifestyle log entry #{entry_id}; coach athlete log show lists them"
         )
     return _entry(row)
+
+
+# The athlete's own effect ----------------------------------------------------------------------
+
+MIN_NIGHTS = 5
+"""Fewer nights after a kind: no effect is computed, the output says how many more are needed."""
+ANALYSIS_DAYS = 365
+"""The default period of :func:`analyze` (wake dates)."""
+ANALYSIS_KINDS: tuple[str, ...] = tuple(k for k in KINDS if k != "other")
+"""``other`` is a note, not one kind: its nights are not compared."""
+ASSOCIATION_NOTE = (
+    "an association in your own data, not proof: other things can come with the same evenings"
+    " (a late night, a weekend, travel)"
+)
+
+
+def _median(values: list[float]) -> float | None:
+    return statistics.median(values) if values else None
+
+
+def _compare(after: list[float], other: list[float], *, ratio: bool) -> dict[str, Any]:
+    """Medians of both groups and their difference: in % of the other nights' median
+    (``ratio``), else in the measure's unit."""
+    from thresy.analysis.recovery_common import rounded
+
+    a, o = _median(after), _median(other)
+    out: dict[str, Any] = {
+        "median_after": rounded(a, 1),
+        "median_other": rounded(o, 1),
+        "n_after": len(after),
+        "n_other": len(other),
+    }
+    if len(after) < MIN_NIGHTS or len(other) < MIN_NIGHTS or a is None or o is None:
+        diff = None
+    elif ratio:
+        diff = (a / o - 1) * 100 if o else None
+    else:
+        diff = a - o
+    out["diff_pct" if ratio else "diff"] = rounded(diff, 1)
+    return out
+
+
+def analyze(
+    conn: Any,
+    end: date,
+    days: int = ANALYSIS_DAYS,
+    *,
+    zone: ZoneInfo,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Per kind, the nights (wake dates ``end - days + 1`` to ``end``) after an evening with it
+    against the other nights: HRV night average (median difference in %), resting heart rate
+    (final values, bpm), sleep time (s) and sleep score, with the nights of each group. Nights
+    after a strain day (:func:`thresy.analysis.hard.hard_days`) are left out of both groups:
+    a hard session in the evening would otherwise be counted as the evening's alcohol."""
+    from thresy.analysis import hard
+    from thresy.analysis import rhr as rh
+
+    start = end - timedelta(days=days - 1)
+    rows, pending = rh.days_with_pending(conn, start, end, zone, now)
+    found = evenings(conn, evening_of(start), evening_of(end))
+    strain = hard.hard_days(conn, evening_of(start), evening_of(end), today=end)
+    synced = sorted(d for d, r in rows.items() if r.get("sleep_s"))
+    excluded = [d for d in synced if evening_of(d) in strain]
+    kept = [d for d in synced if evening_of(d) not in strain]
+
+    def values(nights: list[date], key: str) -> list[float]:
+        out = []
+        for d in nights:
+            v = rows[d].get(key)
+            if v is None or (key == "resting_hr" and d in pending):
+                continue
+            out.append(float(v))
+        return out
+
+    kinds: dict[str, Any] = {}
+    for kind in ANALYSIS_KINDS:
+        after = [d for d in kept if kind in (found.get(evening_of(d)) or Evening(d)).kinds]
+        other = [d for d in kept if d not in set(after)]
+        enough = len(after) >= MIN_NIGHTS
+        kinds[kind] = {
+            "nights_after": len(after),
+            "nights_other": len(other),
+            "enough": enough and len(other) >= MIN_NIGHTS,
+            "needed": max(0, MIN_NIGHTS - len(after)),
+            "hrv": _compare(
+                values(after, "hrv_night_avg"), values(other, "hrv_night_avg"), ratio=True
+            ),
+            "resting_hr": _compare(
+                values(after, "resting_hr"), values(other, "resting_hr"), ratio=False
+            ),
+            "sleep": _compare(values(after, "sleep_s"), values(other, "sleep_s"), ratio=False),
+            "sleep_score": _compare(
+                values(after, "sleep_score"), values(other, "sleep_score"), ratio=False
+            ),
+            "wake_dates_after": after,
+        }
+    return {
+        "enabled": True,
+        "from": start,
+        "to": end,
+        "days": days,
+        "nights": len(synced),
+        "excluded_after_strain": len(excluded),
+        "evenings_logged": len(found),
+        "kinds": kinds,
+        "min_nights": MIN_NIGHTS,
+        "note": ASSOCIATION_NOTE,
+    }

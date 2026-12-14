@@ -1426,3 +1426,106 @@ def cycle(
         return "\n".join(lines)
 
     c.out(result, json_out, text)
+
+
+# lifestyle -----------------------------------------------------------------------------------
+
+LIFESTYLE_HELP = c.paragraphs(
+    """Your own effect of what you log about an evening (alcohol, a late or heavy meal, late
+    caffeine, stress, travel, a short night by choice; coach athlete log and Garmin's lifestyle
+    logging): per kind, the nights after it against the other nights of the period. HRV as the
+    median difference in %, resting HR in bpm (final values), sleep time and sleep score, with
+    the nights in each group.""",
+    """Nights after a strain day (a hard or long session, a race, an intense or big one) are
+    left out of both groups. A kind needs 5 nights after it; with fewer the output says how
+    many more are needed. An association in your own data, not proof.""",
+    """Only with COACH_LIFESTYLE_TRACKING on (the athlete's opt-in); otherwise it says that
+    tracking is off. Definitions: docs/analysis/recovery.md (lifestyle).""",
+)
+
+
+def _diff(part: dict[str, Any], unit: str, show: Callable[[float], str] | None = None) -> str:
+    key = "diff_pct" if "diff_pct" in part else "diff"
+    value = part[key]
+    if value is None:
+        return "-"
+    if show is not None:
+        return show(value)
+    return f"{_signed(value)}{unit}"
+
+
+@catalog.evaluation(
+    "coach analysis lifestyle [--days N] [--end WAKE_DATE]",
+    question=(
+        "How do the athlete's nights after alcohol, a late or heavy meal, late caffeine, stress"
+        " or travel compare with the other nights (HRV, resting heart rate, sleep), in their own"
+        " data?"
+    ),
+    group="recovery",
+    sports="all",
+    outputs=("enabled", "kinds", "nights", "excluded_after_strain", "min_nights", "note"),
+    doc="docs/analysis/recovery.md#lifestyle",
+)
+@app.command("lifestyle", help=LIFESTYLE_HELP)
+def lifestyle(
+    days: Annotated[
+        int | None,
+        typer.Option(help="Number of wake dates; default 365.", show_default=False),
+    ] = None,
+    end: Annotated[str | None, typer.Option(help="Last wake date (default: today).")] = None,
+    json_out: JsonOption = False,
+) -> None:
+    """The nights after each logged kind against the other nights, in the athlete's own data."""
+    from thresy.analysis import fmt
+    from thresy.analysis import lifestyle as ls
+
+    settings = c.settings()
+    if not settings.lifestyle_tracking:
+        c.out({"enabled": False, "note": ls.OFF_NOTE}, json_out, lambda: ls.OFF_NOTE)
+        return
+    n = days if days is not None else ls.ANALYSIS_DAYS
+    last = _period(n, end, json_out)
+    with c.session(json_out) as conn:
+        result = ls.analyze(conn, last, n, zone=settings.zone)
+
+    def text() -> str:
+        r = result
+        lines = [
+            f"lifestyle {r['from']} to {r['to']}: the nights after each logged kind against the"
+            f" other nights ({c.quantity(r['nights'], 'night')} synced;"
+            f" {c.quantity(r['excluded_after_strain'], 'night')} after a strain day left out of"
+            " both)"
+        ]
+        quiet = []
+        for kind, k in r["kinds"].items():
+            if not k["nights_after"]:
+                quiet.append(kind)
+                continue
+            head = f"{kind}: {c.quantity(k['nights_after'], 'night')} after"
+            if not k["enough"]:
+                more = (
+                    f"{k['needed']} more needed"
+                    if k["needed"]
+                    else f"too few other nights ({k['nights_other']})"
+                )
+                lines.append(f"  {head}: {more} (at least {r['min_nights']})")
+                continue
+            h, rh_, sl, sc = k["hrv"], k["resting_hr"], k["sleep"], k["sleep_score"]
+            lines.append(
+                f"  {head}, {k['nights_other']} other · HRV {_diff(h, ' %')} (median"
+                f" {fmt.num(h['median_after'])} against {fmt.num(h['median_other'])} ms)"
+                f" · resting HR {_diff(rh_, ' bpm')} · sleep"
+                f" {_diff(sl, '', lambda v: ('+' if v > 0 else '') + _clock_hm(v) + ' h')}"
+                f" · score {_diff(sc, '', lambda v: _signed(v, 0))}"
+            )
+        if quiet:
+            lines.append("  nothing logged: " + ", ".join(quiet))
+        if r["evenings_logged"] == 0:
+            lines.append(
+                "  log what the athlete reports with coach athlete log add (or in Garmin"
+                " Connect's lifestyle logging)"
+            )
+        lines.append(r["note"])
+        return "\n".join(lines)
+
+    c.out(result, json_out, text)

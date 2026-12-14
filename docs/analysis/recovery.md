@@ -522,17 +522,20 @@ coach athlete log add alcohol --amount 3 --time 21:30   # the evening before las
 coach athlete log add late_meal --date 2030-03-03
 coach athlete log add other --note "neighbours' party"
 coach athlete log show --days 14 --json
+coach analysis lifestyle                                 # the last 365 wake dates
+coach analysis lifestyle --days 120 --end 2030-03-04 --json
 ```
 
 **Why.** A poor night has causes outside training: alcohol, a late or heavy meal, late caffeine,
 stress, travel, a short night by choice, an illness starting. Athletes rarely log them in
 Garmin, so what they tell the coach in chat is often the only source. The coach logs it, with
-the athlete's agreement, so that the context of a night can name it.
+the athlete's agreement, so that the [night context](#night-context) can name it and
+`coach analysis lifestyle` can show what it does to this athlete's nights.
 
 **Opt-in.** Everything here runs only with `COACH_LIFESTYLE_TRACKING=true` (off by default;
 docs/deploy.md, "Privacy"). Off, every lifestyle command says that tracking is off, stores
-nothing and exits 0 (`{"enabled": false, "note": ...}` in JSON). The methods are in
-`thresy.analysis.lifestyle` (standard library only).
+nothing and exits 0 (`{"enabled": false, "note": ...}` in JSON), and the night context leaves
+the logged entries out without comment. The methods are in `thresy.analysis.lifestyle`.
 
 ### The log
 
@@ -566,7 +569,9 @@ With tracking on, the sync stores Garmin Connect's lifestyle logging per day (th
 Garmin files a behaviour under the day it was logged for, and no time of day is given). A
 manual entry of the same kind on the same date replaces it: the athlete said it to the coach,
 often with an amount or a time. Garmin's other behaviours logged `YES` are kept apart
-(`garmin_other`) and listed by `show`; they are not kinds.
+(`garmin_other`) and listed by `show`; the night context names those of the categories
+`LIFE_STATUS`, `SLEEP_RELATED` and `CUSTOM_SLEEP_RELATED` (illness, an infant at home, screens
+before bed, ...). They are not kinds and are not compared by `coach analysis lifestyle`.
 
 All knowledge of the payload is in one function, `parse_garmin(raw)`; anything missing or of an
 unexpected type gives an empty field, never an error. The test payloads
@@ -583,6 +588,32 @@ unexpected type gives an empty field, never an error. The test payloads
 No entry carries a time of day; the timing is in the name only (Morning or Late Caffeine, ...
 Before Bed), and names may be localised by the account's language, which is why the id
 decides.
+
+### The athlete's own effect
+
+`coach analysis lifestyle [--days N] [--end WAKE_DATE]` compares, for each kind except `other`,
+the nights after an evening with it against the other nights of the period (wake dates
+`end - N + 1` to `end`, 365 by default; only synced nights):
+
+| measure | in each group | difference |
+| --- | --- | --- |
+| `hrv` | median of Garmin's HRV night average | `diff_pct`: (median after / median other − 1) × 100 |
+| `resting_hr` | median of the final resting heart rates (provisional ones left out) | `diff` in bpm |
+| `sleep` | median sleep time | `diff` in s |
+| `sleep_score` | median sleep score | `diff` in points |
+
+Each measure carries `n_after` and `n_other`; each kind `nights_after`, `nights_other` and
+`wake_dates_after`. **Nights after a strain day** (a hard or long session, a race, an intense or
+big one whatever the plan said: [hard sessions](../analysis.md#hard-sessions)) are left out of
+both groups (`excluded_after_strain`): otherwise a hard evening session would be counted as the
+evening's alcohol. A kind needs `MIN_NIGHTS` = 5 nights after it (and 5 others); with fewer,
+`enough` is false, the differences are null and `needed` says how many more nights are needed.
+Medians, because a single night of illness or a red-eye flight should not decide.
+
+What it shows is an **association in the athlete's own data, not proof**: what comes with an
+evening of alcohol (a late night, a weekend, a party) comes with its night too, and the athlete
+logs some evenings and not others. The text says so. The coach mentions a finding when it bears
+on the day, not every morning (workspace/playbooks/morning-briefing.md).
 
 ## Sources
 
