@@ -35,7 +35,7 @@ def test_components_against_the_own_normal(conn) -> None:
     assert load["own_history"]["n"] == 358  # windows ending D-359 .. D-2
     hard = c["days_since_hard"]
     assert hard["days"] == 2 and hard["last_hard"]["date"] == D - timedelta(days=2)
-    assert hard["last_hard"]["reasons"] == ["load"] and hard["verdict"] == "normal"
+    assert hard["last_hard"]["reasons"] == ["load_top_decile"] and hard["verdict"] == "normal"
     assert hard["gap_median_days"] == 7 and hard["gap_p90_days"] == 7
     assert hard["hard_load_threshold"]["training_load"] == 150
     assert r["deviations"] == ["hrv low", "resting_hr high", "sleep low", "acute_load high"]

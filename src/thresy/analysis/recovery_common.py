@@ -1,6 +1,7 @@
 """Shared pieces of the recovery evaluations (``hrv``, ``rhr``, ``sleep``, ``readiness``,
 ``illness-watch``): the wellness values per wake date, baselines over the days before a day,
-rolling means, streaks, hard days and races. Definitions: docs/analysis/recovery.md.
+rolling means, streaks. Hard days and races come from :mod:`thresy.analysis.hard`, the rules
+every group shares. Definitions: docs/analysis/recovery.md.
 
 What the wellness data holds (``wellness_daily``, one row per wake date, written by
 :func:`thresy.store.upsert_wellness`): Garmin's sleep totals, score, sleep window, HRV night
@@ -38,20 +39,6 @@ MIN_ROLLING_VALUES = 3
 three values a week give results equivalent to a 7-day average)."""
 OWN_HISTORY_DAYS = 365
 """A value's own history: the same measure on the 365 days before it."""
-
-HARD_LOAD_QUANTILE = 0.9
-"""An activity is hard when its training load is in the top decile of the athlete's own."""
-HARD_LOAD_REFERENCE_DAYS = 365
-"""The decile is taken over the activities with a training load in the 365 days up to the end
-of the period."""
-MIN_LOAD_ACTIVITIES = 10
-"""Fewer activities with a load than this give no load threshold."""
-HARD_KINDS = ("threshold", "intervals", "hills", "race")
-"""Planned-workout kinds that make a day hard (when an activity was recorded that day)."""
-SKIPPED_STATUSES = ("skipped", "moved")
-"""Planned workouts with these statuses do not make a day hard."""
-RACE_STATUSES = ("done", "dnf")
-"""Races that count: run (done) or started (dnf), or with an activity linked."""
 
 DAY_COLUMNS = (
     "wake_date",
@@ -221,84 +208,3 @@ def provisional_rhr(
         today=(now or datetime.now(UTC)).astimezone(zone).date(),
         zone=zone,
     )
-
-
-# Hard days and races ---------------------------------------------------------------------------
-
-
-def hard_load_threshold(conn: Any, end: date) -> dict[str, Any]:
-    """The training load from which an activity counts as hard: the 90th percentile
-    (:data:`HARD_LOAD_QUANTILE`) of the loads of the activities in the 365 days up to ``end``.
-    ``value`` is None with fewer than :data:`MIN_LOAD_ACTIVITIES` activities."""
-    row = conn.execute(
-        "SELECT percentile_cont(%s) WITHIN GROUP (ORDER BY training_load) AS p, count(*) AS n"
-        " FROM training_log WHERE training_load > 0 AND local_date BETWEEN %s AND %s",
-        (HARD_LOAD_QUANTILE, end - timedelta(days=HARD_LOAD_REFERENCE_DAYS - 1), end),
-    ).fetchone()
-    n = int(row["n"]) if row else 0
-    value = float(row["p"]) if row and row["p"] is not None and n >= MIN_LOAD_ACTIVITIES else None
-    return {
-        "training_load": rounded(value, 1),
-        "quantile": HARD_LOAD_QUANTILE,
-        "activities": n,
-        "from": end - timedelta(days=HARD_LOAD_REFERENCE_DAYS - 1),
-        "to": end,
-    }
-
-
-def hard_days(
-    conn: Any, start: date, end: date, *, threshold: float | None = None
-) -> dict[date, dict[str, Any]]:
-    """Races and hard days from ``start`` to ``end``, keyed by local date.
-
-    A day is hard when an activity on it has a training load at or above ``threshold``
-    (default :func:`hard_load_threshold` of ``end``), when a planned workout of a kind in
-    :data:`HARD_KINDS` that was not skipped or moved lies on it and an activity was recorded
-    that day, or when a race was run on it (status done or dnf, or an activity linked). Each
-    day: ``date``, ``reasons`` (``race``, ``load``, ``planned``), ``race`` (its name),
-    ``planned`` (the kinds) and ``training_load`` (the day's largest)."""
-    if threshold is None:
-        threshold = hard_load_threshold(conn, end)["training_load"]
-    out: dict[date, dict[str, Any]] = {}
-
-    def entry(day: date) -> dict[str, Any]:
-        return out.setdefault(
-            day, {"date": day, "reasons": [], "race": None, "planned": [], "training_load": None}
-        )
-
-    loads = conn.execute(
-        "SELECT local_date, max(training_load) AS load FROM training_log"
-        " WHERE local_date BETWEEN %s AND %s AND training_load > 0 GROUP BY local_date",
-        (start, end),
-    ).fetchall()
-    max_load = {r["local_date"]: float(r["load"]) for r in loads}
-    if threshold is not None:
-        for day, load in max_load.items():
-            if load >= threshold:
-                entry(day)["reasons"].append("load")
-    planned = conn.execute(
-        "SELECT p.date, p.kind FROM planned_workouts p"
-        " WHERE p.date BETWEEN %s AND %s AND p.kind = ANY(%s) AND NOT (p.status = ANY(%s))"
-        " AND EXISTS (SELECT 1 FROM training_log a WHERE a.local_date = p.date)"
-        " ORDER BY p.date, p.id",
-        (start, end, list(HARD_KINDS), list(SKIPPED_STATUSES)),
-    ).fetchall()
-    for r in planned:
-        e = entry(r["date"])
-        if "planned" not in e["reasons"]:
-            e["reasons"].append("planned")
-        if r["kind"] not in e["planned"]:
-            e["planned"].append(r["kind"])
-    races = conn.execute(
-        "SELECT date, name FROM races WHERE date BETWEEN %s AND %s"
-        " AND (status = ANY(%s) OR activity_id IS NOT NULL) ORDER BY date, id",
-        (start, end, list(RACE_STATUSES)),
-    ).fetchall()
-    for r in races:
-        e = entry(r["date"])
-        if "race" not in e["reasons"]:
-            e["reasons"].insert(0, "race")
-        e["race"] = e["race"] or r["name"]
-    for day, e in out.items():
-        e["training_load"] = rounded(max_load.get(day), 1)
-    return dict(sorted(out.items()))

@@ -66,7 +66,10 @@ def test_load(env, data) -> None:
     assert w7["days"] == 7 and w7["total"]["activities"] == 8 and w7["total"]["without_load"] == 1
     assert set(w7["own_history"]) == {"distance_km", "training_load"}
     assert w7["own_history"]["training_load"]["better"] == "higher"
-    assert w7["hard_sessions"]["count"] == 1
+    # the planned intervals on D-2, and the race on D-3 (whose run also has a top-decile load)
+    hs = w7["hard_sessions"]
+    assert hs["count"] == 2 and [s["source"] for s in hs["sessions"]] == ["race", "plan"]
+    assert hs["sessions"][0]["reasons"] == ["race", "load_top_decile"]
     assert out["acwr"]["rolling"]["ratio"] is not None and out["monotony"]["monotony"] > 0
     assert "_series" not in out
     shown = text("load", "--windows", "7", "--plot")

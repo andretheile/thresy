@@ -38,6 +38,8 @@ Conventions shared by every command:
 - **Times.** Timer time (watch pauses excluded) unless a field says `elapsed`. A gap of more
   than 10 s between two records counts as a pause. Standing still means speed below 0.5 m/s;
   averages of cadence and power use samples at 1 m/s or faster.
+- **Hard sessions** are judged by one rule set everywhere (`hrv`, `readiness`, `quality`,
+  `load`): [Hard sessions](#hard-sessions).
 
 ## The catalog
 
@@ -185,6 +187,44 @@ is `{zone, name, low_bpm, high_bpm}` (`_w` for power, `_s_per_km` for pace), and
 why a kind has none. For evaluations: `zones_in_force(conn, sport, day)` returns the same
 zones, chosen by the same rule, and `time_in_zones(zone_set, values, durations)` the time and
 share per zone of a series (seconds per sample, missing values counted apart).
+
+## Hard sessions
+
+`hrv`, `readiness`, `quality` and `load` count hard sessions by the same rules
+(`thresy.analysis.hard`). A *session* is an activity, a planned workout marked done without an
+activity, or a race run without an activity. Each is typed `hard`, `long` or `easy`, with
+`source` and `reasons`, by the first rule that applies:
+
+1. **Race** (`source: race`, reason `race`): a race in `races` with status `done` or `dnf`, or
+   with an activity linked. It makes the linked activity hard, else the activity of the race's
+   date whose distance is closest to the race's (the longest when the race has no distance),
+   else it counts on its own.
+2. **Plan** (`source: plan`, reason `plan:<kind>`): an activity matched to a planned workout
+   (as [`adherence`](analysis/load.md#adherence) matches: linked, or the only free run of the
+   day) takes the workout's kind: hard for `threshold`, `intervals`, `hills`, `tempo`,
+   `fartlek` and `race` (`HARD_KINDS`), long for `long`, easy for every other kind, whatever
+   Garmin says: the plan said what the session was for. A workout of a hard kind or `long`
+   marked done without an activity counts too.
+3. **Garmin** (`source: garmin`) for an activity without a planned workout (before the plan
+   started, or an extra session), hard when at least one holds:
+   - `aerobic_te`: Garmin's aerobic training effect ≥ 3.5 (Garmin calls 3.0–3.9 "improving",
+     4.0–4.9 "highly improving");
+   - `anaerobic_te`: Garmin's anaerobic training effect ≥ 2.0 (the start of Garmin's
+     "maintaining" band of anaerobic capacity);
+   - `load_top_decile`: Garmin's training load at or above the 90th percentile of the positive
+     loads of every activity, all sports together, in the 365 days up to the end of the period,
+     used only with at least 20 such activities (`hard_load_threshold` in JSON). At or above,
+     so that a load many sessions share at the top still counts; all sports together, so that
+     a sport with low loads is not judged against itself alone.
+
+   Otherwise the activity is easy (`source: none`).
+
+The training effects come from the summary columns, else from Garmin's summary in `raw`
+(`aerobicTrainingEffect`, `anaerobicTrainingEffect`). Sessions without an activity count under
+every `--sport`. The thresholds are this project's choices, not Garmin's; the JSON repeats them
+under `rules`. The recovery group groups hard sessions by day: a day's `reasons` are those of
+its hard sessions (`race` first), with the race name, the planned kinds and the day's largest
+training load.
 
 ## Output conventions
 

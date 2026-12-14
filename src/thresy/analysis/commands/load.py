@@ -45,6 +45,15 @@ def _totals_line(t: dict[str, Any]) -> str:
     return line
 
 
+def _hard_label(session: dict[str, Any]) -> str:
+    """What made a session hard, in a word: the race, the planned kind or Garmin's reasons."""
+    if session["source"] == "race":
+        return "race"
+    if session["source"] == "plan":
+        return str(session["kind"])
+    return "+".join(session["reasons"])
+
+
 def _short(day: Any) -> str:
     return day.strftime("%m-%d") if day else "-"
 
@@ -100,7 +109,8 @@ def load(
     Per window (the N days ending --date, included): activities, km, time, ascent and Garmin's
     training load, in total and per sport; distance and load against every window of the same
     length that ended from --since to the day before (median, p90, max with its end date, rank;
-    rank 1 = the highest); hard sessions and long runs from the plan. For --date also the
+    rank 1 = the highest); hard sessions and long runs (races, the plan, else Garmin's training
+    effects and load: docs/analysis.md, Hard sessions). For --date also the
     acute:chronic ratio (7 against 28 days, rolling means and EWMA) and Foster's monotony and
     strain over 7 days. Activities without a training load count as 0 and are counted. Every
     sport by default.
@@ -168,15 +178,12 @@ def load(
                     + history_line("km", h["distance_km"], 1)
                 )
             hs = w["hard_sessions"]
-            if hs["count"] is None:
-                lines.append(f"  hard sessions: {hs['note']}")
-            else:
-                kinds = ", ".join(f"{s['kind']} {_short(s['date'])}" for s in hs["sessions"])
-                line = f"  hard sessions (plan): {hs['count']}" + (f" ({kinds})" if kinds else "")
-                line += f" · long runs: {hs['long_runs']}"
-                if hs["note"]:
-                    line += f" · {hs['note']}"
-                lines.append(line)
+            kinds = ", ".join(f"{_hard_label(s)} {_short(s['date'])}" for s in hs["sessions"])
+            line = f"  hard sessions: {hs['count']}" + (f" ({kinds})" if kinds else "")
+            line += f" · long runs: {hs['long_runs']}"
+            if hs["note"]:
+                line += f" · {hs['note']}"
+            lines.append(line)
         a, m = r["acwr"], r["monotony"]
         ro, ew = a["rolling"], a["ewma"]
         acwr = (
@@ -754,11 +761,12 @@ def quality(
 ) -> None:
     """Hard sessions and long runs of the last days, and the days between them.
 
-    Hard comes from the plan where an activity is matched to a planned workout (kinds
-    threshold, intervals, hills, tempo, fartlek, race; long runs apart); otherwise from Garmin:
-    aerobic training effect at least 3.5, anaerobic at least 2.0, or a training load in the top
-    decile of the sport's activities of the past year. Each session says which. The hard
-    sessions of the last 7 days are also put against every 7-day window of the year before.
+    Hard comes from a race that was run; else from the plan where an activity is matched to a
+    planned workout (kinds threshold, intervals, hills, tempo, fartlek, race; long runs apart);
+    otherwise from Garmin: aerobic training effect at least 3.5, anaerobic at least 2.0, or a
+    training load in the top decile of the athlete's activities of the past year (every sport).
+    Each session says which (docs/analysis.md, Hard sessions). The hard sessions of the last 7
+    days are also put against every 7-day window of the year before.
     """
     from thresy.analysis import fmt
     from thresy.analysis import quality as qu

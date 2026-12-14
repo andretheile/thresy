@@ -287,6 +287,21 @@ def _night(wake_date: date) -> str:
     return f"last night ({wake_date})" if wake_date == c.today() else f"the night to {wake_date}"
 
 
+def _hard_why(day: dict[str, Any]) -> str:
+    """Why a day was hard (thresy.analysis.hard.hard_days), for the text."""
+    from thresy.analysis import fmt
+
+    garmin = {
+        "aerobic_te": "aerobic TE",
+        "anaerobic_te": "anaerobic TE",
+        "load_top_decile": f"load {fmt.num(day['training_load'])}",
+    }
+    parts = [f"race {day['race']}"] * bool(day["race"])
+    parts += [f"planned {k}" for k in day["planned"]]
+    parts += [garmin[r] for r in day["reasons"] if r in garmin]
+    return ", ".join(parts)
+
+
 def _history(h: dict[str, Any] | None, show: Any = None) -> str:
     from thresy.analysis.own_history import own_history_text
 
@@ -408,16 +423,7 @@ def hrv(
                 "after races and hard days, nights until HRV was back (Garmin range; own baseline):"
             )
             for e in r["recovery"]:
-                what = (
-                    f"race {e['race']}"
-                    if e["race"]
-                    else "hard ("
-                    + ", ".join(
-                        [f"load {fmt.num(e['training_load'])}"] * ("load" in e["reasons"])
-                        + [f"planned {k}" for k in e["planned"]]
-                    )
-                    + ")"
-                )
+                what = f"race {e['race']}" if e["race"] else f"hard ({_hard_why(e)})"
 
                 def back(n: int | None, when: date | None) -> str:
                     return "not back yet" if n is None else f"{n} (back {when})"
@@ -820,11 +826,7 @@ def readiness(
             lines.append("days since hard: no race or hard day in the last year")
         else:
             lh = hd["last_hard"]
-            why = ", ".join(
-                [f"race {lh['race']}"] * bool(lh["race"])
-                + [f"load {fmt.num(lh['training_load'])}"] * ("load" in lh["reasons"])
-                + [f"planned {k}" for k in lh["planned"]]
-            )
+            why = _hard_why(lh)
             lines.append(
                 f"days since hard: {hd['days']} ({lh['date']}: {why}): {hd['verdict'] or '-'}"
                 f" · usual gap median {fmt.num(hd['gap_median_days'])}, 90th percentile "

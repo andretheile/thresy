@@ -52,7 +52,9 @@ def test_hard_from_the_plan_and_from_garmin(conn) -> None:
     assert (by_id[7]["type"], by_id[7]["source"]) == ("easy", "none")
     assert 8 not in by_id
     # 28 loads in the year: 10..200, five times 60, 150, 250, 300 -> p90 = 190 + 0.3 * 10
-    assert r["load_thresholds"]["run"] == {"n": 28, "p90": 193.0}
+    t = r["hard_load_threshold"]
+    assert (t["training_load"], t["activities"], t["quantile"]) == (193.0, 28, 0.9)
+    assert r["rules"]["min_load_history"] == 20
     assert (r["hard"], r["long"], r["hard_7d"], r["long_7d"]) == (4, 1, 1, 1)
     key = [(s["date"], s["type"], s["days_since_previous"]) for s in r["key_sessions"]]
     assert key == [

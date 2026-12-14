@@ -121,10 +121,10 @@ def test_nights_back_in_band_after_races_and_hard_days(conn) -> None:
     assert (e["nights_below_band"], e["back_in_band"]) == (2, race + timedelta(days=3))
     assert (e["nights_below_baseline"], e["back_to_baseline"]) == (2, race + timedelta(days=3))
     planned = events[D - timedelta(days=3)]
-    assert planned["reasons"] == ["planned"] and planned["planned"] == ["intervals"]
+    assert planned["reasons"] == ["plan:intervals"] and planned["planned"] == ["intervals"]
     assert planned["nights_below_band"] == 0
     hard = events[D - timedelta(days=1)]
-    assert hard["reasons"] == ["load"] and hard["training_load"] == 300.0
+    assert hard["reasons"] == ["load_top_decile"] and hard["training_load"] == 300.0
     assert (hard["nights_below_band"], hard["back_in_band"]) == (0, D)
     summary = r["recovery_summary"]
     assert summary["races"] == 1 and summary["races_median_nights_below_band"] == 2

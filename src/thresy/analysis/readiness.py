@@ -16,7 +16,7 @@ Definitions (docs/analysis/recovery.md, ``readiness``):
   day, against the athlete's own 7-day sums over the year before: low below their 10th, high
   above their 90th percentile.
 * ``days_since_hard``: days since the last race or hard day
-  (:func:`thresy.analysis.recovery_common.hard_days`), today included: low at 0 or 1, high
+  (:func:`thresy.analysis.hard.hard_days`), today included: low at 0 or 1, high
   above the 90th percentile of the athlete's own gaps between hard days over the year.
 
 ``garmin`` is None: Garmin's own training readiness comes later, from a typed view over the
@@ -33,6 +33,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from thresy.analysis import hard as hard_rules
 from thresy.analysis import hrv as hv
 from thresy.analysis import recovery_common as rc
 from thresy.analysis import rhr as rh
@@ -165,8 +166,8 @@ def acute_load(conn: Any, day: date) -> dict[str, Any]:
 def days_since_hard(conn: Any, day: date) -> dict[str, Any]:
     """Days since the last race or hard day up to ``day``, against the own gaps between them."""
     first = day - timedelta(days=rc.OWN_HISTORY_DAYS)
-    threshold = rc.hard_load_threshold(conn, day)
-    hard = rc.hard_days(conn, first, day, threshold=threshold["training_load"])
+    threshold = hard_rules.load_threshold(conn, day)
+    hard = hard_rules.hard_days(conn, first, day, threshold=threshold["training_load"])
     dates = sorted(hard)
     gaps = sorted(float((b - a).days) for a, b in itertools.pairwise(dates))
     last = dates[-1] if dates else None

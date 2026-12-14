@@ -1,6 +1,6 @@
-"""Shared pieces of the load group's library modules: totals in SQL, the planned-workout kinds
-that count as hard, and the hours of the text tables. Sport selection is
-:mod:`thresy.analysis.shared`, dates and periods :mod:`thresy.analysis.periods`.
+"""Shared pieces of the load group's library modules: totals in SQL and the hours of the text
+tables. Sport selection is :mod:`thresy.analysis.shared`, dates and periods
+:mod:`thresy.analysis.periods`, hard sessions :mod:`thresy.analysis.hard`.
 
 Every module of the group aggregates in SQL over ``activities`` (its summary columns and
 ``raw`` keys), ``planned_workouts`` and ``races``; none reads per-second samples. Definitions:
@@ -37,11 +37,6 @@ TOTAL_KEYS: tuple[str, ...] = (
     "without_load",
 )
 """The keys of :func:`totals`, in order."""
-
-HARD_KINDS: tuple[str, ...] = ("threshold", "intervals", "hills", "tempo", "fartlek", "race")
-"""Planned-workout kinds (``coach plan --kind``) that count as hard sessions."""
-LONG_KIND = "long"
-"""The kind of a long run, counted apart from the hard sessions."""
 
 
 def totals(row: Mapping[str, Any] | None) -> dict[str, Any]:

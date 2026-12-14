@@ -35,19 +35,13 @@ at least three values (Plews et al. 2014 found three measurements a week enough 
 (`BASELINE_DAYS`, `MIN_BASELINE_VALUES`, `ROLLING_DAYS`, `MIN_ROLLING_VALUES`) and are repeated
 under `constants` in the JSON.
 
-**Hard days and races** (used by `hrv` and `readiness`; `recovery_common.hard_days`). A day is
-hard when
-
-- an activity on it (any sport) has a training load (Garmin's, `training_log.training_load`)
-  at or above the 90th percentile of the athlete's activities with a load in the 365 days up to
-  the end of the period (at least 10 such activities, else this rule is off;
-  `hard_load_threshold` in JSON);
-- a planned workout of kind `threshold`, `intervals`, `hills` or `race` lies on it, was not
-  skipped or moved, and an activity was recorded that day; or
-- a race in `races` lies on it with status `done` or `dnf`, or with an activity linked.
-
-Each hard day lists its `reasons` (`race`, `load`, `planned`), the race name, the planned
-kinds and the day's largest training load.
+**Hard days and races** (used by `hrv` and `readiness`; `thresy.analysis.hard.hard_days`). A
+day is hard when at least one session on it is hard by the rules every group shares
+([Hard sessions](../analysis.md#hard-sessions)): a race, a planned workout of a hard kind, or
+an unplanned activity with Garmin's training effects or load at the top of the athlete's own
+(`hard_load_threshold` in JSON). Each hard day lists its `reasons` (`race`, `plan:<kind>`,
+`aerobic_te`, `anaerobic_te`, `load_top_decile`), the race name, the planned kinds, the ids of
+its hard activities and the day's largest training load.
 
 ## `night`
 
