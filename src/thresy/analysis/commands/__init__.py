@@ -14,7 +14,8 @@ into it, so a package that adds an evaluation edits only its group's module (and
 * :mod:`~thresy.analysis.commands.fitness`: markers over months and races (``bests``,
   ``records``, ``predict``, ``efficiency``, ``heat``, ``terrain``, ``fitness``,
   ``thresholds-estimate``, ``race-review``, ``grades``, ``segments …``, ``route …``).
-* :mod:`~thresy.analysis.commands.sport`: sport-specific evaluations (none yet).
+* :mod:`~thresy.analysis.commands.sport`: sport-specific evaluations (ride power, climbs and
+  cadence; pool swims, swim trends and CSS).
 * :mod:`~thresy.analysis.commands.helpers`: finding things (``list``, ``catalog``).
 * :mod:`~thresy.analysis.commands.common`: options and helpers every group uses
   (``--sport``, ``date_window``, ``doc_help``, ``quantity``).

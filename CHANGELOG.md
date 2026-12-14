@@ -9,11 +9,23 @@ change behaviour).
 
 ### Added
 
+#### Coach for the athlete's sports
+
 - `COACH_SPORTS` (the sports the coach coaches, families of `thresy.sports`, default `run`) and `COACH_DEBRIEF_SPORTS` (which uploads get a debrief, default `COACH_SPORTS`); both are handed to the agent.
 - Debriefs by sport: a new activity of a family in `COACH_DEBRIEF_SPORTS` gets one, and the prompt names the sport ("post-ride debrief. New ride uploaded: ..."; swims in metres, sessions without a distance in minutes). Uploads in a row are merged across sports; a multisport parent gets none unless `multisport` is listed.
 - Workspace playbooks per sport: `playbooks/sports/run.md`, `ride.md`, `swim.md` and `strength.md` (strength, climbing, mobility): metrics, thresholds, sessions and what to look at after one, planning, common mistakes. `week-plan.md` plans weeks of several sports (hours per sport, hard days across sports, where strength and climbing go); `onboarding.md` asks for the sports, thresholds per sport and what the watch does not record.
 - `coach route plan --sport ride|gravel|mtb` plans bike routes (openrouteservice's cycling-road, cycling-regular, cycling-mountain); familiar ground and the usual start then come from the athlete's rides. `coach route show --sport` likewise.
 - The workspace template ships in the package (`src/thresy/workspace/template/`): `pip install thresy` then `coach workspace init` works without a checkout.
+
+#### Sport-specific evaluations
+
+- `coach analysis power-curve [--days N | --since D --until D] [--compare-last-season]`: mean-maximal power from 5 s to 60 min from the ride records (Garmin's summary bests for rides without them), with ride, date, indoor or outdoor, W/kg with a stored `weight_kg`, the same dates last season, critical power (Monod & Scherrer) and the FTP estimate with its confidence.
+- `coach analysis ride-climbs [ACTIVITY]`: VAM, power, W/kg and heart rate per climb.
+- `coach analysis cadence [ACTIVITY | --days N]`: time in cadence bands, coasting, and cadence in each power zone.
+- `coach analysis indoor-outdoor [--days N]`: power per heartbeat of steady rides indoors against outdoors.
+- `coach analysis swim [ACTIVITY]`: a pool swim length by length (pace per 100 m, strokes, SWOLF, stroke), its sets and rests, and the drift of pace and SWOLF.
+- `coach analysis swim-trend [--days N] [--stroke S]`: pace, SWOLF, strokes per length and stroke rate of steady sets by month, with a trend.
+- `coach analysis css [--test400 ID --test200 ID | --t400 T --t200 T]`: critical swim speed from a test or from the bests (Wakayoshi et al. 1992).
 
 ### Changed
 
@@ -21,6 +33,8 @@ change behaviour).
 - The coach's brief names `$COACH_SPORTS` and reads as the running coach it was with the default `run`.
 - A debrief of sports other than runs is recorded with the trigger `post_session` (runs only: `post_run`, as before); a new activity the bridge does not debrief is marked `bridge:not-debriefed:<family>` (was `bridge:not-a-run`).
 - The Docker image no longer copies `workspace/`; the template comes with the package.
+- `thresholds-estimate --sport ride` computes the FTP from the rides' per-second power instead of Garmin's `maxAvgPower_1200` (which it still uses for rides without power records), with the function `power-curve` uses; without a 20-minute best it suggests critical power with confidence `low`, and it marks a 20-minute best that was probably not all-out as `low`. New JSON keys `confidence_note`, `critical_power`, `max_effort_check`; text lines `confidence low: ...` and `alternative: critical power ...`.
+- `thresholds-estimate --sport swim` uses the function of `css`: confidence `low` for an implausible 400/200 pair; new JSON keys `source`, `css_mps`, `ratio_400_200`, `notes`, and `from_length`/`to_length` in the evidence.
 
 ## [0.2.0] - 2026-12-14
 
