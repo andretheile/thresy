@@ -7,6 +7,12 @@ change behaviour).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
+The coach coaches the athlete's sports (`COACH_SPORTS`), not only runs. Sessions the watch did
+not record count, rides and swims get their own evaluations, Garmin's own numbers can be read
+beside thresy's, and the dashboard shows every sport.
+
 ### Added
 
 #### Coach for the athlete's sports
@@ -73,6 +79,26 @@ change behaviour).
 - `coach analysis heat`: `no_temperature` has `in_weather`, and its `way_forward` names `--temp-source weather` or the backfill (`--activity-feeds`) instead of saying thresy does not read the weather yet; JSON has `temp_used`.
 
 Without logged sessions every evaluation prints what 0.2.0 printed and JSON outputs only gain new keys, except the Garmin readiness line of `readiness` (above).
+
+### Upgrade notes
+
+- `coach db migrate` applies 0011 and 0012; in Docker, `docker compose up -d` runs it (docs/deploy.md, "Upgrading"). 0011 gives every existing planned workout a sport from its kind (`strength` → strength, `cross` → other, every other kind → run); 0012 only adds views and their helper functions.
+- Then run `coach sync scrub` once (first with `--dry-run`, which only counts, if you like), in Docker `docker compose run --rm sync coach sync scrub`. It removes the account and device ids that Garmin payloads stored before 0.3.0 still hold, renames device-id map keys to `device`, `device_2`, …, keeps `fetched_at` and `changed_at`, and deletes a payload left empty. It is idempotent and never contacts Garmin; the Garmin views do not need it.
+- New optional settings `COACH_SPORTS` and `COACH_DEBRIEF_SPORTS`, which compose.yml passes to the bridge; compare `.env.example` and `compose.yml` with your copies. With neither set, the coach stays a running coach and debriefs runs only.
+- The workspace template moved into the package (`src/thresy/workspace/template/`): the repository's top-level `workspace/` is gone, and so is `/app/workspace` in the image. If you set `COACH_WORKSPACE_TEMPLATE` to that directory, unset it or point it at your own copy. Rebuild the image (`docker compose build`). The bridge updates the workspace's `AGENTS.md` and `playbooks/` on its next start, adds `playbooks/sports/` and removes `playbooks/post-run.md` (now `post-session.md`); `memory/` and `scripts/` are left alone.
+- Optional, to fill the Garmin views with history: `coach sync backfill --since <YYYY-MM-DD> --no-wellness --no-fit --activity-feeds`, in Docker `docker compose run -d --name thresy-backfill sync coach sync backfill --since <YYYY-MM-DD> --no-wellness --no-fit --activity-feeds` (docs/deploy.md, "History"). Sync passes store Garmin's day feeds for today and yesterday only, and the activity feeds (activity weather among them, which `heat` reads) only for activities a pass inserted since 0.2.0. A backfill run under 0.2.0 already fetched the day feeds' history unless it had `--no-feeds`; chunks stored complete are skipped without a request. The day feeds cost about 238 requests per year of history with all feeds on, the activity feeds up to 7 requests per activity without stored ones; `--no-feeds` fetches only the activity feeds, and without `--activity-feeds` the summary says how many requests they would take.
+- `contract.toml` changes are additive: new optional settings `COACH_SPORTS` and `COACH_DEBRIEF_SPORTS`, table `manual_sessions`, optional views `garmin_training_readiness`, `garmin_training_status`, `garmin_race_predictions`, `garmin_vo2max`, `garmin_scores`, `garmin_thresholds`, `garmin_weather` and `body_weight` with their columns, and in `training_log` rows for the logged sessions and three columns at the end (`manual_id`, `rpe`, `srpe_load`); `schema_version` stays 1 and the hosts are unchanged.
+- For consumers of `training_log`: a logged session's row has `source = 'manual'` and `id` NULL (as are `start_utc`, `moving_s` and every Garmin measure). A consumer that joins on `id` or assumes it is not null should filter by `source` or handle NULL.
+
+### Known limits
+
+- Triathlon specifics (multisport child activities, bricks, transitions) are not covered yet.
+- The bike profiles of `coach route plan --sport ride|gravel|mtb` were tested against a fake openrouteservice only, not against the real API.
+- No real Garmin weigh-in has been seen: `body_weight` assumes the entry `calendarDate`, `weight` in grams, `date` or `timestampGMT`, because the samples had none (docs/garmin-views.md, "What is not verified", which lists the views' other assumptions too).
+- The ride, swim and strength playbooks (`playbooks/sports/`) have not been used by a live coach yet.
+- Garmin's payload shapes for cycle and lifestyle data are partly unverified: no active pregnancy and no alcohol entry was seen in a real payload (docs/analysis/recovery.md, `cycle` and `lifestyle`, "seen in real payloads").
+- The Garmin feeds the views do not read are still verified offline only, against the pinned `garminconnect` 0.3.20 (docs/sync.md).
+- The Codex and Cursor runners are still unverified against the real CLIs (docs/runners.md).
 
 ## [0.2.0] - 2026-12-14
 
@@ -205,7 +231,8 @@ First release on PyPI.
 - The bridge (Telegram transport, Claude Code runner, adapters for Codex and Cursor), the coach workspace template, `coach analysis`, `coach plan`, `coach races`, `coach route`, `coach weather`, `coach backup` and the `coach web` dashboard.
 - Optional extras `analysis`, `bridge`, `web`, `backup`, `tools` and `all`; the core install covers `coach db` and `coach sync`.
 
-[Unreleased]: https://github.com/andretheile/thresy/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/andretheile/thresy/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/andretheile/thresy/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/andretheile/thresy/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/andretheile/thresy/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/andretheile/thresy/releases/tag/v0.1.0
