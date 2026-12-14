@@ -87,6 +87,42 @@ class Source(Protocol):
     def counts(self) -> dict[str, Any]:
         """Web helper: how much the database holds."""
 
+    # every sport ---------------------------------------------------------------------------------
+
+    def sport_counts(self) -> dict[str, int]:
+        """Web helper: sessions per sport family over everything stored (``training_log``, so
+        sessions logged in chat count as well), the most frequent first."""
+
+    def sport_weeks(self, today: date, n_weeks: int) -> dict[str, Any]:
+        """``thresy.analysis.weeks.weeks`` with ``by_sport=True`` (every family)."""
+
+    def activity_years(self, sport: str | None) -> list[dict[str, Any]]:
+        """Web helper: ``[{year, count, time_s, distance_m}]`` of one family (None: every
+        family), newest first (``training_log``)."""
+
+    def sessions(self, sport: str | None, since: date, until: date) -> list[dict[str, Any]]:
+        """Web helper: the ``training_log`` rows of one family (None: every family) between two
+        local dates, with the activity's name (None for logged sessions), newest first."""
+
+    def sport_extras(self, activity_id: int) -> dict[str, Any]:
+        """``thresy.analysis.session_common.activity_extras``."""
+
+    def sport_summary(
+        self, activity: Activity, extras: dict[str, Any], df: pd.DataFrame
+    ) -> dict[str, Any]:
+        """``thresy.analysis.activity.summarize`` plus ``session_activity.add_sport``, as
+        ``coach analysis activity`` reports a session that is not a run."""
+
+    def swim(self, activity: Activity, extras: dict[str, Any]) -> dict[str, Any]:
+        """``thresy.analysis.session_activity.swim_summary``."""
+
+    def lengths(self, activity_id: int) -> list[dict[str, Any]]:
+        """Web helper: the pool lengths of one swim (``activity_lengths``), in order."""
+
+    def gear(self) -> dict[str, list[dict[str, Any]]]:
+        """Web helper: ``{"shoes": [...], "bikes": [...]}`` from the views ``shoes`` and
+        ``bikes``; retired gear last, then the newest first."""
+
 
 # -- the database ----------------------------------------------------------------------------------
 
@@ -152,8 +188,8 @@ class DbSource:
 
     def activity_extra(self, activity_id: int) -> dict[str, Any]:
         row = self.conn.execute(
-            "SELECT aerobic_te, anaerobic_te, training_load, calories, vo2max"
-            " FROM activities WHERE id = %s",
+            "SELECT aerobic_te, anaerobic_te, training_load, calories, vo2max, total_sets,"
+            " total_reps FROM activities WHERE id = %s",
             (activity_id,),
         ).fetchone()
         return dict(row) if row else {}
@@ -220,9 +256,9 @@ class DbSource:
         row = self.conn.execute(
             "SELECT m.ts, m.text, r.trigger FROM messages m JOIN agent_runs r ON r.id = m.run_id"
             " WHERE m.direction = 'out' AND m.kind = 'text' AND m.text IS NOT NULL"
-            " AND (r.trigger LIKE %s OR r.trigger LIKE %s)"
+            " AND (r.trigger LIKE %s OR r.trigger LIKE %s OR r.trigger LIKE %s)"
             " ORDER BY m.ts DESC, m.id DESC LIMIT 1",
-            ("%morning_briefing%", "%post_run%"),
+            ("%morning_briefing%", "%post_run%", "%post_session%"),
         ).fetchone()
         return dict(row) if row else None
 
@@ -245,6 +281,145 @@ class DbSource:
             "SELECT count(*) AS n FROM wellness_daily WHERE sleep_s > 0"
         ).fetchone()
         return {**dict(row), "nights": int(nights["n"]) if nights else 0}
+
+    # every sport ---------------------------------------------------------------------------------
+
+    def sport_counts(self) -> dict[str, int]:
+        rows = self.conn.execute(
+            "SELECT sport, count(*) AS n FROM training_log GROUP BY sport ORDER BY 2 DESC, 1"
+        ).fetchall()
+        return {r["sport"]: int(r["n"]) for r in rows}
+
+    def sport_weeks(self, today: date, n_weeks: int) -> dict[str, Any]:
+        from thresy.analysis import weeks
+
+        return weeks.weeks(self.conn, today, n_weeks, by_sport=True)
+
+    def activity_years(self, sport: str | None) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            "SELECT extract(year FROM local_date)::int AS year, count(*) AS n,"
+            " coalesce(sum(coalesce(nullif(moving_s, 0), duration_s)), 0) AS time_s,"
+            " coalesce(sum(distance_km), 0) * 1000 AS distance_m"
+            " FROM training_log WHERE (%(sport)s::text IS NULL OR sport = %(sport)s)"
+            " GROUP BY 1 ORDER BY 1 DESC",
+            {"sport": sport},
+        ).fetchall()
+        return [
+            {
+                "year": int(r["year"]),
+                "count": int(r["n"]),
+                "time_s": float(r["time_s"]),
+                "distance_m": float(r["distance_m"]),
+            }
+            for r in rows
+        ]
+
+    def sessions(self, sport: str | None, since: date, until: date) -> list[dict[str, Any]]:
+        # Sessions logged in chat (source 'manual', from the manual sessions package) have no
+        # row in activities, so no name and no page of their own.
+        # TODO(manual sessions): show their RPE and note in the list once the manual_sessions
+        # table exists. If training_log carries them, add the columns to SESSION_COLUMNS;
+        # otherwise read them with
+        #   SELECT t.id, m.kind, m.rpe, m.note FROM training_log t
+        #   JOIN manual_sessions m ON m.id = t.id
+        #   WHERE t.source = 'manual' AND t.local_date BETWEEN %(since)s AND %(until)s
+        # (assuming training_log.id is manual_sessions.id for those rows) and do the same in
+        # DemoSource.sessions.
+        rows = self.conn.execute(
+            f"SELECT {', '.join('t.' + c for c in SESSION_COLUMNS)}, a.name"
+            " FROM training_log t"
+            " LEFT JOIN activities a ON a.id = t.id AND t.source IS DISTINCT FROM 'manual'"
+            " WHERE t.local_date BETWEEN %(since)s AND %(until)s"
+            " AND (%(sport)s::text IS NULL OR t.sport = %(sport)s)"
+            " ORDER BY t.local_date DESC, t.start_utc DESC NULLS LAST, t.id",
+            {"since": since, "until": until, "sport": sport},
+        ).fetchall()
+        return [_session(dict(r)) for r in rows]
+
+    def sport_extras(self, activity_id: int) -> dict[str, Any]:
+        from thresy.analysis.session_common import activity_extras
+
+        return activity_extras(self.conn, activity_id)
+
+    def sport_summary(
+        self, activity: Activity, extras: dict[str, Any], df: pd.DataFrame
+    ) -> dict[str, Any]:
+        return summarize_sport(self.conn, activity, extras, df)
+
+    def swim(self, activity: Activity, extras: dict[str, Any]) -> dict[str, Any]:
+        from thresy.analysis import session_activity
+
+        return session_activity.swim_summary(self.conn, activity, extras)
+
+    def lengths(self, activity_id: int) -> list[dict[str, Any]]:
+        rows = self.conn.execute(
+            f"SELECT {', '.join(LENGTH_COLUMNS)} FROM activity_lengths"
+            " WHERE activity_id = %s ORDER BY length_no",
+            (activity_id,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def gear(self) -> dict[str, list[dict[str, Any]]]:
+        out = {}
+        for view in ("shoes", "bikes"):
+            rows = self.conn.execute(
+                f"SELECT {', '.join(GEAR_COLUMNS)} FROM {view}"
+                " ORDER BY (upper(coalesce(status, '')) = 'RETIRED'),"
+                " first_use_date DESC NULLS LAST, name, uuid"
+            ).fetchall()
+            out[view] = [_gear(dict(r)) for r in rows]
+        return out
+
+
+SESSION_COLUMNS = (
+    "id", "start_utc", "start_local", "local_date", "sport", "type", "distance_km", "duration_s",
+    "moving_s", "avg_hr", "elev_gain_m", "avg_power_w", "has_records", "source",
+)  # fmt: skip
+"""The ``training_log`` columns of an activities list (the view's contract keeps them)."""
+
+LENGTH_COLUMNS = (
+    "length_no", "start_utc", "duration_s", "elapsed_s", "length_type", "stroke", "strokes",
+    "avg_speed_mps", "avg_stroke_rate",
+)  # fmt: skip
+
+GEAR_COLUMNS = (
+    "uuid", "name", "brand", "model", "status", "first_use_date", "max_distance_km",
+    "total_distance_km", "total_activities",
+)  # fmt: skip
+
+
+def _session(row: dict[str, Any]) -> dict[str, Any]:
+    """A list row with plain numbers: ``distance_m`` instead of ``distance_km``, and
+    ``manual`` for a session logged in chat."""
+    km = row.pop("distance_km")
+    row["distance_m"] = float(km) * 1000 if km is not None else None
+    for key in ("duration_s", "moving_s", "avg_hr", "elev_gain_m", "avg_power_w"):
+        if row.get(key) is not None:
+            row[key] = float(row[key])
+    row["manual"] = row.get("source") == "manual"
+    row["has_records"] = bool(row.get("has_records"))
+    return row
+
+
+def _gear(row: dict[str, Any]) -> dict[str, Any]:
+    for key in ("max_distance_km", "total_distance_km"):
+        if row.get(key) is not None:
+            row[key] = float(row[key])
+    row["retired"] = (row.get("status") or "").upper() == "RETIRED"
+    return row
+
+
+def summarize_sport(
+    conn: Any, activity: Activity, extras: dict[str, Any], df: pd.DataFrame
+) -> dict[str, Any]:
+    """What ``coach analysis activity`` computes for a session that is neither a run nor a
+    swim: the summary with the sport's split length, plus the sport's own values."""
+    from thresy.analysis import activity as act
+    from thresy.analysis import session_activity as sa
+
+    sport = extras.get("sport") or activity.sport
+    result = act.summarize(activity, df, split_m=sa.split_length(sport))
+    return sa.add_sport(conn, result, activity, sport, extras, df)
 
 
 def parse_utc(value: Any) -> datetime | None:

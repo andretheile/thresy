@@ -2,9 +2,10 @@
 
 Three modes differ only in their links and assets:
 
-* ``server``: absolute paths (``/runs/123``) and ``/static/...`` assets with a version tag;
-* ``export``: one directory of files (``index.html``, ``run-123.html``) and ``static/``; a page
-  that was not exported is not linked;
+* ``server``: absolute paths (``/runs/123``, ``/activities?sport=ride&year=2030``) and
+  ``/static/...`` assets with a version tag;
+* ``export``: one directory of files (``index.html``, ``run-123.html``, ``activity-456.html``,
+  ``activities-ride-2030.html``) and ``static/``; a page that was not exported is not linked;
 * ``single``: one self-contained file, everything inline, no links between pages.
 """
 
@@ -16,6 +17,7 @@ from collections.abc import Callable, Container
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
@@ -34,9 +36,19 @@ NAV = (
     ("races", "races"),
     ("segments", "segments"),
 )
+NAV_SPORTS = (
+    ("today", "today"),
+    ("activities", "runs"),
+    ("trends", "trends"),
+    ("races", "races"),
+    ("segments", "segments"),
+)
+"""The navigation of an athlete with more than one sport: every sport in place of the runs."""
 TITLES = {
     "today": "nav_today",
     "runs": "nav_runs",
+    "activities": "nav_activities",
+    "gear": "gear_title",
     "trends": "nav_trends",
     "races": "nav_races",
     "segments": "nav_segments",
@@ -97,6 +109,8 @@ class Renderer:
         demo: bool = False,
         exported_runs: Container[int] | None = None,
         exported_years: Container[int] | None = None,
+        exported_activities: Container[int] | None = None,
+        exported_lists: Container[tuple[str | None, int | None]] | None = None,
     ) -> None:
         if mode not in ("server", "export", "single"):
             raise ValueError(mode)
@@ -105,6 +119,8 @@ class Renderer:
         self.demo = demo
         self.exported_runs = exported_runs
         self.exported_years = exported_years
+        self.exported_activities = exported_activities
+        self.exported_lists = exported_lists
         self.env = _env()
         self.version = static_version()
         self.inline = _inline() if mode == "single" else None
@@ -112,7 +128,17 @@ class Renderer:
     def url(self, name: str, **params: Any) -> str | None:
         if self.mode == "single":
             return None
+        if name == "activities" and params.get("sport") == "run":
+            name = "runs"  # the run family's list is the runs page
         if self.mode == "export":
+            if name == "activity":
+                ok = self.exported_activities is None or params["id"] in self.exported_activities
+                return f"activity-{params['id']}.html" if ok else None
+            if name == "activities":
+                sport, year = params.get("sport"), params.get("year")
+                ok = self.exported_lists is None or (sport, year) in self.exported_lists
+                stem = "-".join(str(p) for p in ("activities", sport or "all", year) if p)
+                return f"{'activities' if stem == 'activities-all' else stem}.html" if ok else None
             if name == "run":
                 ok = self.exported_runs is None or params["id"] in self.exported_runs
                 return f"run-{params['id']}.html" if ok else None
@@ -128,6 +154,13 @@ class Renderer:
             return f"/runs/{int(params['id'])}"
         if name == "runs" and params.get("year") is not None:
             return f"/runs?year={int(params['year'])}"
+        if name == "activity":
+            return f"/activities/{int(params['id'])}"
+        if name == "activities":
+            query = urlencode(
+                [(k, params[k]) for k in ("sport", "year") if params.get(k) is not None]
+            )
+            return "/activities" + (f"?{query}" if query else "")
         return f"/{name}"
 
     def static(self, name: str) -> str:

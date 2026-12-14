@@ -15,11 +15,13 @@ import numpy as np
 import pandas as pd
 from markupsafe import Markup
 
+from thresy import sports
 from thresy.analysis.data import Activity, pace_s_per_km
 from thresy.logs import redact
 from thresy.tools.plan import target_text
 from thresy.web import charts, text
 from thresy.web.i18n import Lang
+from thresy.web.render import NAV, NAV_SPORTS
 from thresy.web.source import Source, monday_of, parse_utc
 
 PHONE_W = 358
@@ -79,6 +81,41 @@ def sync_line(source: Source, lang: Lang) -> dict[str, Any]:
         if last
         else lang.t("never_synced"),
     }
+
+
+def shell(source: Source, lang: Lang) -> dict[str, Any]:
+    """What every page's frame shows: the sync line, and the navigation. An athlete with
+    sessions of more than one sport gets "Activities" (every sport) where a runner has "Runs"."""
+    counts = source.sport_counts()
+    multisport = len(counts) > 1
+    return {
+        "sync": sync_line(source, lang),
+        "nav": NAV_SPORTS if multisport else NAV,
+        "multisport": multisport,
+        "sport_counts": counts,
+    }
+
+
+def sport_name(lang: Lang, sport: str, *, plural: bool = False) -> str:
+    """``Ride`` or ``Rides`` (any unknown family reads as other)."""
+    key = sport if sport in sports.SPORTS else sports.OTHER
+    return lang.t(("sports_" if plural else "sport_") + key)
+
+
+def sport_filters(lang: Lang, counts: dict[str, int], current: str | None) -> list[dict[str, Any]]:
+    """The sport tabs of the activities pages: every sport, then each family with sessions in
+    the fixed order of :data:`thresy.sports.SPORTS` (Runs is the runs page)."""
+    out = [{"sport": None, "label": lang.t("sports_all"), "current": current is None}]
+    for sport in sports.SPORTS:
+        if counts.get(sport):
+            out.append(
+                {
+                    "sport": sport,
+                    "label": sport_name(lang, sport, plural=True),
+                    "current": sport == current,
+                }
+            )
+    return out
 
 
 def notices(source: Source, lang: Lang) -> list[dict[str, str]]:
@@ -395,12 +432,9 @@ def _coach(source: Source, lang: Lang, coach_name: str, today: date) -> dict[str
     if not msg or not msg.get("text"):
         return None
     trigger = msg.get("trigger") or ""
-    kind = (
-        "morning_briefing"
-        if "morning_briefing" in trigger
-        else "post_run"
-        if "post_run" in trigger
-        else "other"
+    # post_run: the debrief of runs only; post_session: of another sport, or of a mix
+    kind = next(
+        (k for k in ("morning_briefing", "post_run", "post_session") if k in trigger), "other"
     )
     ts = parse_utc(msg["ts"])
     local = ts.astimezone(source.zone) if ts else None
@@ -470,6 +504,64 @@ def _race(r: dict[str, Any], lang: Lang, today: date) -> dict[str, Any]:
     }
 
 
+def _sports(source: Source, lang: Lang, today: date) -> dict[str, Any] | None:
+    """Hours per sport family over the last 12 weeks and this week, for the overview; None
+    when those weeks hold one family only (a runner's overview stays as it was: a one-colour
+    stack would repeat the weekly volume in another unit)."""
+    data = source.sport_weeks(today, 12)
+    weeks = trim_weeks(data["weeks"])
+    times: dict[str, float] = {}
+    for w in weeks:
+        for p in w["per_sport"]:
+            times[p["sport"]] = times.get(p["sport"], 0.0) + p["time_s"]
+    if len([k for k, t in times.items() if t > 0]) < 2:
+        return None
+    families = [k for k in sports.SPORTS if times.get(k)] + sorted(
+        k for k in times if k not in sports.SPORTS and times[k]
+    )
+    folded = [k for k in families if charts.sport_key(k) == "other"]
+    legend = [{"key": k, "name": sport_name(lang, k)} for k in charts.SPORT_HUES if k in families]
+    if folded:
+        legend.append(
+            {
+                "key": "other",
+                "name": lang.t("sport_others"),
+                "inside": ", ".join(sport_name(lang, k) for k in folded),
+            }
+        )
+    table = [
+        {
+            "week": lang.day_month(w["from"]),
+            "cells": [
+                lang.hm_short(next((p["time_s"] for p in w["per_sport"] if p["sport"] == k), 0))
+                for k in families
+            ],
+            "total": lang.hm_short(w["time_s"]),
+        }
+        for w in weeks
+    ]
+    last = data["weeks"][-1]
+    this_week = [
+        {
+            "key": charts.sport_key(p["sport"]),
+            "name": sport_name(lang, p["sport"]),
+            "time": lang.hm_short(p["time_s"]),
+        }
+        for p in last["per_sport"]
+        if p["time_s"]
+    ]
+    return {
+        "chart": charts.pair(
+            charts.sport_hours, PHONE_W, HALF_W, weeks=weeks, lang=lang, today=today
+        ),
+        "legend": legend,
+        "columns": [sport_name(lang, k) for k in families],
+        "table": table,
+        "this_week": this_week,
+        "this_week_total": lang.hm_short(last["time_s"]) if this_week else None,
+    }
+
+
 def overview_page(source: Source, lang: Lang, *, coach_name: str) -> dict[str, Any]:
     today = source.today()
     weeks = source.weeks(today, 12)
@@ -502,7 +594,8 @@ def overview_page(source: Source, lang: Lang, *, coach_name: str) -> dict[str, A
             "avg4": lang.t("avg_4w", km=lang.num(avg, 0)) if avg is not None else "",
             "has_data": any(w["distance_km"] for w in wk),
         },
-        "sync": sync_line(source, lang),
+        "sport": _sports(source, lang, today),
+        **shell(source, lang),
     }
 
 
@@ -526,8 +619,11 @@ def runs_page(source: Source, lang: Lang, year: int | None) -> dict[str, Any]:
     for m in months:
         m["total"] = f"{lang.km(m['m'], 0)} km"
     this = next((y for y in years if y["year"] == year), None)
+    frame = shell(source, lang)
     return {
         "page": "runs",
+        "nav_current": "activities" if frame["multisport"] else "runs",
+        "filters": sport_filters(lang, frame["sport_counts"], "run") if frame["multisport"] else [],
         "year": year,
         "years": [{"year": y["year"], "current": y["year"] == year} for y in years],
         "title": lang.t("runs_in_year", year=year),
@@ -535,7 +631,7 @@ def runs_page(source: Source, lang: Lang, year: int | None) -> dict[str, Any]:
         if this
         else "",
         "months": months,
-        "sync": sync_line(source, lang),
+        **frame,
     }
 
 
@@ -637,8 +733,10 @@ def run_page(source: Source, lang: Lang, activity_id: int) -> dict[str, Any] | N
     extra = source.activity_extra(activity_id)
     t = run_time(a)
     pace = pace_s_per_km(t, a.distance_m)
+    frame = shell(source, lang)
     out: dict[str, Any] = {
         "page": "runs",
+        "nav_current": "activities" if frame["multisport"] else "runs",
         "id": a.id,
         "name": a.name or a.type,
         "is_run": a.is_run,
@@ -647,7 +745,7 @@ def run_page(source: Source, lang: Lang, activity_id: int) -> dict[str, Any] | N
         "start": a.start_local.strftime("%H:%M") if a.start_local else "",
         "year": a.local_date.year,
         "stats": [],
-        "sync": sync_line(source, lang),
+        **frame,
     }
     hero = [
         ("distance", lang.km(a.distance_m, 2), "km"),
@@ -1051,7 +1149,7 @@ def trends_page(source: Source, lang: Lang) -> dict[str, Any]:
                 for d in reversed(daily)
             ],
         },
-        "sync": sync_line(source, lang),
+        **shell(source, lang),
     }
 
 
@@ -1078,7 +1176,7 @@ def races_page(source: Source, lang: Lang) -> dict[str, Any]:
         "next": nxt,
         "upcoming": upcoming,
         "past": past,
-        "sync": sync_line(source, lang),
+        **shell(source, lang),
     }
 
 
@@ -1135,7 +1233,7 @@ def segments_page(source: Source, lang: Lang) -> dict[str, Any]:
                 else None,
             }
         )
-    return {"page": "segments", "segments": out, "sync": sync_line(source, lang)}
+    return {"page": "segments", "segments": out, **shell(source, lang)}
 
 
 # -- the state of the data -------------------------------------------------------------------------
@@ -1199,6 +1297,16 @@ def data_page(source: Source, lang: Lang) -> dict[str, Any]:
         row(lang.t("count_records"), lang.int(counts["with_records"])),
         row(lang.t("count_nights"), lang.int(counts["nights"])),
     ]
+    others = {k: n for k, n in source.sport_counts().items() if k != sports.RUN}
+    if others:
+        rows_counts.append(
+            row(
+                lang.t("count_sports"),
+                " · ".join(
+                    f"{sport_name(lang, k, plural=True)} {lang.int(n)}" for k, n in others.items()
+                ),
+            )
+        )
     if counts.get("first_run"):
         rows_counts.append(
             row(
@@ -1214,6 +1322,6 @@ def data_page(source: Source, lang: Lang) -> dict[str, Any]:
         "sync_rows": rows_sync,
         "backup_rows": rows_backup,
         "count_rows": rows_counts,
-        "sync": sync_line(source, lang),
+        **shell(source, lang),
         "now": now.astimezone(UTC),
     }

@@ -27,6 +27,14 @@ change behaviour).
 - `coach analysis swim-trend [--days N] [--stroke S]`: pace, SWOLF, strokes per length and stroke rate of steady sets by month, with a trend.
 - `coach analysis css [--test400 ID --test200 ID | --t400 T --t200 T]`: critical swim speed from a test or from the bests (Wakayoshi et al. 1992).
 
+#### Web dashboard
+
+- Activities page (`/activities?sport=&year=`): every session of a year, or one sport family, in that sport's units (pace per km, km/h and watts, pace per 100 m, or time); the runs page is its run tab. Sessions logged in chat appear as "logged".
+- A page for every session that is not a run (`/activities/<id>`): rides with speed, power (NP, IF, TSS), cadence in rpm, heart rate, altitude and the track; pool swims with sets, every length and pace per 100 m; hikes with climbing rate; other sports by time.
+- Shoes and bikes (`/gear`): distance against the planned maximum, activities, first use; retired gear marked.
+- Today: hours per sport per week over the last 12 weeks and this week's hours per sport, shown when the athlete did more than one sport. The coach's latest message may also be the debrief of another sport (`post_session`), labelled "Debrief"; a debrief of runs keeps "Run debrief".
+- The demo athlete also swims, rides indoors with power and outdoors, does strength work, went on a hike and keeps shoes and bikes.
+
 ### Changed
 
 - `playbooks/post-run.md` is now `playbooks/post-session.md`, for every sport; the run specifics moved to `playbooks/sports/run.md`. The debrief prompt says `Follow playbooks/post-session.md.`; otherwise a run's debrief prompt is unchanged. `coach workspace init` removes the old `post-run.md` from an existing workspace and reports it (`removed`, also in `--json`).
@@ -35,6 +43,7 @@ change behaviour).
 - The Docker image no longer copies `workspace/`; the template comes with the package.
 - `thresholds-estimate --sport ride` computes the FTP from the rides' per-second power instead of Garmin's `maxAvgPower_1200` (which it still uses for rides without power records), with the function `power-curve` uses; without a 20-minute best it suggests critical power with confidence `low`, and it marks a 20-minute best that was probably not all-out as `low`. New JSON keys `confidence_note`, `critical_power`, `max_effort_check`; text lines `confidence low: ...` and `alternative: critical power ...`.
 - `thresholds-estimate --sport swim` uses the function of `css`: confidence `low` for an implausible 400/200 pair; new JSON keys `source`, `css_mps`, `ratio_400_200`, `notes`, and `from_length`/`to_length` in the evidence.
+- Web dashboard: with more than one sport the navigation shows "Activities" instead of "Runs", and the runs page carries the sport tabs; an athlete who only runs sees the pages as before. `/runs/<id>` of a session that is not a run shows that session's page in its own units instead of the run page. Every page links to shoes and bikes in its footer.
 
 ## [0.2.0] - 2026-12-14
 

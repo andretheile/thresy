@@ -532,7 +532,7 @@ Rules the agent follows, stated in `AGENTS.md`: its final reply is the chat mess
 
 ## Web dashboard
 
-`thresy.web` serves a dashboard for the athlete in a browser: an overview of what the database knows (last night, this week's plan against what was run, recent runs, trends, races, the state of the sync). It is optional and off unless configured (docs/web.md). Its contract:
+`thresy.web` serves a dashboard for the athlete in a browser: an overview of what the database knows (last night, this week's plan against what was run, recent runs and the sessions of every other sport, hours per sport, shoes and bikes, trends, races, the state of the sync). It is optional and off unless configured (docs/web.md). Its contract:
 
 - **Read-only.** The service connects with the `coach_ro` role and nothing else. It cannot change data, send messages or start agent runs. Chatting with the coach in the browser would be a transport (`thresy.transport`) and is not part of the dashboard. Numbers come from the same functions as the `coach analysis` commands, so the page and the coach never disagree.
 - **Behind a login, always.** Every page and every data request needs a session; only the login page and its assets are public. One athlete, one password: only a salted hash of it is configured (`coach web password` generates a password and its hash), sessions are signed cookies (`HttpOnly`, `Secure`, `SameSite=Lax`) that expire, and failed logins are rate-limited per client and overall. There is no default password: without a configured hash and session secret the service refuses to start.

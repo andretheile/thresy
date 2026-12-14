@@ -60,6 +60,10 @@ NAMES = {
         "rest": "Rest",
         "cycling": "Evening ride",
         "strength": "Strength",
+        "ride_indoor": "Trainer: 3 × 10 min sweet spot",
+        "ride_outdoor": "Weekend ride",
+        "swim": "Pool swim",
+        "hike": "Hike over the hills",
         "race_10k": "Spring 10K",
         "race_half": "Riverside Half Marathon",
         "seg_quarry": "Quarry Hill",
@@ -78,6 +82,10 @@ NAMES = {
         "rest": "Ruhetag",
         "cycling": "Abendrunde Rad",
         "strength": "Kraft",
+        "ride_indoor": "Rolle: 3 × 10 min Sweet Spot",
+        "ride_outdoor": "Wochenendrunde Rad",
+        "swim": "Schwimmen im Hallenbad",
+        "hike": "Wanderung über die Hügel",
         "race_10k": "Frühlings-10-km",
         "race_half": "Halbmarathon am Fluss",
         "seg_quarry": "Steinbruch-Anstieg",
@@ -212,6 +220,21 @@ class RunSpec:
     """1.0 today; slower paces further back."""
     seed: int
     stop_at_m: float | None = None
+
+
+@dataclass
+class SessionSpec:
+    """How one synthetic session of another sport goes (a ride, a swim, a hike or strength
+    work); enough to regenerate its records or lengths."""
+
+    id: int
+    start_utc: datetime
+    kind: str
+    """``ride_indoor``, ``ride_outdoor``, ``swim``, ``hike`` or ``strength``."""
+    minutes: float
+    seed: int
+    distance_m: float = 0.0
+    template: str = "ridge"
 
 
 def paces(fitness: float) -> dict[str, float]:
@@ -439,6 +462,9 @@ class DemoData:
     efforts: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     messages: list[dict[str, Any]] = field(default_factory=list)
     state: dict[str, dict[str, Any]] = field(default_factory=dict)
+    sessions: dict[int, SessionSpec] = field(default_factory=dict)
+    lengths: dict[int, list[dict[str, Any]]] = field(default_factory=dict)
+    gear: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def today(self) -> date:
@@ -562,6 +588,7 @@ def _activity_row(
         "location": None,
         "has_records": False,
         "source": "demo",
+        "sport": "run",
     }
 
 
@@ -676,6 +703,7 @@ def _other_activity(activity_id: int, day: date, name: str, rng: random.Random) 
         "start_local": start.replace(tzinfo=None),
         "local_date": day,
         "type": "road_biking",
+        "sport": "ride",
         "is_run": False,
         "name": name,
         "distance_m": float(round(duration * 7.1)),
@@ -697,6 +725,457 @@ def _other_activity(activity_id: int, day: date, name: str, rng: random.Random) 
         "has_records": False,
         "source": "demo",
     }
+
+
+# -- other sports ----------------------------------------------------------------------------------
+
+SPORT_IDS = 7_200_001
+"""Sessions of other sports count from here, so the runs keep their ids."""
+SPORT_WEEKS = 12
+"""Other sports in the last this many weeks: rides, swims, strength and one hike."""
+DEMO_FTP_W = 250.0
+"""The functional threshold power the demo's watch used for IF and TSS (not stored)."""
+SPORT_TYPES = {
+    "ride_indoor": ("indoor_cycling", "ride"),
+    "ride_outdoor": ("road_biking", "ride"),
+    "swim": ("lap_swimming", "swim"),
+    "hike": ("hiking", "walk"),
+    "strength": ("strength_training", "strength"),
+}
+SPORT_COLUMNS = (
+    "sport", "avg_speed_mps", "max_speed_mps", "avg_gap_speed_mps", "avg_cadence_rpm",
+    "max_power_w", "norm_power_w", "intensity_factor", "tss", "pool_length_m", "pool_length_unit",
+    "active_lengths", "strokes", "avg_strokes_per_length", "avg_stroke_rate", "avg_swolf",
+    "total_sets", "total_reps",
+)  # fmt: skip
+"""The sport columns of ``activities`` that the demo fills where they apply."""
+POOL_M = 25.0
+
+
+def _lag(
+    target: np.ndarray, start: float, rng: np.random.Generator, up: float, down: float
+) -> np.ndarray:
+    """Heart rate that follows a target with a lag (faster up than down), with a little noise."""
+    out = np.empty_like(target)
+    hr = start
+    noise = rng.normal(0, 0.5, len(target))
+    for i, steady in enumerate(target):
+        hr += (steady - hr) / (up if steady > hr else down) + noise[i]
+        out[i] = hr
+    return np.clip(np.round(out), 55, 200)
+
+
+def _ride_power(n: int) -> np.ndarray:
+    """Target watts of the trainer session: warm-up, 3 x 10 min at 94 % of FTP with 4 min easy
+    between, steady to the end, cool-down."""
+    target = np.full(n, 0.7 * DEMO_FTP_W)
+    warm = min(600, n)
+    target[:warm] = np.linspace(0.5, 0.76, warm) * DEMO_FTP_W
+    for k in range(3):
+        a = 600 + k * 840
+        target[a : min(a + 600, n)] = 0.94 * DEMO_FTP_W
+        target[min(a + 600, n) : min(a + 840, n)] = 0.6 * DEMO_FTP_W
+    cool = max(0, n - 420)
+    target[cool:] = np.linspace(0.66, 0.48, n - cool) * DEMO_FTP_W
+    return target
+
+
+def simulate_session(spec: SessionSpec) -> pd.DataFrame:
+    """Per-second records (the columns of ``activity_records``) of a ride or a hike."""
+    rng = np.random.default_rng(spec.seed)
+    if spec.kind == "ride_indoor":
+        n = int(spec.minutes * 60)
+        t = np.arange(n, dtype=float)
+        smooth = np.convolve(rng.normal(0, 7, n + 4), np.ones(5) / 5, mode="valid")[:n]
+        power = np.clip(np.round(_ride_power(n) + smooth + rng.normal(0, 6, n)), 0, None)
+        cadence = np.round(87 + (power - 175) * 0.04 + rng.normal(0, 1.8, n))
+        speed = np.round(1.47 * np.cbrt(power), 3)  # the trainer's virtual speed
+        hr = _lag(88 + 0.3 * power + 0.02 * t / 60, 82.0, rng, 18.0, 30.0)
+        return pd.DataFrame(
+            {
+                "ts": [spec.start_utc + timedelta(seconds=float(s)) for s in t],
+                "elapsed_s": t,
+                "lat": None,
+                "lon": None,
+                "alt_m": None,
+                "dist_m": np.round(np.cumsum(speed), 1),
+                "speed_mps": speed,
+                "hr": hr.astype(int),
+                "cadence_spm": None,
+                "power_w": power,
+                "resp_rate": None,
+                "temp_c": None,
+                "cadence_rpm": cadence,
+            }
+        )
+    ride = spec.kind == "ride_outdoor"
+    relief = 1.0 if ride else 3.2  # the hike goes where the hills are steeper
+
+    def height(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        return 212 + relief * (terrain(x, y) - 212)
+
+    x_r, y_r = route_points(spec.template, spec.distance_m)
+    cum = np.r_[0.0, np.cumsum(np.hypot(np.diff(x_r), np.diff(y_r)))]
+    grade_r = np.convolve(
+        np.gradient(height(x_r, y_r), cum, edge_order=1), np.ones(9) / 9, mode="same"
+    )
+    total = spec.distance_m
+    grade_at = np.interp(np.arange(0, int(total) + 2, dtype=float), cum, grade_r).tolist()
+    n_max = int(spec.minutes * 60 * 1.6) + 1200
+    noise_at = rng.normal(0, 0.03, n_max).tolist()
+    stop_at, stop_s = (total * 0.46, 40) if ride else (total * 0.55, 720)
+    t_list, d_list, v_list, g_list = [], [], [], []
+    dist, noise, stop_left, stopped, t = 0.0, 0.0, 0, False, 0
+    while dist < total and t < n_max:
+        g = grade_at[int(dist)]
+        if ride:
+            factor = 1 - 7.0 * g if g > 0 else min(1.75, 1 - 5.0 * g)
+            base = 8.3
+        else:
+            factor = 1 - 4.0 * g if g > 0 else 1 + 1.2 * g
+            base = 1.3
+        noise = 0.95 * noise + noise_at[t]
+        speed = max(0.45 if not ride else 2.0, base * factor * (1 + noise))
+        if not stopped and dist >= stop_at:
+            stopped, stop_left = True, stop_s
+        if stop_left > 0:
+            speed, stop_left = 0.0, stop_left - 1
+        dist = min(total, dist + speed)
+        t_list.append(t)
+        d_list.append(dist)
+        v_list.append(speed)
+        g_list.append(g)
+        t += 1
+    t_arr = np.asarray(t_list, dtype=float)
+    d_arr = np.asarray(d_list)
+    v_arr = np.asarray(v_list)
+    g_arr = np.asarray(g_list)
+    x = np.interp(d_arr, cum, x_r) + rng.normal(0, 1.6, len(d_arr))
+    y = np.interp(d_arr, cum, y_r) + rng.normal(0, 1.6, len(d_arr))
+    alt = height(x, y) + np.cumsum(rng.normal(0, 0.03, len(d_arr)))
+    moving = v_arr > 0
+    if ride:
+        effort = 112 + 4.0 * (v_arr - 8.3) + 520 * np.maximum(g_arr, 0)
+        hr = _lag(np.where(moving, effort, 100.0), 90.0, rng, 20.0, 35.0)
+        pedalling = moving & (g_arr > -0.025)
+        cadence_rpm = np.where(pedalling, np.round(84 + rng.normal(0, 3, len(d_arr))), 0)
+        cadence_spm = None
+    else:
+        effort = np.minimum(98 + 480 * np.maximum(g_arr, 0) + 12 * (v_arr - 1.3), 156)
+        hr = _lag(np.where(moving, effort, 84.0), 80.0, rng, 25.0, 45.0)
+        cadence_rpm = None
+        cadence_spm = np.where(moving, np.round(104 + rng.normal(0, 3, len(d_arr))), 0)
+    return pd.DataFrame(
+        {
+            "ts": [spec.start_utc + timedelta(seconds=float(s)) for s in t_arr],
+            "elapsed_s": t_arr,
+            "lat": np.round(LAT0 + y / M_PER_DEG, 7),
+            "lon": np.round(LON0 + x / (M_PER_DEG * math.cos(math.radians(LAT0))), 7),
+            "alt_m": np.round(alt, 1),
+            "dist_m": np.round(d_arr, 1),
+            "speed_mps": np.round(v_arr, 3),
+            "hr": hr.astype(int),
+            "cadence_spm": cadence_spm,
+            "power_w": None,
+            "resp_rate": None,
+            "temp_c": np.round(14.0 + 4.0 * t_arr / max(t_arr[-1], 1), 1),
+            "cadence_rpm": cadence_rpm,
+        }
+    )
+
+
+SWIM_SETS = (
+    # (stroke, lengths, then rest in seconds)
+    ("freestyle", 4, 0), ("backstroke", 2, 0), ("breaststroke", 2, 30),
+    ("freestyle", 4, 20), ("freestyle", 4, 20), ("freestyle", 4, 20), ("freestyle", 4, 30),
+    ("drill", 4, 30),
+    ("freestyle", 8, 30), ("freestyle", 8, 30),
+    ("backstroke", 4, 25), ("freestyle", 4, 0), ("breaststroke", 2, 0),
+)  # fmt: skip
+SWIM_LENGTH_S = {"freestyle": 24.5, "backstroke": 29.0, "breaststroke": 31.5, "drill": 36.0}
+SWIM_STROKES = {"freestyle": 18, "backstroke": 21, "breaststroke": 12, "drill": None}
+
+
+def simulate_swim(spec: SessionSpec) -> list[dict[str, Any]]:
+    """The pool lengths of one swim (the columns of ``activity_lengths``), rests included."""
+    rng = np.random.default_rng(spec.seed)
+    rows: list[dict[str, Any]] = []
+    t = 0.0
+    sets = list(SWIM_SETS)
+    if spec.minutes > 45:
+        sets[8:8] = [("freestyle", 8, 30), ("freestyle", 8, 30)]
+    for stroke, count, rest in sets:
+        for _ in range(count):
+            duration = round(SWIM_LENGTH_S[stroke] * float(rng.uniform(0.95, 1.07)), 1)
+            base = SWIM_STROKES[stroke]
+            strokes = None if base is None else int(base + rng.integers(-1, 3))
+            rows.append(
+                {
+                    "length_no": len(rows) + 1,
+                    "start_utc": spec.start_utc + timedelta(seconds=t),
+                    "duration_s": duration,
+                    "elapsed_s": duration,
+                    "length_type": "active",
+                    "stroke": stroke,
+                    "strokes": strokes,
+                    "avg_speed_mps": round(POOL_M / duration, 3),
+                    "avg_stroke_rate": round(strokes / duration * 60, 1) if strokes else None,
+                }
+            )
+            t += duration
+        if rest:
+            duration = float(rest + int(rng.integers(0, 8)))
+            rows.append(
+                {
+                    "length_no": len(rows) + 1,
+                    "start_utc": spec.start_utc + timedelta(seconds=t),
+                    "duration_s": duration,
+                    "elapsed_s": duration,
+                    "length_type": "idle",
+                    "stroke": None,
+                    "strokes": None,
+                    "avg_speed_mps": 0.0,
+                    "avg_stroke_rate": None,
+                }
+            )
+            t += duration
+    return rows
+
+
+def _sport_row(spec: SessionSpec, name: str, rng: random.Random) -> dict[str, Any]:
+    """The ``activities`` row of a session of another sport, its summary computed from the
+    simulated records or lengths as Garmin would."""
+    type_key, sport = SPORT_TYPES[spec.kind]
+    start_local = spec.start_utc.replace(tzinfo=None)
+    row: dict[str, Any] = {
+        "id": spec.id,
+        "start_utc": spec.start_utc,
+        "start_local": start_local,
+        "local_date": start_local.date(),
+        "type": type_key,
+        "sport": sport,
+        "is_run": False,
+        "name": name,
+        "avg_cadence_spm": None,
+        "avg_power_w": None,
+        "vo2max": None,
+        "location": None,
+        "has_records": False,
+        "source": "demo",
+        **{c: None for c in SPORT_COLUMNS if c != "sport"},
+    }
+    if spec.kind == "swim":
+        lengths = simulate_swim(spec)
+        active = [x for x in lengths if x["length_type"] == "active"]
+        moving = sum(x["duration_s"] for x in active)
+        timer = sum(x["duration_s"] for x in lengths)
+        counted = [x for x in active if x["strokes"]]
+        strokes = sum(x["strokes"] for x in counted)
+        row.update(
+            distance_m=len(active) * POOL_M,
+            duration_s=float(round(timer)),
+            moving_s=float(round(moving)),
+            elapsed_s=float(round(timer + 30)),
+            avg_hr=float(round(rng.uniform(124, 132))),
+            max_hr=float(round(rng.uniform(146, 154))),
+            elev_gain_m=None,
+            elev_loss_m=None,
+            avg_speed_mps=round(len(active) * POOL_M / moving, 3),
+            max_speed_mps=round(max(x["avg_speed_mps"] for x in active), 3),
+            pool_length_m=POOL_M,
+            pool_length_unit="meter",
+            active_lengths=len(active),
+            strokes=strokes,
+            avg_strokes_per_length=round(strokes / len(counted), 1),
+            avg_stroke_rate=round(strokes / sum(x["duration_s"] for x in counted) * 60, 1),
+            avg_swolf=round(sum(x["duration_s"] + x["strokes"] for x in counted) / len(counted), 1),
+            aerobic_te=2.6,
+            anaerobic_te=0.4,
+            training_load=float(round(moving / 60 * 1.3)),
+            calories=float(round(len(active) * POOL_M / 100 * 38)),
+        )
+        return row
+    if spec.kind == "strength":
+        minutes = spec.minutes
+        row.update(
+            distance_m=None,
+            duration_s=float(round(minutes * 60)),
+            moving_s=None,
+            elapsed_s=float(round(minutes * 60 + 90)),
+            avg_hr=float(round(rng.uniform(102, 112))),
+            max_hr=float(round(rng.uniform(136, 146))),
+            elev_gain_m=None,
+            elev_loss_m=None,
+            total_sets=int(rng.randrange(12, 17)),
+            total_reps=int(rng.randrange(110, 171)),
+            aerobic_te=1.6,
+            anaerobic_te=0.8,
+            training_load=float(round(minutes * 0.6)),
+            calories=float(round(minutes * 6.5)),
+        )
+        return row
+    from thresy.analysis.effort import normalized_power
+
+    df = simulate_session(spec)
+    p = prepare(
+        df.rename(
+            columns={
+                "elapsed_s": "t",
+                "dist_m": "dist",
+                "speed_mps": "speed",
+                "alt_m": "alt",
+                "power_w": "power",
+            }
+        )
+    )
+    timer = float(p["timer"].iloc[-1]) + 1
+    still = float(p["still_s"].sum())
+    hr = df["hr"]
+    row.update(
+        distance_m=float(round(df["dist_m"].iloc[-1])),
+        duration_s=float(round(timer)),
+        moving_s=float(round(timer - still)),
+        elapsed_s=float(round(timer + 60)),
+        avg_hr=float(round(hr.mean())),
+        max_hr=float(hr.max()),
+        avg_speed_mps=round(float(df["dist_m"].iloc[-1]) / (timer - still), 3),
+        max_speed_mps=round(float(df["speed_mps"].max()), 3),
+        calories=float(round(timer / 60 * (11 if spec.kind != "hike" else 6))),
+    )
+    if spec.kind == "ride_indoor":
+        power = df["power_w"].astype(float)
+        np_w = normalized_power(p) or 0.0
+        intensity = np_w / DEMO_FTP_W
+        row.update(
+            elev_gain_m=None,
+            elev_loss_m=None,
+            avg_power_w=float(round(power.mean())),
+            max_power_w=float(power.max()),
+            norm_power_w=float(round(np_w)),
+            intensity_factor=round(intensity, 3),
+            tss=round(timer / 3600 * intensity**2 * 100, 1),
+            avg_cadence_rpm=float(round(df["cadence_rpm"][df["cadence_rpm"] > 0].mean())),
+            aerobic_te=3.3,
+            anaerobic_te=1.1,
+            training_load=float(round(timer / 60 * 1.7)),
+        )
+        return row
+    up, down = ascent_descent(smooth_altitude(p))
+    row.update(elev_gain_m=float(round(up)), elev_loss_m=float(round(down)))
+    if spec.kind == "ride_outdoor":
+        rpm = df["cadence_rpm"].astype(float)
+        row.update(
+            avg_cadence_rpm=float(round(rpm[rpm > 0].mean())),
+            aerobic_te=2.9,
+            anaerobic_te=0.5,
+            training_load=float(round(timer / 60 * 1.1)),
+        )
+    else:
+        spm = df["cadence_spm"].astype(float)
+        row.update(
+            avg_cadence_spm=float(round(spm[spm > 0].mean())),
+            aerobic_te=2.2,
+            anaerobic_te=0.1,
+            training_load=float(round(timer / 60 * 0.6)),
+        )
+    return row
+
+
+def _build_sports(data: DemoData) -> None:
+    """Rides, swims, strength work and a hike in the last weeks, from their own random
+    stream and their own ids, so the runs and everything built from them stay as they are:
+    a pool swim most Mondays, a trainer ride with power most Wednesdays, strength work on some
+    Thursdays, a ride outdoors every other Saturday and one hike."""
+    names = NAMES[data.lang]
+    rng = random.Random(SEED + 2)
+    today = data.today
+    monday = today - timedelta(days=today.weekday()) - timedelta(weeks=SPORT_WEEKS - 1)
+    plan: list[tuple[date, time, str]] = []
+    for week in range(SPORT_WEEKS):
+        start = monday + timedelta(weeks=week)
+        if rng.random() < 0.85:
+            plan.append((start, time(7, rng.randrange(0, 20)), "swim"))
+        if rng.random() < 0.8:
+            plan.append((start + timedelta(days=2), time(18, rng.randrange(30, 55)), "ride_indoor"))
+        if rng.random() < 0.6:
+            plan.append((start + timedelta(days=3), time(19, rng.randrange(0, 30)), "strength"))
+        if week % 2 == 1:
+            plan.append((start + timedelta(days=5), time(14, rng.randrange(0, 40)), "ride_outdoor"))
+    plan.append((date(2030, 3, 29), time(9, 30), "hike"))
+    next_id = SPORT_IDS
+    for day, clock, kind in sorted(plan):
+        start = datetime.combine(day, clock, tzinfo=UTC)
+        if start > data.now:
+            continue
+        minutes, distance, template = {
+            "swim": (rng.uniform(38, 52), 0.0, "ridge"),
+            "ride_indoor": (rng.uniform(62, 70), 0.0, "ridge"),
+            "strength": (rng.uniform(32, 46), 0.0, "ridge"),
+            "ride_outdoor": (0.0, rng.uniform(38_000, 56_000), rng.choice(["ridge", "river"])),
+            "hike": (0.0, 13_400.0, "hills"),
+        }[kind]
+        if kind in ("ride_outdoor", "hike"):
+            minutes = distance / (8.0 if kind == "ride_outdoor" else 1.2) / 60
+        spec = SessionSpec(
+            id=next_id,
+            start_utc=start,
+            kind=kind,
+            minutes=minutes,
+            seed=SEED + next_id,
+            distance_m=distance,
+            template=template,
+        )
+        next_id += 1
+        name = names["swim" if kind == "swim" else kind]
+        row = _sport_row(spec, name, rng)
+        row["has_records"] = kind not in ("swim", "strength") and (
+            (today - day).days < RECORDS_DAYS
+        )
+        data.activities.append(row)
+        data.sessions[spec.id] = spec
+        if kind == "swim":
+            data.lengths[spec.id] = simulate_swim(spec)
+    data.activities.sort(key=lambda a: (a["start_utc"], a["id"]))
+
+
+def _build_gear(data: DemoData) -> None:
+    """Shoes and bikes as Garmin Connect keeps them (invented makes and models)."""
+
+    def item(n: int, kind: str, name: str, model: str, status: str, first: date,
+             max_km: float | None, km: float, uses: int) -> dict[str, Any]:  # fmt: skip
+        return {
+            "uuid": f"00000000-0000-4000-8000-{n:012d}",
+            "name": name,
+            "brand": "Trailwise" if kind == "SHOES" else "Velomade",
+            "model": model,
+            "type": kind,
+            "status": status,
+            "first_use_date": first,
+            "max_distance_m": max_km * 1000 if max_km else None,
+            "total_distance_m": km * 1000,
+            "total_activities": uses,
+            "notes": None,
+            "source": "demo",
+        }
+
+    names = {
+        "en": ("Daily trainers", "Race shoes", "Old trainers", "Road bike", "Trainer bike"),
+        "de": ("Alltagsschuhe", "Wettkampfschuhe", "Alte Trainingsschuhe", "Rennrad", "Rollenrad"),
+    }[data.lang]
+    data.gear = [
+        item(1, "SHOES", names[0], "Cruise 4", "ACTIVE", date(2029, 11, 2), 800, 612.4, 74),
+        item(2, "SHOES", names[1], "Rocket Pro", "ACTIVE", date(2030, 2, 20), 500, 96.8, 9),
+        item(3, "SHOES", names[2], "Cruise 3", "RETIRED", date(2029, 2, 10), 800, 841.0, 102),
+        item(4, "BIKE", names[3], "Allroad 2", "ACTIVE", date(2028, 5, 1), None, 3420.5, 61),
+        item(5, "BIKE", names[4], "Steel Classic", "ACTIVE", date(2029, 12, 1), None, 382.2, 14),
+    ]
+
+
+def _complete(data: DemoData) -> None:
+    """Every activity row with every sport column (None where it does not apply)."""
+    for row in data.activities:
+        for column in SPORT_COLUMNS:
+            row.setdefault(column, None)
 
 
 def _build_plan(data: DemoData, schedule: list[tuple[date, str, float, int | None, str]]) -> None:
@@ -1229,6 +1708,7 @@ def build(scenario: str = "full", lang: str = "en") -> DemoData:
     data = DemoData(scenario=scenario, lang=lang, now=DEMO_NOW, levels={})
     if scenario == "new":
         _build_new(data, rng)
+        _complete(data)
         return data
     schedule = _build_runs(data, rng)
     _build_plan(data, schedule)
@@ -1237,6 +1717,9 @@ def build(scenario: str = "full", lang: str = "en") -> DemoData:
     _build_segments(data, rng)
     _build_messages(data)
     _build_state(data)
+    _build_sports(data)
+    _build_gear(data)
+    _complete(data)
     if scenario == "trouble":
         _make_trouble(data)
     return data
@@ -1272,7 +1755,7 @@ def _make_trouble(data: DemoData) -> None:
 _ACTIVITY_FIELDS = (
     "id", "start_utc", "start_local", "local_date", "type", "is_run", "name", "distance_m",
     "duration_s", "moving_s", "avg_hr", "max_hr", "elev_gain_m", "elev_loss_m",
-    "avg_cadence_spm", "avg_power_w", "has_records",
+    "avg_cadence_spm", "avg_power_w", "has_records", "sport",
 )  # fmt: skip
 
 
@@ -1542,13 +2025,20 @@ class DemoSource:
 
     def activity_extra(self, activity_id: int) -> dict[str, Any]:
         row = self._by_id.get(activity_id)
-        keys = ("aerobic_te", "anaerobic_te", "training_load", "calories", "vo2max")
+        keys = (
+            "aerobic_te", "anaerobic_te", "training_load", "calories", "vo2max", "total_sets",
+            "total_reps",
+        )  # fmt: skip
         return {k: row[k] for k in keys} if row else {}
 
     def raw_records(self, activity_id: int) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
         row = self._by_id.get(activity_id)
+        if row is None or not row["has_records"]:
+            return pd.DataFrame(), []
+        if activity_id in self.data.sessions:
+            return _simulated_session(activity_id, self.data.scenario, self.data.lang), []
         spec = self.data.specs.get(activity_id)
-        if row is None or spec is None or not row["has_records"]:
+        if spec is None:
             return pd.DataFrame(), []
         return _simulated(spec.id, self.data.scenario, self.data.lang)
 
@@ -1631,9 +2121,243 @@ class DemoSource:
             "nights": sum(1 for w in self.data.wellness.values() if w["sleep_s"]),
         }
 
+    # every sport ---------------------------------------------------------------------------------
+
+    def sport_counts(self) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        for a in self.data.activities:
+            counts[a["sport"]] = counts.get(a["sport"], 0) + 1
+        return dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
+
+    def _sport_totals(self, start: date, end: date) -> dict[str, Any]:
+        """``thresy.analysis.weeks`` with ``by_sport`` over every family."""
+        groups: dict[str, list[dict[str, Any]]] = {}
+        for a in self.data.activities:
+            if start <= a["local_date"] <= end:
+                groups.setdefault(a["sport"], []).append(a)
+
+        def sums(rows: list[dict[str, Any]]) -> dict[str, Any]:
+            dists = [a["distance_m"] for a in rows if a["distance_m"] is not None]
+            return {
+                "runs": len(rows),
+                "distance_m": float(sum(dists)),
+                "time_s": float(sum(_time_s(a) or 0 for a in rows)),
+                "ascent_m": float(sum(a["elev_gain_m"] or 0 for a in rows)),
+                "longest_m": max(dists, default=None),
+            }
+
+        def values(r: dict[str, Any]) -> dict[str, Any]:
+            return {
+                "runs": int(r["runs"]),
+                "distance_km": round(r["distance_m"] / 1000, 1),
+                "time_s": round(r["time_s"]),
+                "ascent_m": round(r["ascent_m"]),
+                "longest_km": round(r["longest_m"] / 1000, 1) if r["longest_m"] else None,
+            }
+
+        rows = [{"sport": sport, **sums(items)} for sport, items in groups.items()]
+        rows.sort(key=lambda r: (-r["time_s"], r["sport"]))
+        longest = [r["longest_m"] for r in rows if r["longest_m"]]
+        total = values(
+            {
+                "runs": sum(r["runs"] for r in rows),
+                "distance_m": sum(r["distance_m"] for r in rows),
+                "time_s": sum(r["time_s"] for r in rows),
+                "ascent_m": sum(r["ascent_m"] for r in rows),
+                "longest_m": max(longest) if longest else None,
+            }
+        )
+        per_sport = []
+        for r in rows:
+            v = values(r)
+            per_sport.append({"sport": r["sport"], "activities": v.pop("runs"), **v})
+        return {
+            "from": start,
+            "to": end,
+            **total,
+            "activities": total["runs"],
+            "per_sport": per_sport,
+        }
+
+    def sport_weeks(self, today: date, n_weeks: int) -> dict[str, Any]:
+        from thresy.analysis.periods import same_day_last_year
+
+        monday = today - timedelta(days=today.weekday())
+        out = []
+        for k in range(n_weeks - 1, -1, -1):
+            start = monday - timedelta(weeks=k)
+            end = min(start + timedelta(days=6), today)
+            out.append({"week": start.isocalendar().week, **self._sport_totals(start, end)})
+        return {
+            "today": today,
+            "runs_only": False,
+            "weeks": out,
+            "ytd": self._sport_totals(date(today.year, 1, 1), today),
+            "ytd_last_year": self._sport_totals(
+                date(today.year - 1, 1, 1), same_day_last_year(today)
+            ),
+            "sport": "all",
+        }
+
+    def activity_years(self, sport: str | None) -> list[dict[str, Any]]:
+        years: dict[int, dict[str, Any]] = {}
+        for a in self.data.activities:
+            if sport is not None and a["sport"] != sport:
+                continue
+            year = a["local_date"].year
+            y = years.setdefault(year, {"year": year, "count": 0, "time_s": 0.0, "distance_m": 0.0})
+            y["count"] += 1
+            y["time_s"] += _time_s(a) or 0.0
+            y["distance_m"] += a["distance_m"] or 0.0
+        return sorted(years.values(), key=lambda y: -y["year"])
+
+    def sessions(self, sport: str | None, since: date, until: date) -> list[dict[str, Any]]:
+        rows = [
+            {
+                **{k: a[k] for k in SESSION_KEYS},
+                "manual": False,
+            }
+            for a in self.data.activities
+            if since <= a["local_date"] <= until and (sport is None or a["sport"] == sport)
+        ]
+        rows.sort(key=lambda r: r["id"])
+        rows.sort(key=lambda r: r["start_utc"], reverse=True)
+        rows.sort(key=lambda r: r["local_date"], reverse=True)
+        return rows
+
+    def sport_extras(self, activity_id: int) -> dict[str, Any]:
+        from thresy.analysis.session_common import EXTRA_COLUMNS
+
+        row = self._by_id[activity_id]
+        return {
+            **{k: row.get(k) for k in EXTRA_COLUMNS},
+            "min_temp_c": None,
+            "max_temp_c": None,
+        }
+
+    def sport_summary(
+        self, activity: Activity, extras: dict[str, Any], df: pd.DataFrame
+    ) -> dict[str, Any]:
+        from thresy.web.source import summarize_sport
+
+        return summarize_sport(_NoThresholds(), activity, extras, df)
+
+    def swim(self, activity: Activity, extras: dict[str, Any]) -> dict[str, Any]:
+        """``thresy.analysis.session_activity.swim_summary`` over the demo's lengths."""
+        from thresy.analysis.output import speed_fields
+
+        lengths = self.lengths(activity.id)
+        active = [x for x in lengths if x["length_type"] == "active"]
+        idle = [x for x in lengths if x["length_type"] == "idle"]
+        active_s = float(sum(x["duration_s"] for x in active))
+        by_stroke: dict[str, int] = {}
+        for x in active:
+            key = x["stroke"] or "unknown"
+            by_stroke[key] = by_stroke.get(key, 0) + 1
+        pool = extras.get("pool_length_m")
+        speed = None
+        pace_basis = None
+        if active and pool and active_s > 0:
+            speed = len(active) * pool / active_s
+            pace_basis = "active lengths"
+        else:
+            time_s = activity.moving_s or activity.duration_s
+            if activity.distance_m and time_s:
+                speed = activity.distance_m / time_s
+                pace_basis = "summary (distance / moving time)"
+        return {
+            "activity": activity.as_dict(),
+            "sport": "swim",
+            "swim": {
+                "distance_m": activity.distance_m,
+                "time_s": activity.duration_s,
+                "moving_s": activity.moving_s,
+                **speed_fields(speed, "swim"),
+                "pace_basis": pace_basis,
+                "pool_length_m": pool,
+                "pool_length_unit": extras.get("pool_length_unit"),
+                "lengths": {
+                    "total": len(lengths),
+                    "active": len(active),
+                    "rest": len(idle),
+                    "active_s": round(active_s, 1),
+                    "rest_s": round(float(sum(x["duration_s"] for x in idle)), 1),
+                    "by_stroke": dict(sorted(by_stroke.items(), key=lambda kv: (-kv[1], kv[0]))),
+                },
+                "garmin_active_lengths": extras.get("active_lengths"),
+                "avg_swolf": extras.get("avg_swolf"),
+                "avg_stroke_rate": extras.get("avg_stroke_rate"),
+                "avg_strokes_per_length": extras.get("avg_strokes_per_length"),
+                "strokes": extras.get("strokes"),
+                "avg_hr": activity.avg_hr,
+                "max_hr": activity.max_hr,
+            },
+        }
+
+    def lengths(self, activity_id: int) -> list[dict[str, Any]]:
+        return [dict(x) for x in self.data.lengths.get(activity_id, [])]
+
+    def gear(self) -> dict[str, list[dict[str, Any]]]:
+        kinds = {"shoes": ("SHOES", "SHOE", "RUNNING_SHOES"), "bikes": ("BIKE", "BICYCLE", "BIKES")}
+        out = {}
+        for view, types in kinds.items():
+            rows = [
+                {
+                    "uuid": g["uuid"],
+                    "name": g["name"],
+                    "brand": g["brand"],
+                    "model": g["model"],
+                    "status": g["status"],
+                    "first_use_date": g["first_use_date"],
+                    "max_distance_km": g["max_distance_m"] / 1000 if g["max_distance_m"] else None,
+                    "total_distance_km": g["total_distance_m"] / 1000
+                    if g["total_distance_m"] is not None
+                    else None,
+                    "total_activities": g["total_activities"],
+                    "retired": (g["status"] or "").upper() == "RETIRED",
+                }
+                for g in self.data.gear
+                if (g["type"] or "").upper() in types
+            ]
+            rows.sort(key=lambda r: (r["name"] or "", r["uuid"]))
+            rows.sort(key=lambda r: r["first_use_date"] or date.min, reverse=True)
+            rows.sort(key=lambda r: r["retired"])
+            out[view] = rows
+        return out
+
+
+SESSION_KEYS = (
+    "id", "start_utc", "start_local", "local_date", "sport", "type", "distance_m", "duration_s",
+    "moving_s", "avg_hr", "elev_gain_m", "avg_power_w", "has_records", "source", "name",
+)  # fmt: skip
+
+
+def _time_s(a: dict[str, Any]) -> float | None:
+    """Moving time, else the timer time (as ``thresy.analysis.weeks``)."""
+    return a["moving_s"] if a["moving_s"] else a["duration_s"]
+
+
+class _NoThresholds:
+    """A stand-in connection for the library functions that look up a stored threshold (FTP
+    for IF and TSS): the demo athlete has stored none."""
+
+    def execute(self, *args: Any, **kwargs: Any) -> _NoThresholds:
+        return self
+
+    def fetchone(self) -> None:
+        return None
+
+    def fetchall(self) -> list[Any]:
+        return []
+
 
 @lru_cache(maxsize=16)
 def _simulated(
     activity_id: int, scenario: str, lang: str
 ) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
     return simulate(build(scenario, lang).specs[activity_id])
+
+
+@lru_cache(maxsize=16)
+def _simulated_session(activity_id: int, scenario: str, lang: str) -> pd.DataFrame:
+    return simulate_session(build(scenario, lang).sessions[activity_id])

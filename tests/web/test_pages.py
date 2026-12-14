@@ -14,7 +14,7 @@ from markupsafe import escape
 from typer.testing import CliRunner
 
 from thresy.cli import get_app
-from thresy.web import charts, pages, text
+from thresy.web import activities, charts, pages, text
 from thresy.web.demo import DEMO_NOW, DemoSource, build
 from thresy.web.export import export_pages, single_page
 from thresy.web.i18n import TEXTS, Lang
@@ -127,6 +127,176 @@ def test_new_athlete_pages_look_intended(new: DemoSource) -> None:
     assert len(pages.trim_weeks(new.weeks(new.today(), 26)["weeks"])) == pages.MIN_WEEKS_SHOWN
 
 
+# -- every sport -----------------------------------------------------------------------------------
+
+
+def latest_of(source: DemoSource, type_key: str) -> int:
+    """The latest session of a Garmin type, with per-second data where the type has any."""
+    found = [a for a in source.data.activities if a["type"] == type_key]
+    return ([a for a in found if a["has_records"]] or found)[-1]["id"]
+
+
+def render_context(context: dict[str, Any] | None, lang: Lang = EN) -> str:
+    assert context is not None
+    context = dict(context)
+    return Renderer(lang).render(context.pop("template"), context)
+
+
+def test_demo_has_other_sports(full: DemoSource) -> None:
+    counts = full.sport_counts()
+    assert {"run", "ride", "swim", "walk", "strength"} <= set(counts)
+    assert next(iter(counts)) == "run"  # most sessions are runs
+    rides = [a for a in full.data.activities if a["type"] == "indoor_cycling"]
+    assert all(a["norm_power_w"] and a["intensity_factor"] and a["tss"] for a in rides)
+    assert any(a["has_records"] for a in rides)
+    swim = full.data.lengths[latest_of(full, "lap_swimming")]
+    assert {x["length_type"] for x in swim} == {"active", "idle"}
+    assert full.gear()["shoes"][-1]["retired"]
+
+
+def test_runs_keep_their_ids_and_numbers() -> None:
+    """The other sports come from their own random stream and ids: the runs, plan, nights,
+    races and segments of the demo are those of 0.2.0."""
+    data = build("full", "en")
+    runs = [a for a in data.activities if a["is_run"]]
+    assert runs[0]["id"] == 7_000_001 and max(a["id"] for a in runs) < 7_200_000
+    assert min(data.sessions) == 7_200_001
+    assert all(
+        a["id"] < 7_200_000
+        for a in data.activities
+        if a["type"] == "road_biking" and a["name"] == "Evening ride"
+    )
+
+
+@pytest.mark.parametrize("lang", [EN, DE], ids=["en", "de"])
+def test_every_sport_page_renders(full: DemoSource, lang: Lang) -> None:
+    for sport in (None, "run", "ride", "swim", "walk", "strength"):
+        html = render_context(activities.activities_page(full, lang, sport, None), lang)
+        assert "Traceback" not in html and 'class="runs"' in html, sport
+    other = [a["id"] for a in full.data.activities if a["sport"] != "run"]
+    for activity_id in other:
+        html = render_context(activities.activity_page(full, lang, activity_id), lang)
+        assert html.count("<html") == 1, activity_id
+    html = render_context({**activities.gear_page(full, lang), "template": "gear.html"}, lang)
+    assert esc(lang.t("retired")) in html
+
+
+def test_ride_page(full: DemoSource) -> None:
+    ctx = activities.activity_page(full, EN, latest_of(full, "indoor_cycling"))
+    assert ctx is not None and ctx["template"] == "activity.html"
+    labels = {s["label"] for s in ctx["stats"]}
+    assert {"Avg power", "Normalized power", "IF", "TSS", "Cadence"} <= labels
+    assert ctx["hero"][2]["unit"] == "km/h"
+    assert ctx["power_note"] == EN.t("power_from_garmin")
+    assert ctx["profile_data"]["keys"] == ["speed", "power", "cad", "hr"]  # indoors: no altitude
+    assert "track" not in ctx  # no GPS on the trainer
+    outdoor = activities.activity_page(full, EN, latest_of(full, "road_biking"))
+    assert outdoor is not None and outdoor["track"] and outdoor["splits"]
+    assert outdoor["profile_data"]["keys"] == ["speed", "cad", "hr", "alt"]
+    html = render_context(outdoor)
+    assert 'id="profile-data"' in html and "km/h" in html
+
+
+def test_swim_page(full: DemoSource) -> None:
+    ctx = activities.activity_page(full, EN, latest_of(full, "lap_swimming"))
+    assert ctx is not None
+    assert ctx["hero"][2]["unit"] == "/100 m"
+    assert any(s["rest"] for s in ctx["sets"]) and any(not s["rest"] for s in ctx["sets"])
+    assert ctx["lengths"][0]["n"] == 1
+    html = render_context(ctx)
+    assert esc(EN.t("every_length")) in html and "Freestyle" in html
+
+
+def test_time_sports_are_told_by_time(full: DemoSource) -> None:
+    ctx = activities.activity_page(full, EN, latest_of(full, "strength_training"))
+    assert ctx is not None
+    assert [h["label"] for h in ctx["hero"]] == ["Time", "Avg HR"]
+    assert {"Sets", "Reps"} <= {s["label"] for s in ctx["stats"]}
+    assert not ctx["records_note"]
+    rows = activities.activities_page(full, EN, "strength", None)
+    assert rows is not None
+    row = rows["months"][0]["rows"][0]
+    assert row["unit"] == "" and ":" in row["big"]
+
+
+def test_activities_list(full: DemoSource) -> None:
+    ctx = activities.activities_page(full, EN, None, None)
+    assert ctx is not None
+    assert ctx["title"] == "Activities in 2030"
+    assert [f["sport"] for f in ctx["filters"]] == [None, "run", "ride", "swim", "walk", "strength"]
+    rows = [r for m in ctx["months"] for r in m["rows"]]
+    assert {r["kind"] for r in rows} == {"run", "activity"}
+    assert all(r["sport_label"] for r in rows)
+    rides = activities.activities_page(full, EN, "ride", 2029)
+    assert rides is not None and rides["title"] == "Rides in 2029"
+    assert all(r["sport_label"] is None for m in rides["months"] for r in m["rows"])
+    assert "km" in rides["total"]
+    runs = activities.activities_page(full, EN, "run", None)
+    assert runs is not None and runs["template"] == "runs.html"
+    assert activities.activities_page(full, EN, "curling", None) is None
+
+
+def test_runner_sees_the_pages_of_0_2_0(new: DemoSource) -> None:
+    """An athlete who only runs: no sport tabs, no hours by sport, the navigation says Runs."""
+    ctx = pages.overview_page(new, EN, coach_name="Thresy")
+    assert ctx["sport"] is None and not ctx["multisport"]
+    html = render_all(new, EN)
+    assert esc(EN.t("sport_hours")) not in html["today"]
+    assert "sport-tabs" not in html["runs"]
+    assert 'href="/runs"' in html["today"] and 'href="/activities"' not in html["today"]
+
+
+def test_overview_hours_by_sport(full: DemoSource) -> None:
+    ctx = pages.overview_page(full, EN, coach_name="Thresy")
+    sport = ctx["sport"]
+    assert sport is not None
+    assert [x["key"] for x in sport["legend"]] == ["run", "ride", "swim", "other"]
+    assert "Walk" in sport["legend"][-1]["inside"] and "Strength" in sport["legend"][-1]["inside"]
+    assert len(sport["table"]) == 12 and sport["columns"][0] == "Run"
+    assert {x["name"] for x in sport["this_week"]} == {"Run", "Ride", "Swim"}
+    html = render_all(full, EN)["today"]
+    assert esc(EN.t("sport_hours")) in html and "bar-sport s-ride" in html
+    assert 'href="/activities"' in html
+
+
+def test_sport_hours_chart_stacks_with_gaps() -> None:
+    weeks = [
+        {
+            "week": 15,
+            "from": date(2030, 4, 8),
+            "to": date(2030, 4, 14),
+            "time_s": 3 * 3600,
+            "per_sport": [
+                {"sport": "run", "time_s": 3600},
+                {"sport": "ride", "time_s": 3600},
+                {"sport": "strength", "time_s": 1800},
+                {"sport": "walk", "time_s": 1800},
+            ],
+        }
+    ]
+    svg = str(charts.sport_hours(weeks, EN, w=358, today=date(2030, 4, 18)))
+    ET.fromstring(svg)
+    rects = re.findall(
+        r'<rect class="bar-sport s-(\w+)" x="[^"]+" y="([^"]+)" width="[^"]+" height="([^"]+)"', svg
+    )
+    assert [r[0] for r in rects] == ["run", "ride"]
+    run_top = float(rects[0][1])
+    ride_bottom = float(rects[1][1]) + float(rects[1][2])
+    assert run_top - ride_bottom == pytest.approx(2, abs=0.11)  # a 2 px gap
+    assert 'class="bar-sport s-other"' in svg  # walk and strength together, on top
+    assert "Strength 0:30" in svg and "3:00 h" in svg
+
+
+def test_speed_formats() -> None:
+    assert EN.speed(10.0, "ride") == ("36.0", "km/h")
+    assert DE.speed(10.0, "ride") == ("36,0", "km/h")
+    assert EN.speed(1000 / 275, "run") == ("4:35", "/km")
+    assert EN.speed(100 / 105, "swim") == ("1:45", "/100 m")
+    assert EN.speed(500 / 120, "row") == ("2:00", "/500 m")
+    assert EN.speed(3.0, "strength") is None
+    assert EN.speed(None, "ride") is None
+
+
 def test_trouble_is_shown_calmly_and_honestly() -> None:
     source = DemoSource("trouble", "en")
     ctx = pages.overview_page(source, EN, coach_name="Thresy")
@@ -208,6 +378,25 @@ def test_a_debrief_with_a_table_is_shortened_to_prose() -> None:
     assert '<details class="expand quote">' in html
     assert '<div class="md-table"><table>' in html
     assert not re.search(r"\sstyle=", html)
+
+
+@pytest.mark.parametrize(
+    ("trigger", "labels"),
+    [
+        ("post_session", {"en": "Debrief", "de": "Auswertung"}),
+        ("post_run", {"en": "Run debrief", "de": "Laufbesprechung"}),
+    ],
+)
+def test_debriefs_are_named_by_what_they_cover(trigger: str, labels: dict[str, str]) -> None:
+    """post_run is the debrief of runs only; post_session of another sport or of a mix."""
+    for code, label in labels.items():
+        source = DemoSource("full", code)
+        latest = max(m["ts"] for m in source.data.messages)
+        source.data.messages.append(
+            {"ts": latest + timedelta(hours=1), "text": "A steady swim.", "trigger": trigger}
+        )
+        coach = pages.overview_page(source, Lang.get(code), coach_name="Thresy")["coach"]
+        assert coach["kind"] == label and coach["short"] == "A steady swim."
 
 
 def test_long_plan_descriptions_open_on_request() -> None:
@@ -546,6 +735,18 @@ def test_export_pages_link_to_each_other(tmp_path: Path) -> None:
         for ref in re.findall(r'(?:href|src)="([^"#?]+)', path.read_text()):
             assert not ref.startswith(("http:", "https:", "//", "/")), (path.name, ref)
             assert (tmp_path / ref).exists(), (path.name, ref)
+
+
+def test_export_of_every_sport_links_to_each_other(tmp_path: Path) -> None:
+    written = export_pages(tmp_path, lang="en", scenario="full")
+    names = {p.name for p in written}
+    assert {"activities.html", "activities-ride-2030.html", "gear.html"} <= names
+    assert any(n.startswith("activity-72") for n in names)
+    for name in ("index.html", "activities.html", "activities-swim.html", "runs.html"):
+        for ref in re.findall(r'(?:href|src)="([^"#?]+)', (tmp_path / name).read_text()):
+            assert (tmp_path / ref).exists(), (name, ref)
+    index = (tmp_path / "index.html").read_text()
+    assert 'href="activities.html"' in index
 
 
 def test_single_file_is_self_contained() -> None:

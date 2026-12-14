@@ -30,7 +30,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from thresy.web import pages
+from thresy.web import activities, pages
 from thresy.web.i18n import Lang
 from thresy.web.render import STATIC, Renderer
 from thresy.web.security import (
@@ -329,7 +329,10 @@ def build_app(web: Web) -> ASGIApp:
                 return None
             session = _session(request)
             token = web.sessions.logout_token(session) if session else None
-            return web.renderer.render(template, context, logout_token=token)
+            # a page that depends on the data (one activity: a run or another sport) names its
+            # own template
+            chosen = context.pop("template", template)
+            return web.renderer.render(chosen, context, logout_token=token)
 
         try:
             html = await run_in_threadpool(work)
@@ -356,11 +359,31 @@ def build_app(web: Web) -> ASGIApp:
             year = None
         return await page(request, lambda s: pages.runs_page(s, lang, year), "runs.html")
 
+    def year_param(request: Request) -> int | None:
+        try:
+            return int(request.query_params["year"]) if "year" in request.query_params else None
+        except ValueError:
+            return None
+
     async def run(request: Request) -> Response:
+        """One activity: the run page for a run, the page of its sport for anything else (so a
+        link to /runs/<id> keeps working whatever the activity is)."""
         activity_id = int(request.path_params["activity_id"])
         if activity_id <= 0 or activity_id > 2**63 - 1:
             return web.error(404, "not_found")
-        return await page(request, lambda s: pages.run_page(s, lang, activity_id), "run.html")
+        return await page(
+            request, lambda s: activities.activity_page(s, lang, activity_id), "run.html"
+        )
+
+    async def activity_list(request: Request) -> Response:
+        sport = request.query_params.get("sport") or None
+        year = year_param(request)
+        return await page(
+            request, lambda s: activities.activities_page(s, lang, sport, year), "activities.html"
+        )
+
+    async def gear(request: Request) -> Response:
+        return await page(request, lambda s: activities.gear_page(s, lang), "gear.html")
 
     async def trends(request: Request) -> Response:
         return await page(request, lambda s: pages.trends_page(s, lang), "trends.html")
@@ -494,6 +517,9 @@ def build_app(web: Web) -> ASGIApp:
         Route("/", overview, methods=["GET"]),
         Route("/runs", runs, methods=["GET"]),
         Route("/runs/{activity_id:int}", run, methods=["GET"]),
+        Route("/activities", activity_list, methods=["GET"]),
+        Route("/activities/{activity_id:int}", run, methods=["GET"]),
+        Route("/gear", gear, methods=["GET"]),
         Route("/trends", trends, methods=["GET"]),
         Route("/races", races, methods=["GET"]),
         Route("/segments", segments, methods=["GET"]),

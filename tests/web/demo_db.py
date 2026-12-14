@@ -12,17 +12,25 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
-from thresy.web.demo import DemoData, DemoSource
+from thresy.web.demo import SPORT_COLUMNS, DemoData, DemoSource
 
 ACTIVITY_COLUMNS = (
     "id", "start_utc", "start_local", "local_date", "type", "is_run", "name", "distance_m",
     "duration_s", "moving_s", "elapsed_s", "avg_hr", "max_hr", "elev_gain_m", "elev_loss_m",
     "avg_cadence_spm", "avg_power_w", "vo2max", "aerobic_te", "anaerobic_te", "training_load",
-    "calories", "location", "has_records", "source",
+    "calories", "location", "has_records", "source", *SPORT_COLUMNS,
 )  # fmt: skip
 RECORD_COLUMNS = (
     "activity_id", "ts", "elapsed_s", "lat", "lon", "alt_m", "dist_m", "speed_mps", "hr",
-    "cadence_spm", "power_w", "resp_rate", "temp_c",
+    "cadence_spm", "power_w", "resp_rate", "temp_c", "cadence_rpm",
+)  # fmt: skip
+LENGTH_COLUMNS = (
+    "activity_id", "length_no", "start_utc", "duration_s", "elapsed_s", "length_type", "stroke",
+    "strokes", "avg_speed_mps", "avg_stroke_rate",
+)  # fmt: skip
+GEAR_COLUMNS = (
+    "uuid", "name", "brand", "model", "type", "status", "first_use_date", "max_distance_m",
+    "total_distance_m", "total_activities", "notes", "source",
 )  # fmt: skip
 LAP_COLUMNS = (
     "activity_id", "lap_no", "start_utc", "duration_s", "elapsed_s", "dist_m", "avg_speed_mps",
@@ -78,7 +86,7 @@ def load(
                         [
                             activity_id,
                             *(
-                                None if _missing(values[c]) else _plain(values[c])
+                                None if _missing(values.get(c)) else _plain(values[c])
                                 for c in RECORD_COLUMNS[1:]
                             ),
                         ]
@@ -89,6 +97,13 @@ def load(
                 LAP_COLUMNS,
                 [{"activity_id": activity_id, **lap} for lap in laps],
             )
+    _insert(
+        conn,
+        "activity_lengths",
+        LENGTH_COLUMNS,
+        [{"activity_id": aid, **x} for aid, items in data.lengths.items() for x in items],
+    )
+    _insert(conn, "gear", GEAR_COLUMNS, data.gear)
     _insert(conn, "wellness_daily", WELLNESS_COLUMNS, list(data.wellness.values()))
     levels = [{**lv, "wake_date": day} for day, items in data.levels.items() for lv in items]
     _insert(

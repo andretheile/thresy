@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block main_class %}narrow{% endblock %}
+{% block content %}
+<div class="run-head">
+  {% call m.link(url("activities", sport=sport, year=year), "back") %}{{ m.icon("back") }}{{ back_label }}{% endcall %}
+  <h1>{{ name }}</h1>
+  <p class="meta"><span>{{ date_long }}</span>{% if start %}<span>{{ start }}</span>{% endif %}<span>{{ sport_label }}{% if indoor %} · {{ L.t("indoor") }}{% endif %}</span></p>
+</div>
+
+<div class="run-layout section">
+  <section class="panel span-2" aria-label="{{ sport_label }}">
+    <div class="hero-row">
+      {% for h in hero %}
+      <div><div class="value">{{ h.value }}{% if h.unit %}<span class="u">{{ h.unit }}</span>{% endif %}</div><div class="label">{{ h.label }}</div></div>
+      {% endfor %}
+    </div>
+    {% if stats %}
+    <div class="statline">
+      {% for s in stats %}<div class="stat"><div class="label">{{ s.label }}</div><div class="value">{{ s.value }}{% if s.unit %}<span class="u">{{ s.unit }}</span>{% endif %}</div></div>{% endfor %}
+    </div>
+    {% endif %}
+    {% if power_note %}<p class="muted small">{{ power_note }}</p>{% endif %}
+    {% if strokes %}<p class="muted small">{{ strokes }}</p>{% endif %}
+    {% for w in plan %}
+    <hr class="rule">
+    <div class="panel-head">
+      <p><span class="muted">{{ L.t("plan_for_run") }}:</span> <b>{{ w.title }}</b>{% if w.target %} <span class="muted">· {{ w.target|join(" · ") }}</span>{% endif %}</p>
+      <span class="aside">{{ m.status_badge(w) }}</span>
+    </div>
+    {% if w.description %}
+    {% if w.desc_more %}{{ m.expandable(w.desc_short, w.desc_full, L.t("read_more"), L.t("show_less"), "desc") }}
+    {% else %}<div class="desc full md">{{ w.desc_full }}</div>{% endif %}
+    {% endif %}
+    {% if w.note %}<p class="muted small">{{ w.note }}</p>{% endif %}
+    {% endfor %}
+  </section>
+
+  {% if sport == "swim" %}
+  {% if sets %}
+  <section class="panel span-2" aria-labelledby="h-sets">
+    <div class="panel-head"><h2 id="h-sets">{{ L.t("sets") }}</h2><span class="aside">{{ lengths_sub }}</span></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th class="l">{{ L.t("lengths") }}</th><th class="l">{{ L.t("col_stroke") }}</th><th>{{ L.t("col_time") }}</th><th>{{ L.t("col_pace") }} /100 m</th><th>{{ L.t("strokes_per_length") }}</th><th>{{ L.t("swolf") }}</th></tr></thead>
+      <tbody>
+        {% for s in sets %}
+        {% if s.rest %}<tr class="partial"><td class="l dim">{{ s.what }}</td><td class="l"></td><td class="dim">{{ s.time }}</td><td></td><td></td><td></td></tr>
+        {% else %}<tr><td class="l">{{ s.what }}</td><td class="l">{{ s.stroke }}</td><td>{{ s.time }}</td><td>{{ s.pace }}</td><td>{{ s.strokes }}</td><td>{{ s.swolf }}</td></tr>{% endif %}
+        {% endfor %}
+      </tbody>
+    </table></div>
+    {% if lengths %}
+    <details class="table-view">
+      <summary>{{ L.t("every_length") }}</summary>
+      <div class="table-wrap"><table>
+        <thead><tr><th class="l">{{ L.t("col_length") }}</th><th class="l">{{ L.t("col_stroke") }}</th><th>{{ L.t("col_time") }}</th><th>{{ L.t("col_pace") }} /100 m</th><th>{{ L.t("col_strokes") }}</th></tr></thead>
+        <tbody>{% for x in lengths %}<tr{% if x.rest %} class="partial"{% endif %}><td class="l">{{ x.n }}</td><td class="l{% if x.rest %} dim{% endif %}">{{ x.stroke }}</td><td>{{ x.time }}</td><td>{{ x.pace }}</td><td>{{ x.strokes }}</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </details>
+    {% endif %}
+  </section>
+  {% else %}
+  <p class="empty span-2">{{ L.t("no_lengths") }}</p>
+  {% endif %}
+
+  {% elif has_records %}
+  {% if track %}
+  <section class="panel track-box" aria-labelledby="h-track">
+    <div class="panel-head"><h2 id="h-track">{{ L.t("track") }}</h2><span class="aside">{{ L.t("track_note") }}</span></div>
+    {{ track }}
+    <ul class="legend">
+      <li><i class="sw sw-start"></i>{{ L.t("start") }}</li>
+      <li><i class="sw sw-finish"></i>{{ L.t("finish") }}</li>
+    </ul>
+  </section>
+  {% endif %}
+
+  {% if splits %}
+  <section class="panel{% if not track %} span-2{% endif %}" aria-labelledby="h-splits">
+    <div class="panel-head"><h2 id="h-splits">{{ L.t("splits") }}</h2></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th class="l">{{ L.t("col_split") }}</th><th>{{ split_cols.speed }}</th>{% if split_cols.power %}<th>{{ L.t("col_power") }}</th>{% endif %}{% if split_cols.cad %}<th>{{ L.t("col_cadence") }}</th>{% endif %}<th>{{ L.t("col_hr") }}</th>{% if split_cols.ascent %}<th>{{ L.t("col_ascent") }}</th>{% endif %}</tr></thead>
+        <tbody>
+          {% for s in splits %}
+          <tr class="{% if s.partial %}partial{% endif %}"><td class="l">{{ s.n }}</td><td>{{ s.speed }}</td>{% if split_cols.power %}<td>{{ s.power }}</td>{% endif %}{% if split_cols.cad %}<td>{{ s.cad }}</td>{% endif %}<td>{{ s.hr }}</td>{% if split_cols.ascent %}<td class="dim">{{ s.ascent }}</td>{% endif %}</tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+
+  {% if profiles %}
+  <section class="panel span-2 profiles" aria-labelledby="h-profile">
+    <div class="panel-head"><h2 id="h-profile">{{ profile_title }}</h2></div>
+    <div class="readout" data-readout aria-live="off"></div>
+    {% for p in profiles %}
+    <div>
+      <div class="chart-title"><h3>{{ p.title }}</h3><span class="faint small">{{ p.unit }}</span></div>
+      {{ p.chart }}
+    </div>
+    {% endfor %}
+    <script type="application/json" id="profile-data">{{ profile_data|tojson }}</script>
+  </section>
+  {% endif %}
+
+  {% if climbs %}
+  <section class="panel span-2" aria-labelledby="h-climbs">
+    <div class="panel-head"><h2 id="h-climbs">{{ L.t("climbs") }}</h2></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th class="l">km</th><th>{{ L.t("col_ascent") }}</th><th>{{ L.t("col_grade") }}</th><th>{{ L.t("col_time") }}</th><th>{{ L.t("col_hr") }}</th></tr></thead>
+      <tbody>{% for c in climbs %}<tr><td class="l">{{ c.km }}</td><td>{{ c.gain }}</td><td>{{ c.grade }}</td><td>{{ c.time }}</td><td>{{ c.hr }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+  {% endif %}
+
+  {% elif records_note %}
+  <p class="empty span-2">{{ L.t("no_records_activity") }}</p>
+  {% endif %}
+</div>
+{% endblock %}

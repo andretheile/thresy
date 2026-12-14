@@ -29,7 +29,7 @@
     {{ m.brand(url("today")) }}
     <nav class="nav-top" aria-label="{{ L.t('nav_main') }}">
       {% for key, ic in nav %}{% set href = url(key) %}
-      {% if href %}<a href="{{ href }}"{% if page == key %} aria-current="page"{% endif %}>{{ L.t("nav_" + key) }}</a>{% else %}<span>{{ L.t("nav_" + key) }}</span>{% endif %}
+      {% if href %}<a href="{{ href }}"{% if (nav_current or page) == key %} aria-current="page"{% endif %}>{{ L.t("nav_" + key) }}</a>{% else %}<span>{{ L.t("nav_" + key) }}</span>{% endif %}
       {% endfor %}
     </nav>
     <div class="top-tools">
@@ -57,12 +57,13 @@
 <footer class="foot">
   {% if sync %}<span class="sync-pill{% if not sync.ok %} is-off{% endif %}">{{ sync.text }}</span>{% endif %}
   {% call m.link(url("data")) %}{{ L.t("data_title") }}{% endcall %}
+  {% call m.link(url("gear")) %}{{ L.t("gear_link") }}{% endcall %}
   <span class="sp">Thresy{% if demo %} · {{ L.t("demo_badge") }}{% endif %}</span>
 </footer>
 </main>
 <nav class="nav-bottom" aria-label="{{ L.t('nav_main') }}">
   {% for key, ic in nav %}
-  {% if url(key) %}<a href="{{ url(key) }}"{% if page == key %} aria-current="page"{% endif %}>{{ m.icon(ic) }}<span>{{ L.t("nav_" + key) }}</span></a>
+  {% if url(key) %}<a href="{{ url(key) }}"{% if (nav_current or page) == key %} aria-current="page"{% endif %}>{{ m.icon(ic) }}<span>{{ L.t("nav_" + key) }}</span></a>
   {% else %}<span>{{ m.icon(ic) }}<span>{{ L.t("nav_" + key) }}</span></span>{% endif %}
   {% endfor %}
 </nav>
