@@ -317,6 +317,8 @@ def _hard_why(day: dict[str, Any]) -> str:
     parts = [f"race {day['race']}"] * bool(day["race"])
     parts += [f"planned {k}" for k in day["planned"]]
     parts += [garmin[r] for r in day["reasons"] if r in garmin]
+    if "rpe" in day["reasons"] and day.get("rpe") is not None:
+        parts.append(f"logged RPE {day['rpe']}")
     if day["training_load"] is not None:
         top = " (top decile)" if "load_top_decile" in day["reasons"] else ""
         parts.append(f"load {fmt.num(day['training_load'])}{top}")

@@ -30,6 +30,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
+from thresy.analysis.adherence import default_sport
 from thresy.analysis.data import Activity, ascent_descent, prepare, smooth_altitude
 from thresy.analysis.segments import SegmentDef
 
@@ -754,6 +755,8 @@ def _build_plan(data: DemoData, schedule: list[tuple[date, str, float, int | Non
                 "activity_id": aid,
                 "created_at": created,
                 "updated_at": created,
+                "sport": default_sport(PLAN_KIND.get(kind, "other")),
+                "manual_id": None,  # the demo athlete logs no sessions by hand
             }
         )
         wid += 1
@@ -1417,6 +1420,8 @@ class DemoSource:
             "time_s": round(sum((a["moving_s"] or a["duration_s"] or 0) for a in rows)),
             "ascent_m": round(sum(a["elev_gain_m"] or 0 for a in rows)),
             "longest_km": round(longest / 1000, 1) if longest else None,
+            "manual_sessions": 0,
+            "srpe_load": 0,
         }
 
     def weeks(self, today: date, n_weeks: int) -> dict[str, Any]:
@@ -1483,6 +1488,7 @@ class DemoSource:
                     "date": day,
                     "workouts": [w for w in workouts if w["date"] == day],
                     "activities": items,
+                    "manual": [],
                 }
             )
         counted = [w for w in workouts if w["status"] != "moved"]
@@ -1506,6 +1512,8 @@ class DemoSource:
             "run_time_s": round(sum((a["time_s"] or 0) for a in runs)),
             "run_ascent_m": round(sum((a["elev_gain_m"] or 0) for a in runs)),
             "other_activities": len(all_acts) - len(runs),
+            "manual_sessions": 0,
+            "manual_time_s": 0,
         }
         return {"from": monday, "to": last, "today": today, "days": days, "totals": totals}
 

@@ -7,6 +7,9 @@
 * ``coach weather``, ``coach plan …``, ``coach races …``: :mod:`thresy.tools.planning_cli`,
   with the logic in :mod:`~thresy.tools.weather`, :mod:`~thresy.tools.plan` and
   :mod:`~thresy.tools.races`.
+* ``coach manual add|list|change|delete`` (writes ``manual_sessions``, the sessions the watch
+  did not record): :mod:`thresy.tools.manual_cli`, with the logic in
+  :mod:`~thresy.tools.manual`.
 
 Calendar and route tools join this package later.
 """

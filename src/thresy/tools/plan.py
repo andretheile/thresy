@@ -1,11 +1,18 @@
-"""``coach plan``: the training plan in ``planned_workouts``, next to what was actually run.
+"""``coach plan``: the training plan in ``planned_workouts``, next to what was actually done.
 
 The agent writes the plan with its own database role (``coach_agent`` may INSERT, UPDATE and
-DELETE ``planned_workouts``) and reads ``activities`` to put the runs of each day next to the
+DELETE ``planned_workouts``) and reads ``activities`` and ``manual_sessions`` (the sessions the
+athlete logged without a watch, ``coach manual``) to put the sessions of each day next to the
 plan. ``target`` is a JSON object with optional keys ``distance_km``, ``duration_min``,
 ``pace`` (text such as ``"4:10-4:20"``), ``hr`` (text such as ``"<150"``) and ``ascent_m``,
 plus anything else the agent wants to keep (``note`` for how it went, ``moved_from`` /
 ``moved_to`` for the bookkeeping of a moved workout).
+
+Every workout is for one sport family (``sport``, :mod:`thresy.sports`): run unless the plan
+says otherwise, strength for kind ``strength`` and other for kind ``cross``
+(:func:`thresy.analysis.adherence.default_sport`). The kinds hold for every sport. A workout is
+done by a session of its sport (:func:`thresy.analysis.adherence.candidate`): an activity
+(``activity_id``) or a logged session (``manual_id``), never both.
 
 Status: ``planned``, ``done``, ``skipped``, ``moved`` (the workout was moved to another day
 after its own day had arrived; the copy on the new day carries the plan on).
@@ -13,7 +20,7 @@ after its own day had arrived; the copy on the new day carries the plan on).
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date, timedelta
 from typing import Any
 
@@ -21,6 +28,8 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from thresy.analysis import fmt
+from thresy.analysis.adherence import candidate, default_sport
+from thresy.sports import RUN, SPORTS
 from thresy.tools.dates import relative, short
 
 STATUSES = ("planned", "done", "skipped", "moved")
@@ -35,13 +44,22 @@ KINDS = (
     "fartlek",
     "strides",
     "race",
+    "endurance",
+    "technique",
     "cross",
     "strength",
     "rest",
     "other",
 )
+"""Kinds of a planned workout, for every sport. ``endurance`` is a steady aerobic session of
+any sport (a steady ride, a continuous swim), ``technique`` a session for skills and drills
+(swim technique, climbing moves, running drills): both easy for the hard-session rules, like
+``easy``."""
 TARGET_KEYS = ("distance_km", "duration_min", "pace", "hr", "ascent_m")
-COLUMNS = "id, date, title, kind, description, target, status, activity_id, created_at, updated_at"
+COLUMNS = (
+    "id, date, title, kind, description, target, status, activity_id, created_at, updated_at,"
+    " sport, manual_id"
+)
 
 
 class PlanError(ValueError):
@@ -54,6 +72,16 @@ def check_kind(kind: str | None) -> str | None:
     value = kind.strip().lower()
     if value not in KINDS:
         raise PlanError(f"unknown kind {kind!r}; use one of: {', '.join(KINDS)}")
+    return value
+
+
+def check_sport(sport: str | None) -> str | None:
+    """A sport family of :mod:`thresy.sports`, or None."""
+    if sport is None:
+        return None
+    value = sport.strip().lower()
+    if value not in SPORTS:
+        raise PlanError(f"unknown sport {sport!r}; use one of: {', '.join(SPORTS)}")
     return value
 
 
@@ -111,19 +139,23 @@ def add(
     description: str | None = None,
     target: Mapping[str, Any] | None = None,
     status: str = "planned",
+    sport: str | None = None,
 ) -> dict[str, Any]:
+    """Add a workout; without ``sport`` it gets :func:`default_sport` of its kind."""
     if not title.strip():
         raise PlanError("the title is empty")
+    kind = check_kind(kind)
     row = conn.execute(
-        f"""INSERT INTO planned_workouts (date, title, kind, description, target, status)
-            VALUES (%s, %s, %s, %s, %s, %s) RETURNING {COLUMNS}""",
+        f"""INSERT INTO planned_workouts (date, title, kind, description, target, status, sport)
+            VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING {COLUMNS}""",
         (
             day,
             title.strip(),
-            check_kind(kind),
+            kind,
             description.strip() if description else None,
             Jsonb(dict(target)) if target else None,
             check_status(status),
+            check_sport(sport) or default_sport(kind),
         ),
     ).fetchone()
     assert row is not None
@@ -143,9 +175,14 @@ def change(
     status: str | None = None,
     activity_id: int | None = None,
     clear_activity: bool = False,
+    sport: str | None = None,
+    manual_id: int | None = None,
+    clear_manual: bool = False,
 ) -> dict[str, Any]:
     """Change the given fields. ``target`` keys are merged into the stored target (after
-    clearing it with ``clear_target``)."""
+    clearing it with ``clear_target``). A new ``kind`` without ``sport`` moves a sport that
+    followed the old kind (:func:`default_sport`) to the new kind's; a sport given explicitly
+    stays. Linking an activity removes a linked logged session, and the other way round."""
     current = get(conn, workout_id)
     sets: dict[str, Any] = {}
     if day is not None:
@@ -156,6 +193,12 @@ def change(
         sets["title"] = title.strip()
     if kind is not None:
         sets["kind"] = check_kind(kind)
+        if sport is None and current["sport"] == default_sport(current["kind"]):
+            new_sport = default_sport(sets["kind"])
+            if new_sport != current["sport"]:
+                sets["sport"] = new_sport
+    if sport is not None:
+        sets["sport"] = check_sport(sport)
     if description is not None:
         sets["description"] = description.strip() or None
     if target or clear_target:
@@ -169,6 +212,15 @@ def change(
     elif activity_id is not None:
         _check_activity(conn, activity_id)
         sets["activity_id"] = activity_id
+        if current["manual_id"] is not None:
+            sets["manual_id"] = None
+    if clear_manual:
+        sets["manual_id"] = None
+    elif manual_id is not None:
+        _check_manual(conn, manual_id)
+        sets["manual_id"] = manual_id
+        if current["activity_id"] is not None and "activity_id" not in sets:
+            sets["activity_id"] = None
     if not sets:
         raise PlanError("nothing to change: give at least one option")
     assignments = ", ".join(f"{name} = %s" for name in sets)
@@ -210,23 +262,63 @@ def move(
             kind=current["kind"],
             description=current["description"],
             target=target,
+            sport=current["sport"],
         )
         old = change(conn, workout_id, status="moved", target={"moved_to": new["id"]})
     return old, new
 
 
 def runs_on(conn: psycopg.Connection[Any], day: date) -> list[dict[str, Any]]:
-    return list(
-        conn.execute(
-            """SELECT a.id, a.start_local, a.name, a.distance_m, a.duration_s, a.moving_s,
-                      (SELECT array_agg(p.id ORDER BY p.id) FROM planned_workouts p
-                        WHERE p.activity_id = a.id) AS linked_to
-                 FROM activities a
-                WHERE a.local_date = %s AND a.is_run
-                ORDER BY a.start_utc""",
-            (day,),
-        ).fetchall()
+    return sessions_on(conn, day, RUN, None)[0]
+
+
+def sessions_on(
+    conn: psycopg.Connection[Any], day: date, sport: str, kind: str | None
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The activities and the logged sessions of ``day`` that may fulfil a workout of
+    ``sport`` and ``kind`` (:func:`thresy.analysis.adherence.candidate`), each with
+    ``linked_to`` (the workouts linked to it, or None)."""
+    activities = conn.execute(
+        """SELECT a.id, a.start_local, a.name, a.distance_m, a.duration_s, a.moving_s, a.sport,
+                  (SELECT array_agg(p.id ORDER BY p.id) FROM planned_workouts p
+                    WHERE p.activity_id = a.id) AS linked_to
+             FROM activities a
+            WHERE a.local_date = %s
+            ORDER BY a.start_utc""",
+        (day,),
+    ).fetchall()
+    logged = conn.execute(
+        """SELECT m.id, m.sport, m.kind, m.duration_s,
+                  (SELECT array_agg(p.id ORDER BY p.id) FROM planned_workouts p
+                    WHERE p.manual_id = m.id) AS linked_to
+             FROM manual_sessions m
+            WHERE m.date = %s
+            ORDER BY m.start_time NULLS LAST, m.id""",
+        (day,),
+    ).fetchall()
+    return (
+        [dict(a) for a in activities if candidate(sport, kind, a["sport"])],
+        [dict(m) for m in logged if candidate(sport, kind, m["sport"])],
     )
+
+
+def _check_manual(conn: psycopg.Connection[Any], manual_id: int) -> dict[str, Any]:
+    row = conn.execute(
+        "SELECT id, date, sport FROM manual_sessions WHERE id = %s", (manual_id,)
+    ).fetchone()
+    if row is None:
+        raise PlanError(
+            f"there is no logged session #{manual_id} (see coach manual list; log it with"
+            " coach manual add)"
+        )
+    return row
+
+
+def _sessions_word(sport: str, n: int = 2) -> str:
+    """``runs`` for runs (the words of 0.2.0), ``ride sessions`` for the other sports."""
+    if sport == RUN:
+        return "run" if n == 1 else "runs"
+    return f"{sport} session" if n == 1 else f"{sport} sessions"
 
 
 def _check_activity(conn: psycopg.Connection[Any], activity_id: int) -> dict[str, Any]:
@@ -248,28 +340,44 @@ def mark(
     *,
     note: str | None = None,
     activity: str | None = None,
+    manual_id: int | None = None,
 ) -> tuple[dict[str, Any], str | None]:
     """Mark a workout ``done`` or ``skipped``. For ``done``, ``activity`` is an activity id,
-    ``auto`` (link the day's only run that is not linked yet) or ``none``. Returns the row and
-    a remark for the agent (why nothing was linked)."""
+    ``auto`` (link the day's only activity or logged session of the workout's sport that is
+    not linked yet) or ``none``; ``manual_id`` links a logged session instead. Returns the row
+    and a remark for the agent (why nothing was linked)."""
     current = get(conn, workout_id)
     activity_id: int | None = None
     remark: str | None = None
-    if status == "done" and activity not in (None, "none"):
+    if status == "done" and manual_id is not None:
+        if activity not in (None, "none", "auto"):
+            raise PlanError("give --activity or --manual, not both")
+    elif status == "done" and activity not in (None, "none"):
         if activity == "auto":
-            candidates = [r for r in runs_on(conn, current["date"]) if not r["linked_to"]]
-            if len(candidates) == 1:
-                activity_id = candidates[0]["id"]
-            elif not candidates:
+            sport = current["sport"]
+            found, logged = sessions_on(conn, current["date"], sport, current["kind"])
+            free = [a for a in found if not a["linked_to"]]
+            free_logged = [m for m in logged if not m["linked_to"]]
+            day = short(current["date"])
+            if len(free) + len(free_logged) == 1:
+                if free:
+                    activity_id = free[0]["id"]
+                else:
+                    manual_id = free_logged[0]["id"]
+            elif not free and not free_logged:
                 remark = (
-                    f"no unlinked run on {short(current['date'])} in the database, so nothing was"
-                    " linked (not synced yet?)"
+                    f"no unlinked {_sessions_word(sport, 1)} on {day} in the database, so"
+                    " nothing was linked (not synced yet?)"
                 )
+                if sport != RUN:
+                    remark = remark[:-1] + ", or log it with coach manual add)"
             else:
-                ids = ", ".join(str(r["id"]) for r in candidates)
+                ids = ", ".join(
+                    [str(a["id"]) for a in free] + [f"logged #{m['id']}" for m in free_logged]
+                )
                 remark = (
-                    f"several runs on {short(current['date'])} ({ids}); nothing was linked: pass"
-                    " --activity ID"
+                    f"several {_sessions_word(sport)} on {day} ({ids}); nothing was linked:"
+                    " pass --activity ID" + (" or --manual ID" if free_logged else "")
                 )
         else:
             try:
@@ -279,7 +387,14 @@ def mark(
                     f"--activity takes an activity id, auto or none, not {activity!r}"
                 ) from None
     target = {"note": note.strip()} if note and note.strip() else None
-    row = change(conn, workout_id, status=status, target=target, activity_id=activity_id)
+    row = change(
+        conn,
+        workout_id,
+        status=status,
+        target=target,
+        activity_id=activity_id,
+        manual_id=manual_id if status == "done" else None,
+    )
     return row, remark
 
 
@@ -300,7 +415,10 @@ def delete(conn: psycopg.Connection[Any], workout_id: int) -> dict[str, Any]:
 
 
 def week(conn: psycopg.Connection[Any], monday: date, *, weeks: int, today: date) -> dict[str, Any]:
-    """Plan and activities from ``monday`` for ``weeks`` weeks, day by day, with totals."""
+    """Plan, activities and logged sessions from ``monday`` for ``weeks`` weeks, day by day,
+    with totals."""
+    from thresy.tools import manual as logged_sessions
+
     last = monday + timedelta(days=7 * weeks - 1)
     workouts = [
         _row(r)
@@ -319,10 +437,19 @@ def week(conn: psycopg.Connection[Any], monday: date, *, weeks: int, today: date
             (monday, last),
         ).fetchall()
     )
+    logged = conn.execute(
+        f"""SELECT {logged_sessions.COLUMNS} FROM manual_sessions WHERE date BETWEEN %s AND %s
+             ORDER BY date, start_time NULLS LAST, id""",
+        (monday, last),
+    ).fetchall()
     linked: dict[int, list[int]] = {}
+    linked_manual: dict[int, list[int]] = {}
     for w in workouts:
         if w["activity_id"]:
             linked.setdefault(w["activity_id"], []).append(w["id"])
+        if w["manual_id"]:
+            linked_manual.setdefault(w["manual_id"], []).append(w["id"])
+    manual = [logged_sessions.session_dict(m, linked_manual.get(m["id"], [])) for m in logged]
     days = []
     for offset in range((last - monday).days + 1):
         day = monday + timedelta(days=offset)
@@ -343,6 +470,7 @@ def week(conn: psycopg.Connection[Any], monday: date, *, weeks: int, today: date
                 "date": day,
                 "workouts": [w for w in workouts if w["date"] == day],
                 "activities": day_activities,
+                "manual": [m for m in manual if m["date"] == day],
             }
         )
     return {
@@ -350,12 +478,15 @@ def week(conn: psycopg.Connection[Any], monday: date, *, weeks: int, today: date
         "to": last,
         "today": today,
         "days": days,
-        "totals": _totals(workouts, activities, today),
+        "totals": _totals(workouts, activities, today, manual),
     }
 
 
 def _totals(
-    workouts: list[dict[str, Any]], activities: list[dict[str, Any]], today: date
+    workouts: list[dict[str, Any]],
+    activities: list[dict[str, Any]],
+    today: date,
+    manual: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     counted = [w for w in workouts if w["status"] != "moved"]
     runs = [a for a in activities if a["is_run"]]
@@ -377,6 +508,8 @@ def _totals(
         "run_time_s": round(sum((a["time_s"] or 0) for a in runs)),
         "run_ascent_m": round(sum((a["elev_gain_m"] or 0) for a in runs)),
         "other_activities": len(activities) - len(runs),
+        "manual_sessions": len(manual),
+        "manual_time_s": round(sum(m["duration_s"] for m in manual)),
     }
 
 
@@ -402,7 +535,12 @@ def target_text(target: Mapping[str, Any] | None) -> str:
 
 
 def workout_line(w: Mapping[str, Any], today: date | None = None) -> str:
-    kind = f"{w['kind']}: " if w.get("kind") else ""
+    """``#3 [done] ride intervals: 4x8 min · 90 min → activity 42``: the sport only when it is
+    not the one the kind implies (run for most kinds)."""
+    sport = w.get("sport")
+    shown = sport if sport and sport != default_sport(w.get("kind")) else None
+    label = " ".join(x for x in (shown, w.get("kind")) if x)
+    kind = f"{label}: " if label else ""
     status = w["status"]
     if today is not None and status == "planned" and w["date"] < today:
         status = "planned, not marked"
@@ -413,6 +551,8 @@ def workout_line(w: Mapping[str, Any], today: date | None = None) -> str:
     t = w.get("target") or {}
     if w.get("activity_id"):
         line += f" → activity {w['activity_id']}"
+    if w.get("manual_id"):
+        line += f" → logged session #{w['manual_id']}"
     if t.get("moved_to"):
         line += f" → moved to #{t['moved_to']}"
     if t.get("moved_from"):
@@ -444,6 +584,13 @@ def activity_line(a: Mapping[str, Any]) -> str:
     return line
 
 
+def manual_line(m: Mapping[str, Any]) -> str:
+    """A logged session in the week view: ``#5 18:00 climb, bouldering · 1:30:00 · RPE 8``."""
+    from thresy.tools import manual
+
+    return manual.line(m, with_date=False)
+
+
 def week_text(view: Mapping[str, Any]) -> str:
     today: date = view["today"]
     t = view["totals"]
@@ -466,6 +613,11 @@ def week_text(view: Mapping[str, Any]) -> str:
     if t["other_activities"]:
         ran += f" (+{t['other_activities']} other activities)"
     lines.append(ran)
+    if t.get("manual_sessions"):
+        lines.append(
+            f"Logged without a watch: {fmt.quantity(t['manual_sessions'], 'session')} ·"
+            f" {fmt.duration(t['manual_time_s'])}"
+        )
     for d in view["days"]:
         day: date = d["date"]
         if day.weekday() == 0 and day != view["from"]:
@@ -482,7 +634,9 @@ def week_text(view: Mapping[str, Any]) -> str:
                 lines.append("      note: " + w["target"]["note"])
         for a in d["activities"]:
             lines.append("  " + activity_line(a))
-        if not d["workouts"] and not d["activities"]:
+        for m in d.get("manual", []):
+            lines.append("  logged " + manual_line(m))
+        if not d["workouts"] and not d["activities"] and not d.get("manual"):
             lines.append("  -")
     return "\n".join(lines)
 

@@ -196,12 +196,17 @@ def weather_command(
 # coach plan ------------------------------------------------------------------------------------
 
 PLAN_HELP = _help(
-    "The training plan (table planned_workouts), with what was actually run next to it.",
-    """Start with coach plan show: this week, Monday to Sunday, every planned workout and every
-    activity of each day, plus totals. Write a workout down as soon as it is agreed with the
-    athlete, and change it in the same run when the athlete changes it, so the plan stays the
-    record of what was agreed (sessions end every day; the plan does not). Mark workouts done
-    (linking the run) or skipped when you debrief or brief.""",
+    "The training plan (table planned_workouts), with what was actually done next to it.",
+    """Start with coach plan show: this week, Monday to Sunday, every planned workout, every
+    activity and every session logged without a watch (coach manual) of each day, plus totals.
+    Write a workout down as soon as it is agreed with the athlete, and change it in the same run
+    when the athlete changes it, so the plan stays the record of what was agreed (sessions end
+    every day; the plan does not). Mark workouts done (linking the activity or logged session)
+    or skipped when you debrief or brief.""",
+    """Every workout is for one sport: --sport run (the default), ride, swim, strength, climb,
+    or another family; kind strength defaults to sport strength, kind cross to other. The kinds
+    hold for every sport. A workout is done by a session of its sport: a planned ride is not
+    done by a run.""",
     f"""Days: {DAY_HELP}. They are the athlete's local dates (COACH_TZ). Ids are the #numbers in
     the output. Text by default, --json for everything.""",
 )
@@ -224,9 +229,32 @@ KindOption = Annotated[
     typer.Option(
         "--kind",
         help="easy, recovery, long, tempo, threshold, intervals, hills, fartlek, strides, race,"
-        " cross, strength, rest or other.",
+        " endurance (steady, any sport), technique (skills and drills), cross, strength, rest"
+        " or other.",
     ),
 ]
+SportOption = Annotated[
+    str | None,
+    typer.Option(
+        "--sport",
+        help="The sport family: run, ride, swim, walk, ski, row, paddle, climb, strength,"
+        " cardio, mobility, multisport or other. Default: run (kind strength: strength, kind"
+        " cross: other).",
+        show_default=False,
+    ),
+]
+
+
+def _plan_sport(sport: str | None, json_out: bool) -> str | None:
+    """``--sport`` checked; an unknown family exits with code 2."""
+    from thresy.tools.plan import PlanError, check_sport
+
+    try:
+        return check_sport(sport)
+    except PlanError as exc:
+        raise fail(str(exc), as_json=json_out, code=2) from exc
+
+
 DescriptionOption = Annotated[
     str | None,
     typer.Option(
@@ -291,8 +319,10 @@ def plan_root(ctx: typer.Context) -> None:
         "Show a week of the plan, day by day, with the activities of each day next to it.",
         """WEEK is this (default), next, last, or any day inside the wanted week. --weeks 2
         shows two weeks from there. Workouts whose day has passed but are still 'planned' are
-        flagged 'not marked': mark them done or skipped. Ran lines show the activity id to
-        link.""",
+        flagged 'not marked': mark them done or skipped. Ran and other lines show the activity
+        id to link, logged lines the id of a session logged without a watch (coach plan done ID
+        --manual SESSION). A workout's sport is shown when it is not run (or the sport its kind
+        implies).""",
     ),
 )
 def plan_show(
@@ -320,15 +350,18 @@ def plan_show(
     help=_help(
         "Add a planned workout.",
         """Example: coach plan add fri "5x1 km threshold" --kind threshold --distance-km 12
-        --pace 4:10-4:15 -d "15 min easy, 5x1 km with 2 min jog, 10 min easy". Put the session
-        itself in the title or description in the athlete's words and the numbers into the
-        target options; --target-json adds further keys.""",
+        --pace 4:10-4:15 -d "15 min easy, 5x1 km with 2 min jog, 10 min easy"; coach plan add
+        sat "Long ride" --sport ride --kind long --duration-min 180; coach plan add tue
+        "Bouldering" --sport climb --kind technique. Put the session itself in the title or
+        description in the athlete's words and the numbers into the target options;
+        --target-json adds further keys.""",
     ),
 )
 def plan_add(
     day: Annotated[str, typer.Argument(help=DAY_HELP)],
     title: Annotated[str, typer.Argument(help="Short title, e.g. Long run, hilly.")],
     kind: KindOption = None,
+    sport: SportOption = None,
     description: DescriptionOption = None,
     distance_km: TargetDistance = None,
     duration_min: TargetDuration = None,
@@ -344,10 +377,17 @@ def plan_add(
 
     today = _today()
     when = _day(day, today, json_out)
+    family = _plan_sport(sport, json_out)
     target = _target(distance_km, duration_min, pace, hr, ascent_m, target_json, json_out)
     with _db(json_out, "the plan") as conn:
         row = plan.add(
-            conn, day=when, title=title, kind=kind, description=description, target=target
+            conn,
+            day=when,
+            title=title,
+            kind=kind,
+            description=description,
+            target=target,
+            sport=family,
         )
     emit(row, as_json=json_out, text=plan.changed_text("added", row, today))
 
@@ -359,7 +399,9 @@ def plan_add(
         """Target options are merged into the stored target (--clear-target empties it first).
         --date corrects the date in place; to postpone a session use coach plan move, which
         keeps the history. --status sets planned, done, skipped or moved directly; --activity
-        links an activity id, --activity none removes the link.""",
+        links an activity id, --activity none removes the link; --manual links a session
+        logged without a watch, --manual none removes it. A new --kind without --sport moves
+        a sport that followed the old kind (strength, cross: other, else run) along.""",
     ),
 )
 def plan_change(
@@ -367,6 +409,7 @@ def plan_change(
     day: Annotated[str | None, typer.Option("--date", help=DAY_HELP)] = None,
     title: Annotated[str | None, typer.Option("--title", help="New title.")] = None,
     kind: KindOption = None,
+    sport: SportOption = None,
     description: DescriptionOption = None,
     distance_km: TargetDistance = None,
     duration_min: TargetDuration = None,
@@ -385,12 +428,17 @@ def plan_change(
     activity: Annotated[
         str | None, typer.Option("--activity", help="Activity id to link, or none.")
     ] = None,
+    manual: Annotated[
+        str | None,
+        typer.Option("--manual", help="Id of a logged session (coach manual) to link, or none."),
+    ] = None,
     json_out: JsonOption = False,
 ) -> None:
     from thresy.tools import plan
 
     today = _today()
     when = _day(day, today, json_out) if day else None
+    family = _plan_sport(sport, json_out)
     target = _target(distance_km, duration_min, pace, hr, ascent_m, target_json, json_out)
     activity_id = None
     if activity is not None and activity.lower() != "none":
@@ -400,6 +448,16 @@ def plan_change(
             raise fail(
                 f"--activity takes an id or none, not {activity!r}", as_json=json_out
             ) from None
+    manual_id = None
+    if manual is not None and manual.lower() != "none":
+        try:
+            manual_id = int(manual.lstrip("#"))
+        except ValueError:
+            raise fail(
+                f"--manual takes an id or none, not {manual!r}", as_json=json_out, code=2
+            ) from None
+    if activity_id is not None and manual_id is not None:
+        raise fail("give --activity or --manual, not both", as_json=json_out, code=2)
     with _db(json_out, "the plan") as conn:
         row = plan.change(
             conn,
@@ -413,6 +471,9 @@ def plan_change(
             status=status,
             activity_id=activity_id,
             clear_activity=activity is not None and activity.lower() == "none",
+            sport=family,
+            manual_id=manual_id,
+            clear_manual=manual is not None and manual.lower() == "none",
         )
     emit(row, as_json=json_out, text=plan.changed_text("changed", row, today))
 
@@ -447,10 +508,12 @@ def plan_move(
 @plan_app.command(
     "done",
     help=_help(
-        "Mark a planned workout done and link the run that fulfilled it.",
-        """--activity auto (default) links the only run of that day that is not linked yet;
-        with several runs that day it links nothing and lists them, so pass --activity ID.
-        --note keeps a short line on how it went (e.g. 'felt easy, last rep the fastest').""",
+        "Mark a planned workout done and link the session that fulfilled it.",
+        """--activity auto (default) links the only activity or logged session of that day
+        and of the workout's sport that is not linked yet (a run for a run, a ride for a
+        ride); with several that day it links nothing and lists them, so pass --activity ID.
+        --manual ID links a session logged without a watch (coach manual add) instead. --note
+        keeps a short line on how it went (e.g. 'felt easy, last rep the fastest').""",
     ),
 )
 def plan_done(
@@ -458,6 +521,10 @@ def plan_done(
     activity: Annotated[
         str, typer.Option("--activity", help="Activity id, auto or none.")
     ] = "auto",
+    manual: Annotated[
+        int | None,
+        typer.Option("--manual", help="Id of a logged session (coach manual list) to link."),
+    ] = None,
     note: Annotated[str | None, typer.Option("--note", help="How it went, one line.")] = None,
     json_out: JsonOption = False,
 ) -> None:
@@ -465,7 +532,9 @@ def plan_done(
 
     today = _today()
     with _db(json_out, "the plan") as conn:
-        row, remark = plan.mark(conn, workout_id, "done", note=note, activity=activity)
+        row, remark = plan.mark(
+            conn, workout_id, "done", note=note, activity=activity, manual_id=manual
+        )
     text = plan.changed_text("done:", row, today) + (f"\nnote: {remark}" if remark else "")
     emit({"workout": row, "remark": remark}, as_json=json_out, text=text)
 
