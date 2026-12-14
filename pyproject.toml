@@ -1,7 +1,7 @@
 [project]
 name = "thresy"
 version = "0.3.0"
-description = "Self-hosted endurance coach, running first: Garmin data in Postgres plus a coding agent that answers chat messages."
+description = "Self-hosted endurance coach for your sports, running by default: Garmin data in Postgres plus a coding agent that answers chat messages."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

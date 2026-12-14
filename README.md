@@ -3,11 +3,12 @@
 [![CI](https://github.com/andretheile/thresy/actions/workflows/ci.yml/badge.svg)](https://github.com/andretheile/thresy/actions/workflows/ci.yml)
 [![Live demo](https://img.shields.io/badge/demo-live-e5512a)](https://andretheile.github.io/thresy/)
 
-A self-hosted endurance coach for one athlete, running first. Thresy syncs your Garmin data
-(activities of every sport with per-second records, sleep, HRV, steps, and Garmin's further
-feeds such as training status, body battery and stress) into Postgres, and a coding agent
-(Claude Code, Codex or Cursor) answers your chat messages and sends a morning briefing and
-debriefs after a session by working with that data through plain command-line tools.
+A self-hosted endurance coach for one athlete and their sports, running by default. Thresy
+syncs your Garmin data (activities of every sport with per-second records, sleep, HRV, steps,
+and Garmin's further feeds such as training status, body battery and stress) into Postgres, and
+a coding agent (Claude Code, Codex or Cursor) answers your chat messages and sends a morning
+briefing and debriefs after a session by working with that data through plain command-line
+tools.
 
 Runs, rides, swims and hikes each get their own units and evaluations. The coach coaches the
 sports in `COACH_SPORTS` (run by default) and counts the sessions you report in chat that the
@@ -42,8 +43,9 @@ through an unofficial community library, which can stop working at any time.
 - **Bridge** turns chat messages and events into agent runs; the agent answers through an
   outbox that a transport (Telegram first) delivers.
 - The agent is treated as the least trusted part: it works with its own database role
-  (read everything, write only plans, races, segments and outgoing messages), runs as its own
-  Unix user, and never sees the Garmin, Telegram or database credentials of the services.
+  (read everything; write only plans, races, segments, the athlete's thresholds and logs, and
+  outgoing messages), runs as its own Unix user, and never sees the Garmin, Telegram or
+  database credentials of the services.
 - **Backup** dumps the database and uploads it, the FIT files and the coach's memory files and
   kept scripts to a bucket with a create-only credential, optionally encrypted with age.
 - **Routes**: the coach plans running and cycling routes with openrouteservice (a free key, or
