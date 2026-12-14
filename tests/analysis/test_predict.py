@@ -9,9 +9,11 @@ import pytest
 from typer.testing import CliRunner
 
 from tests.analysis.fitness_data import (  # noqa: F401
+    ROAD_10K_S,
     TODAY,
     days_before,
     fixed_today,
+    polluted,
     race,
     recorded,
     summary,
@@ -53,7 +55,11 @@ def test_the_exponent_is_fitted_to_consistent_races(conn) -> None:
     out = pr.predict(conn, 42195, day=TODAY)
     assert out["exponent"]["fitted"] and out["exponent"]["b"] == pytest.approx(1.08, abs=1e-3)
     assert out["time_s"] == pytest.approx(riegel(42195), rel=1e-4)
-    assert out["range_pct"] == pr.MIN_RANGE_PCT  # no scatter: the floor
+    # no scatter: only the exponent's uncertainty, 0.02 per unit of log distance from the inputs
+    mean_log = sum(i["weight_share_pct"] / 100 * math.log(i["distance_m"]) for i in out["inputs"])
+    spread = 0.02 * (math.log(42195) - mean_log)
+    assert out["scatter_pct"] == 0.0
+    assert out["range_pct"] == pytest.approx((math.exp(spread) - 1) * 100, abs=0.06)
     assert out["low_s"] < out["time_s"] < out["high_s"]
     assert out["n_inputs"] == 3 and all(i["used"] for i in out["inputs"])
     assert [i["predicted_s"] for i in out["inputs"]] == pytest.approx([riegel(42195)] * 3, rel=1e-3)
@@ -75,7 +81,7 @@ def test_one_input_uses_riegel_and_its_weight_is_all(conn) -> None:
 
 @pytest.mark.db
 def test_recent_results_weigh_more(conn) -> None:
-    race(conn, days_before(90), "old 10k", 10.0, time_s=2500.0)
+    race(conn, days_before(90), "old 10k", 10.0, time_s=2450.0)
     race(conn, TODAY, "today", 10.0, time_s=2000.0)  # the race day itself: never an input
     race(conn, days_before(400), "too old", 10.0, time_s=2000.0)
     race(conn, days_before(1), "new 10k", 10.0, time_s=2400.0)
@@ -84,7 +90,7 @@ def test_recent_results_weigh_more(conn) -> None:
     assert set(shares) == {"old 10k", "new 10k"}
     w_old, w_new = 0.5 ** (90 / 90), 0.5 ** (1 / 90)
     assert shares["new 10k"] == pytest.approx(w_new / (w_old + w_new) * 100, abs=0.1)
-    expected = math.exp((w_old * math.log(2500) + w_new * math.log(2400)) / (w_old + w_new))
+    expected = math.exp((w_old * math.log(2450) + w_new * math.log(2400)) / (w_old + w_new))
     assert out["time_s"] == pytest.approx(expected, rel=1e-4)
     assert out["inputs_to"] == days_before(1)
 
@@ -111,9 +117,8 @@ def test_a_slow_best_is_left_out(conn) -> None:
     summary(conn, 40, days_before(50), distance=25000, fastestSplit_21098=riegel(21098) * 1.15)
     out = pr.predict(conn, 21097.5, day=TODAY)
     left = [i for i in out["inputs"] if not i["used"]]
-    assert (
-        len(left) == 1 and left[0]["kind"] == "best" and "slower than the fit" in left[0]["reason"]
-    )
+    assert len(left) == 1 and left[0]["kind"] == "best"
+    assert left[0]["reason"].startswith("sub-maximal: ") and left[0]["vs_envelope_pct"] > 10
     assert out["n_inputs"] == 2
     assert out["time_s"] == pytest.approx(riegel(21097.5), rel=1e-3)
 
@@ -174,3 +179,72 @@ def test_predict_command(env, conn) -> None:
     assert past["n_inputs"] == 1  # the 10k of 2030-04-16 only
     bad = runner.invoke(app, ["predict", "far"])
     assert bad.exit_code == 2 and "not a distance" in bad.output
+
+
+@pytest.mark.db
+def test_a_polluted_season(conn) -> None:
+    """Two road races, a hilly trail race and a slow best inside a training run: the answer is
+    what the road races say, with a narrow range."""
+    polluted(conn)
+    out = pr.predict(conn, 10000, day=TODAY)
+    assert out["time_s"] == pytest.approx(ROAD_10K_S, rel=0.02)
+    assert out["range_pct"] <= 5.0
+    used = {i["name"] for i in out["inputs"] if i["used"]}
+    assert used == {"Road 10k", "Road half"}
+    reasons = {(i["kind"], i["label"]): i["reason"] for i in out["inputs"] if not i["used"]}
+    assert reasons[("race", "30 km")].startswith("a trail result (trail_running)")
+    assert reasons[("best", "half marathon")].startswith("sub-maximal: ")
+    assert reasons[("best", "10 km")].startswith("sub-maximal: ")
+    text = pr.format_text(out)
+    assert text.count("left out: ") == 3
+    half = pr.predict(conn, 21097.5, day=TODAY)
+    assert half["time_s"] == pytest.approx(ROAD_10K_S * 2.10975**1.06, rel=0.02)
+
+
+@pytest.mark.db
+def test_a_hilly_course_compares_with_hilly_results(conn, tmp_path) -> None:
+    polluted(conn)
+    course = pr.course_for(conn, "103", tmp_path)  # the trail course itself
+    assert course["cost_factor"] > pr.ROAD_MAX_COST
+    out = pr.predict(conn, 30000, day=TODAY, course=course)
+    used = [i for i in out["inputs"] if i["used"]]
+    assert [i["name"] for i in used] == ["Mountain trail 30k"]
+    assert out["time_s"] == pytest.approx(13500, rel=0.01)  # its own course again
+    road = next(i for i in out["inputs"] if i["name"] == "Road 10k")
+    assert road["reason"].startswith("a road result: the course is hilly")
+
+
+@pytest.mark.db
+def test_a_hilly_course_without_hilly_results(conn, tmp_path) -> None:
+    race(conn, days_before(10), "10k", 10.0, time_s=2400.0)
+    recorded(conn, 60, days_before(5), [Phase(2500, speed=4.0, grade=0.02)])
+    course = pr.course_for(conn, "60", tmp_path)
+    out = pr.predict(conn, 10000, day=TODAY, course=course)
+    assert out["n_inputs"] == 1 and any("likely too fast" in n for n in out["notes"])
+
+
+@pytest.mark.db
+def test_only_trail_results_for_a_road_course(conn) -> None:
+    recorded(conn, 70, days_before(10), [Phase(3000, speed=3.0)], type_key="trail_running")
+    race(conn, days_before(10), "Trail 9k", 9.0, time_s=3000.0, activity_id=70)
+    out = pr.predict(conn, 10000, day=TODAY)
+    assert out["time_s"] is None and "no road results" in out["notes"][0]
+    assert "left out: " in pr.format_text(out)
+
+
+def test_select_envelope_and_slack() -> None:
+    def item(d: float, t: float, kind: str = "race") -> pr.Input:
+        return pr.Input(kind, TODAY, d, t, None, None, "official", flat_time_s=t, age_days=10)
+
+    # same distance: 3 % allowed
+    a, b, c = item(10000, 2400), item(10000, 2470), item(10000, 2480)
+    pr.select([a, b, c], 10000)
+    assert (a.used, b.used, c.used) == (True, True, False)
+    assert c.vs_envelope_pct == pytest.approx(3.3, abs=0.05)
+    # a half 4 % slower than the 10 km's Riegel equivalent still counts (exponent slack)
+    half = item(21097.5, 2400 * 2.10975**1.06 * 1.04)
+    ten = item(10000, 2400)
+    pr.select([ten, half], 10000)
+    assert half.used and half.weight > 0
+    allowed = (1.03 * 2.10975**pr.EXPONENT_SLACK - 1) * 100
+    assert 4 < allowed < 6

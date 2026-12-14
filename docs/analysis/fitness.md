@@ -87,51 +87,71 @@ coach analysis predict marathon --course 123456@0-42.2 --json
 ```
 
 A finishing time over a distance (`5k`, `10km`, `21.1`, `half`, `marathon`, `1mi`, `3000m`; a
-bare number up to 100 is km) as a range, from the athlete's own results. Runs only.
+bare number up to 100 is km) as a range, from the athlete's own maximal efforts. Runs only.
 
-**Inputs** come from the 365 days before the race day (`--date`, default today); nothing from
-the race day itself is used, so a prediction for a past race uses what was known before it:
+**Candidates** come from the 365 days before the race day (`--date`, default today); nothing
+from the race day itself is used, so a prediction for a past race uses what was known before it:
 
 - race results in `races` (status `done`, with a time and a distance): the official or reported
   time when there is one, else the watch time; the race's distance, else the watch's;
 - Garmin's best splits over 5 km, 10 km, half and marathon (`fastestSplit_<m>`), the best of
-  each in the window among the activities that are not race inputs (a 5 km split inside a
+  each in the window among the activities that are not race candidates (a 5 km split inside a
   10 km race is no 5 km race).
 
-**Weights.** `weight = base · 0.5 ^ (age in days / 90)`: a result loses half its weight every 90
-days; `base` is 1 for a race and 0.5 for a best (a training run may not have been all-out).
+**Terrain.** A candidate with per-second data is put onto flat ground: its time divided by the
+cost factor of its course (below) over the whole race, or over the stretch where the best was run
+(found again in the records with the rolling best of [`bests`](#bests)). One without records
+keeps its time (`terrain_factor` null; the output says so) and counts as road. `--no-terrain`
+skips this.
+
+**Which candidates count.** Every candidate left out is listed with its reason (`used: false`,
+`reason`; in the text, `left out:` lines):
+
+1. *Like with like.* The cost model was measured on a treadmill: on technical ground, mud and
+   long descents a race costs much more than it says, so a trail result does not translate to
+   the road nor a road result to the trail. A trail type (`trail_running`, `ultra_run`,
+   `obstacle_run`) or a course with a cost factor above 1.05 (`ROAD_MAX_COST`; about +2 %
+   throughout, or long climbs) counts only when `--course` is itself such a course. For such a
+   course the road results are left out when there are trail or hilly ones; without any, the
+   road results are used with a note that the answer is likely too fast.
+2. *Maximal efforts only.* A best inside a training run, or a race run as training, is slower
+   than the athlete can run. Every remaining candidate is carried to the target distance D with
+   Riegel's 1.06, `flat time · (D / d)^1.06` (`equivalent_s`), and compared with the fastest of
+   these, E (`vs_envelope_pct`). A candidate counts when it is within 3 % of E (`ENVELOPE_PCT`),
+   widened by `(longer / shorter distance)^0.03` (`EXPONENT_SLACK`) between it and the candidate
+   that set E: individual exponents differ from 1.06, and most runners lose a little more than
+   1.06 over longer distances, so a half at full effort looks slightly slower than the 1.06
+   equivalent of a 10 km (allowed: 5.3 % between 10 km and half, 7.5 % between 10 km and
+   marathon). The rest are left out as sub-maximal. If E itself is more than 180 days old, a
+   note says so: the answer assumes the athlete is as fit as then.
+
+**Weights**, for the inputs that count: `weight = base · 0.5 ^ (age in days / 90)`: a result
+loses half its weight every 90 days; `base` is 1 for a race and 0.5 for a best.
 `weight_share_pct` is each input's share of the total.
 
-**Terrain.** An input with per-second data is put onto flat ground: its time divided by the cost
-factor of its course (below) over the whole race, or over the stretch where the best was run
-(found again in the records with the rolling best of [`bests`](#bests)). An input without
-records keeps its time (`terrain_factor` null; the output says so). This is what keeps a fast
-result on a net-downhill course from making a rolling race look fast. `--no-terrain` skips it.
-
 **Fit.** Riegel's model t = a · d^b (Riegel 1981, *Athletic records and human endurance*,
-American Scientist 69:285-290) by weighted least squares on log t = log a + b · log d (weights
-scaled to sum to the number of inputs). b is fitted when the inputs span distances by a factor of
-at least 1.5 and the slope lies between 1.02 and 1.15; otherwise b = 1.06 (Riegel's value) and
-only a is fitted, and `exponent.reason` says why. A best more than 5 % slower than the fit of the
-other inputs is left out (`used: false` with the reason), the slowest first, and the check
-repeats; races are never left out and at least two inputs stay.
+American Scientist 69:285-290) by weighted least squares on log t = log a + b · log d. b is
+fitted when the inputs span distances by a factor of at least 1.5 and the slope lies between
+1.02 and 1.15; otherwise b = 1.06 (Riegel's value) and only a is fitted, and `exponent.reason`
+says why.
 
-**Prediction.** On the flat `flat_time_s = a · D^b`; times the course's cost factor
-(`--course`); times the heat factor (`--temp`). Each input also shows the time it predicts on its
-own (`predicted_s`: its flat time · (D / d)^b · course · heat) and its `residual_pct` against the
-fit.
+**Prediction.** On the flat `flat_time_s = a · D^b`, the weighted mean (in log time) of what each
+input predicts with that b; times the course's cost factor (`--course`); times the heat factor
+(`--temp`). Each input shows the time it predicts on its own (`predicted_s`: its flat time ·
+(D / d)^b · course · heat) and its `residual_pct` against the fit.
 
-**Range** (`low_s`, `high_s`, `range_pct`): one standard error of prediction in log time, about
-two chances in three. With s the weighted scatter of the inputs around the fit (n − 2 degrees of
-freedom when b was fitted, n − 1 otherwise), x̄ the weighted mean of log d and Sxx the weighted
-sum of squares around it:
+**Range** (`low_s`, `high_s`, `range_pct`) in log time is the square root of the sum of squares
+of two parts:
 
-- b fitted: `s² · (1 + 1/n + (log D − x̄)² / Sxx)`;
-- b fixed: `s² · (1 + 1/n) + (0.02 · (log D − x̄))²`, where 0.02 is this command's assumption for
-  how far an individual's exponent strays from 1.06;
+- the weighted spread of what the inputs predict for D: their weighted standard deviation around
+  the prediction (`scatter_pct`);
+- the exponent's uncertainty, `0.02 · |log D − x̄|` with x̄ the inputs' weighted mean log
+  distance (`exponent.uncertainty_pct`; 0.02 is this command's assumption for how far an
+  individual's exponent strays from the fit);
 
-at least ±2 % (`MIN_RANGE_PCT`), the scatter of one race day to the next. The range widens the
-further D lies from the inputs; a note says when D is more than 1.5 times the longest input.
+and at least ±2 % (`MIN_RANGE_PCT`), the scatter of one race day to the next. With consistent
+inputs near D it is a few per cent; it widens with scattered inputs and with distance from them.
+A note says when D is more than 1.5 times the longest input.
 
 **Course.** `--course` is an activity or a GPX file, cut to a stretch with `@FROM-TO` as in
 [`grades`](#grades); its elevation is smoothed the same way. It is cut into 100 m pieces and its
@@ -324,18 +344,32 @@ status `done` and a linked run, the runs Garmin marks as a race (`eventType.type
 the summary) and every `--activity` (a time trial). Each is read on its own; `efforts` lists
 them with notes on what each could not give.
 
-- **LTHR** (Friel): the mean heart rate over the last 20 minutes of timer time of an effort that
-  lasted 30 to 60 minutes by its records. Friel's field test is a 30-minute solo time trial with
-  the average of its last 20 minutes; a race of 30 to 60 minutes is run at or a little above
-  threshold, so its last 20 minutes give about the same. The heart rate is checked first
-  ([`sensor`](session.md#sensor)): an effort whose verdict is `unreliable` or `none` gives no
-  value. The suggestion is the median over the efforts, rounded, valid from the newest one.
+- **LTHR**, by one of two methods (`method`, `confidence` in the JSON):
+  - `friel_last_20min`: the mean heart rate over the last 20 minutes of timer time of an effort
+    that lasted 30 to 60 minutes by its records. Friel's field test is a 30-minute solo time
+    trial with the average of its last 20 minutes; a race of 30 to 60 minutes is run at or a
+    little above threshold, so its last 20 minutes give about the same.
+  - `race_from_min10`, lower confidence, used only when no effort gives the first: for a race
+    of 60 to 100 minutes (a half marathon for most runners), the mean heart rate from minute 10
+    to the end (before minute 10 the heart rate is still rising). The threshold is about the
+    intensity one can race for an hour (Daniels, *Daniels' Running Formula*: threshold pace is
+    about the pace one can race for 60 minutes), so a race of 60 to 100 minutes is run at or a
+    little below it, and its mean heart rate is typically at or a few beats below the LTHR: a
+    lower estimate. The note in the printed command says so.
+
+  The heart rate is checked first ([`sensor`](session.md#sensor)): an effort whose verdict is
+  `unreliable` or `none` gives no value. The suggestion is the median over the efforts of the
+  method used, rounded, valid from the newest one; `evidence` lists every effort with its value
+  and method, `used` marking those in the median.
 - **Threshold pace** (the pace one could hold for about an hour, as `threshold_pace_s_per_km` is
-  defined): an effort of 30 to 60 minutes, with the official time where the race has one, is
-  carried to one hour with Riegel's exponent 1.06 (as in [`predict`](#predict)): the distance
-  for 3600 s is `d · (3600 / t)^(1/1.06)`. The suggestion is the fastest effort, valid from its
-  date: a slower race was usually slowed by hills, heat or tactics. A hilly course gives a slow
-  value; compare its profile with [`grades`](#grades).
+  defined): every maximal effort of 20 to 100 minutes: the efforts above, with the official time
+  where the race has one, and the bests (`bests`) that [`predict`](#predict) keeps as maximal
+  (within its envelope of the window's races and bests). Each is put on flat ground with the cost
+  factor of its course where it has records, and carried to one hour with Riegel's exponent
+  1.06: the distance for 3600 s is `d · (3600 / t)^(1/1.06)`. Trail results and courses with a
+  cost factor above 1.05 give none (the cost model underestimates them, as in `predict`). The
+  suggestion is the fastest, valid from its date: a slower race was usually slowed by heat,
+  tactics or a lack of effort.
 - **FTP** (rides): 95 % of the best 20-minute power in the window (Garmin's `maxAvgPower_1200`),
   Coggan's 20-minute test. If no ride had an all-out 20 minutes, it is low.
 - **CSS** (swims), critical swim speed (Wakayoshi et al. 1992, as swim coaches use it): from the

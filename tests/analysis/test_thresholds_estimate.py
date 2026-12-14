@@ -11,8 +11,11 @@ from typer.testing import CliRunner
 
 from tests.analysis.fitness_data import (  # noqa: F401
     RIDE,
+    ROAD_10K_S,
     TODAY,
+    days_before,
     fixed_today,
+    polluted,
     race,
     recorded,
     summary,
@@ -49,7 +52,7 @@ def races(conn):
     race(conn, date(2030, 3, 1), "Spring 10k", 10.0, time_s=2395.0, activity_id=1)
     # Garmin marks it as a race; no entry in races
     recorded(conn, 2, date(2030, 5, 1), ten_k(176.0), eventType={"typeKey": "race"})
-    # a half marathon: too long for either estimate
+    # a half marathon without records: a threshold pace, no LTHR
     summary(conn, 3, date(2030, 4, 1), distance=21098.0, duration=5400.0, averageHR=165.0)
     race(conn, date(2030, 4, 1), "Half", 21.1, time_s=5400.0, activity_id=3)
     # an ordinary run: not an effort
@@ -74,11 +77,14 @@ def test_run_estimates(races) -> None:
     assert efforts[1]["time_s"] == 2395.0 and efforts[1]["time_source"] == "official"
     assert efforts[1]["lthr_bpm"] == pytest.approx(172.0, abs=0.5)
     assert efforts[2]["lthr_bpm"] == pytest.approx(176.0, abs=0.5)
-    assert efforts[3]["lthr_bpm"] is None and efforts[3]["pace60_s_per_km"] is None
-    assert any("not 30 to 60 min" in n for n in efforts[3]["notes"])
+    assert efforts[3]["lthr_bpm"] is None
+    assert efforts[3]["pace60_s_per_km"] == pytest.approx(te.pace_at_hour(21100, 5400), abs=0.1)
+    assert any("no per-second data" in n for n in efforts[3]["notes"])
+    assert efforts[1]["lthr_method"] == te.FRIEL
     by = {s["metric"]: s for s in out["suggestions"]}
     lthr = by["lthr"]
     assert lthr["value"] == 174 and lthr["valid_from"] == date(2030, 5, 1)
+    assert lthr["method"] == te.FRIEL and lthr["confidence"] == "normal"
     assert lthr["current"] is None and lthr["change"] is None
     assert lthr["command"].startswith(
         "coach athlete thresholds set lthr 174 --sport run --from 2030-05-01 --source estimate"
@@ -158,3 +164,60 @@ def test_thresholds_estimate_command(env, races) -> None:
     assert runner.invoke(app, ["thresholds-estimate", "--sport", "row"]).exit_code == 2
     empty = runner.invoke(app, ["thresholds-estimate", "--days", "1"]).output
     assert "no evidence" in empty
+
+
+def half(hr_end: float, seconds: int = 5100) -> list[Phase]:
+    """A made-up half marathon of 85 min: the heart rate rises for 10 min, then holds."""
+    speed = 21097.5 / seconds
+    return [
+        Phase(600, speed=speed, hr=(140.0, hr_end), cad=180.0),
+        Phase(seconds - 600, speed=speed, hr=hr_end, cad=180.0),
+    ]
+
+
+@pytest.mark.db
+def test_lthr_from_long_races_is_a_lower_estimate(conn) -> None:
+    for n, (day, hr) in enumerate(((date(2030, 3, 1), 166.0), (date(2030, 5, 1), 170.0)), 1):
+        recorded(conn, n, day, half(hr))
+        race(conn, day, f"Half {n}", 21.0975, time_s=5100.0, activity_id=n)
+    out = te.estimate(conn, today=TODAY, sport="run")
+    lthr = next(s for s in out["suggestions"] if s["metric"] == "lthr")
+    assert lthr["method"] == te.LONG_RACE and lthr["confidence"] == "lower"
+    assert lthr["value"] == 168 and lthr["valid_from"] == date(2030, 5, 1)
+    assert "a lower estimate" in lthr["command"]
+    # a 10 km race with a Friel value takes over; the long races stay as evidence
+    recorded(conn, 3, date(2030, 4, 1), ten_k(175.0))
+    race(conn, date(2030, 4, 1), "10k", 10.0, time_s=2400.0, activity_id=3)
+    out = te.estimate(conn, today=TODAY, sport="run")
+    lthr = next(s for s in out["suggestions"] if s["metric"] == "lthr")
+    assert lthr["method"] == te.FRIEL and lthr["value"] == 175
+    assert [e["used"] for e in lthr["evidence"]].count(False) == 2
+
+
+@pytest.mark.db
+def test_a_polluted_season(conn) -> None:
+    polluted(conn)
+    out = te.estimate(conn, today=TODAY, sport="run")
+    efforts = {e["name"]: e for e in out["efforts"]}
+    assert efforts["Road 10k"]["lthr_method"] == te.FRIEL
+    assert efforts["Road half"]["lthr_method"] == te.LONG_RACE
+    trail = efforts["Mountain trail 30k"]
+    assert trail["pace60_s_per_km"] is None and trail["lthr_bpm"] is None
+    assert any("not 20 to 100 min" in n for n in trail["notes"])
+    assert out["bests"] == []  # the slow bests of the training run are not maximal
+    by = {s["metric"]: s for s in out["suggestions"]}
+    assert by["lthr"]["value"] == round(efforts["Road 10k"]["lthr_bpm"])
+    pace = by["threshold_pace_s_per_km"]
+    expected = te.pace_at_hour(10000, ROAD_10K_S)
+    assert pace["value"] == pytest.approx(expected, abs=1.5)
+
+
+@pytest.mark.db
+def test_a_maximal_best_gives_a_threshold_pace(conn) -> None:
+    race(conn, days_before(30), "10k", 10.0, time_s=2500.0)
+    summary(conn, 5, days_before(10), distance=16000.0, duration=3900.0, fastestSplit_10000=2440.0)
+    out = te.estimate(conn, today=TODAY, sport="run")
+    assert [b["activity_id"] for b in out["bests"]] == [5]
+    pace = next(s for s in out["suggestions"] if s["metric"] == "threshold_pace_s_per_km")
+    assert pace["value"] == round(te.pace_at_hour(10000, 2440))
+    assert pace["evidence"][-1]["origin"] == "best"

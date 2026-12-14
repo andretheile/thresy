@@ -1,53 +1,65 @@
-"""A race-time prediction from the athlete's own results, as a range.
+"""A race-time prediction from the athlete's own maximal efforts, as a range.
 
-**Inputs** (:func:`gather`): everything from the 365 days (:data:`WINDOW_DAYS`) before the race
-day (``--date``, default today; inputs from the race day itself are never used, so a prediction
-for a past race uses what was known before it):
+**Candidates** (:func:`gather`): everything from the 365 days (:data:`WINDOW_DAYS`) before the
+race day (``--date``, default today; results from the race day itself are never used, so a
+prediction for a past race uses what was known before it):
 
 * race results in ``races`` (status ``done``, with a time and a distance; the official time when
   there is one, else the watch time), for runs or races without a linked activity;
-* the season-style bests over 5 km, 10 km, half and marathon in Garmin's summaries
-  (``fastestSplit_<m>``, :data:`BEST_DISTANCES_M`): the best of each in the window. A best set
-  inside a race that is already an input is left out (a 5 km split of a 10 km race is no 5 km
-  race): the best of the other activities counts.
+* the best 5 km, 10 km, half and marathon in Garmin's summaries (``fastestSplit_<m>``,
+  :data:`BEST_DISTANCES_M`) of the activities that are not race candidates (a 5 km split of a
+  10 km race is no 5 km race).
 
-**Weights.** Recent results count more: a weight halves every :data:`HALF_LIFE_DAYS` days of age
-(``0.5 ** (age / 90)``); a best from a training run counts :data:`BEST_WEIGHT` of a race,
-because it may not have been an all-out effort. The output gives every input's weight as a share
-of the total.
+**Terrain.** Every candidate with per-second data is put onto flat ground: its time divided by
+the cost factor of its course (:func:`thresy.analysis.terrain.course_cost`, Minetti et al. 2002)
+over the whole race, or over the stretch where the best was run (found again in the records). A
+candidate without records keeps its time (``terrain_factor`` null) and counts as road.
 
-**Terrain.** Every input with per-second data is put onto flat ground: its time divided by the
-cost factor of its course (:func:`thresy.analysis.terrain.course_cost`, Minetti et al. 2002) over
-the whole race, or over the stretch where the best was run (found again in the records). An
-input without records keeps its time (``terrain_factor`` null). So a fast result on a net
-downhill course does not make a rolling course look fast.
+**Which candidates count** (:func:`select`); every one left out is listed with its reason:
+
+1. *Road against trail: like with like.* Minetti's cost is measured on a treadmill; on
+   technical ground, mud and long descents a race costs much more than it says, so a trail or
+   mountain result does not translate to the road, nor a road result to the trail. A candidate
+   on a course with a cost factor above :data:`ROAD_MAX_COST` (1.05, about +2 % gradient
+   throughout or a rolling course with long climbs) or of a trail type (:data:`TRAIL_TYPES`)
+   counts only when ``--course`` is itself such a course (cost factor above 1.05). For such a
+   course the road results are left out when there are trail or hilly ones; without any, the
+   road results are used and a note says the answer is likely too fast.
+2. *Maximal efforts only.* A best inside a training run, or a race run as a training run, is
+   slower than the athlete can run. Every remaining candidate is carried to the target distance
+   D with Riegel's exponent 1.06: ``flat time · (D / d)^1.06``; E is the fastest of these
+   equivalents. A candidate counts when its equivalent is within :data:`ENVELOPE_PCT` (3 %) of E,
+   widened by ``(longer / shorter distance)^``:data:`EXPONENT_SLACK` between it and the
+   candidate that set E: individual exponents differ from 1.06 (most runners lose more than
+   1.06 says over longer distances), so a half run at the same effort as a 10 km looks a little
+   slower than its 1.06 equivalent. The others are left out as sub-maximal.
+
+**Weights**, for the inputs that count: a weight halves every :data:`HALF_LIFE_DAYS` days of age
+(``0.5 ** (age / 90)``); a best from a training run counts :data:`BEST_WEIGHT` of a race. The
+output gives every input's weight as a share of the total.
 
 **The exponent.** Riegel's model t = a · d^b (Riegel 1981, "Athletic records and human
-endurance", American Scientist 69:285-290) is fitted to the flat-equivalent times by weighted
+endurance", American Scientist 69:285-290) is fitted to the flat times of the inputs by weighted
 least squares on log t = log a + b log d. The fitted b is used when the inputs span at least
 :data:`MIN_DISTANCE_RATIO` in distance and b lies within :data:`EXPONENT_RANGE`; otherwise b =
-:data:`RIEGEL_EXPONENT` (1.06) and only a is fitted. A best that is more than
-:data:`SLOW_OUTLIER_PCT` % slower than the fit of the other inputs is left out as probably not
-all-out, the slowest first, and the check is repeated (races are never left out; at least two
-inputs stay).
+:data:`RIEGEL_EXPONENT` (1.06) and only a is fitted.
 
-**The prediction** for distance D on the flat is a · D^b; times the cost factor of ``--course``
-(an activity or a GPX file, as in ``grades``) when given; times the heat factor for ``--temp``:
-:data:`HEAT_PCT_PER_C` % per °C above :data:`HEAT_REF_C` °C. The heat factor approximates the
-slowing of recreational marathoners with rising WBGT in Ely MR, Cheuvront SN, Roberts WO,
-Montain SJ (2007), "Impact of weather on marathon-running performance", Med Sci Sports Exerc
-39(3):487-493, where finishing times rose steadily above WBGT 5-10 °C, more for slower runners
-than for the winners. WBGT is not air temperature (in shade it is usually lower), and the inputs
-are not adjusted for their own temperature, so in summer inputs a cool race is predicted slow
-rather than fast.
+**The prediction** for distance D on the flat is a · D^b, the weighted mean (in log time) of what
+each input predicts with that b; times the cost factor of ``--course`` (an activity or a GPX
+file, as in ``grades``) when given; times the heat factor for ``--temp``: :data:`HEAT_PCT_PER_C`
+% per °C above :data:`HEAT_REF_C` °C. The heat factor approximates the slowing of recreational
+marathoners with rising WBGT in Ely MR, Cheuvront SN, Roberts WO, Montain SJ (2007), "Impact of
+weather on marathon-running performance", Med Sci Sports Exerc 39(3):487-493, where finishing
+times rose steadily above WBGT 5-10 °C, more for slower runners than for the winners. WBGT is not
+air temperature (in shade it is usually lower), and the inputs are not adjusted for their own
+temperature, so in summer inputs a cool race is predicted slow rather than fast.
 
-**The range** is one standard error of prediction in log time: the weighted scatter of the
-inputs around the fit (s, with n - 2 degrees of freedom when b was fitted, n - 1 otherwise) and
-the uncertainty of the line at D (``s² · (1 + 1/n + (log D - mean)² / Sxx)`` when b was fitted;
-with b fixed ``s² · (1 + 1/n)`` plus (:data:`EXPONENT_SD` · (log D - mean))², an assumption of
-this command for how far an individual's exponent strays from 1.06). It is at least
-±:data:`MIN_RANGE_PCT` %, the day-to-day scatter of a race. About two predictions in three
-should land inside it; it widens the further D lies from the inputs.
+**The range** in log time is the square root of two parts: the weighted spread of what the
+inputs predict for D (their weighted standard deviation around the prediction) and the
+uncertainty of the exponent, :data:`EXPONENT_SD` · |log D - the inputs' weighted mean log
+distance| (an assumption of this command for how far an individual's exponent strays). It is at
+least ±:data:`MIN_RANGE_PCT` %, the day-to-day scatter of a race. With consistent inputs near D
+it is a few per cent; it widens with scattered inputs and with distance from them.
 """
 
 from __future__ import annotations
@@ -71,9 +83,18 @@ BEST_DISTANCES_M: tuple[int, ...] = (5000, 10000, 21098, 42195)
 RIEGEL_EXPONENT = 1.06
 EXPONENT_RANGE = (1.02, 1.15)
 MIN_DISTANCE_RATIO = 1.5
-SLOW_OUTLIER_PCT = 5.0
+ROAD_MAX_COST = 1.05
+"""Courses with a higher Minetti cost factor count as hilly (see the module docstring)."""
+TRAIL_TYPES = ("trail_running", "ultra_run", "obstacle_run")
+"""Garmin activity types whose results do not translate to the road."""
+ENVELOPE_PCT = 3.0
+"""How much slower than the best equivalent an input may be and still count as maximal."""
+EXPONENT_SLACK = 0.03
+"""Extra room per log distance ratio for individual exponents (1.06 ± 0.03)."""
 EXPONENT_SD = 0.02
 MIN_RANGE_PCT = 2.0
+OLD_BEST_DAYS = 180
+"""An envelope set longer ago than this gets a note: fitness may have changed since."""
 HEAT_REF_C = 10.0
 HEAT_PCT_PER_C = 0.4
 COURSE_LENGTH_TOL = 0.05
@@ -95,8 +116,12 @@ class Input:
     age_days: int = 0
     weight: float = 0.0
     weight_share_pct: float = 0.0
+    activity_type: str | None = None
     terrain_factor: float | None = None
     flat_time_s: float = 0.0
+    equivalent_s: float | None = None
+    """The flat time carried to the target distance with Riegel's 1.06 (:func:`select`)."""
+    vs_envelope_pct: float | None = None
     used: bool = True
     reason: str | None = None
     residual_pct: float | None = None
@@ -109,7 +134,7 @@ class Input:
         out.update(self.extra)
         out["label"] = fc.distance_label(self.distance_m)
         out.update(speed_fields(self.distance_m / self.time_s, "run"))
-        for key in ("time_s", "flat_time_s", "predicted_s"):
+        for key in ("time_s", "flat_time_s", "predicted_s", "equivalent_s"):
             out[key] = fc.rounded(out[key])
         out["weight"] = round(self.weight, 4)
         return out
@@ -121,7 +146,8 @@ class Input:
 def _race_inputs(conn: Any, lo: date, hi: date) -> list[Input]:
     rows = conn.execute(
         """SELECT r.id, r.date, r.name, r.distance_km, r.activity_id, r.result,
-                  a.sport, a.distance_m, coalesce(a.duration_s, a.elapsed_s, a.moving_s) AS act_s
+                  a.sport, a.type, a.distance_m,
+                  coalesce(a.duration_s, a.elapsed_s, a.moving_s) AS act_s
              FROM races r LEFT JOIN activities a ON a.id = r.activity_id
             WHERE r.status = 'done' AND r.date BETWEEN %s AND %s
             ORDER BY r.date""",
@@ -149,6 +175,7 @@ def _race_inputs(conn: Any, lo: date, hi: date) -> list[Input]:
                 name=r["name"],
                 source=source or "official",
                 race_id=r["id"],
+                activity_type=r["type"],
             )
         )
     return out
@@ -186,8 +213,10 @@ def _terrain(conn: Any, item: Input) -> None:
     if not item.activity_id:
         return
     has = conn.execute(
-        "SELECT has_records FROM activities WHERE id = %s", (item.activity_id,)
+        "SELECT has_records, type FROM activities WHERE id = %s", (item.activity_id,)
     ).fetchone()
+    if has:
+        item.activity_type = has["type"]
     if not has or not has["has_records"]:
         return
     from_m = to_m = None
@@ -213,22 +242,89 @@ def _terrain(conn: Any, item: Input) -> None:
     item.flat_time_s = item.time_s / cost["cost_factor"]
 
 
-def gather(conn: Any, day: date, *, terrain: bool = True) -> list[Input]:
-    """The inputs for a prediction on ``day``: races and bests from the window before it, with
-    their weights and flat-equivalent times."""
+def gather(conn: Any, day: date, *, terrain: bool = True, days: int = WINDOW_DAYS) -> list[Input]:
+    """The candidates for a prediction on ``day``: races and bests from the ``days`` before it,
+    with their flat-equivalent times (no selection, no weights yet: :func:`select`)."""
     hi = day - timedelta(days=1)
-    lo = day - timedelta(days=WINDOW_DAYS)
+    lo = day - timedelta(days=days)
     races = _race_inputs(conn, lo, hi)
     inputs = races + _best_inputs(conn, lo, hi, races)
     for item in inputs:
         item.age_days = (day - item.local_date).days
-        base = RACE_WEIGHT if item.kind == "race" else BEST_WEIGHT
-        item.weight = base * 0.5 ** (item.age_days / HALF_LIFE_DAYS)
         if terrain:
             _terrain(conn, item)
         else:
             item.flat_time_s = item.time_s
+            if item.activity_id and item.activity_type is None:
+                row = conn.execute(
+                    "SELECT type FROM activities WHERE id = %s", (item.activity_id,)
+                ).fetchone()
+                item.activity_type = row["type"] if row else None
     return sorted(inputs, key=lambda i: (i.local_date, i.distance_m))
+
+
+def equivalent(item: Input, distance_m: float) -> float:
+    """The flat time of ``item`` carried to ``distance_m`` with Riegel's 1.06."""
+    return item.flat_time_s * (distance_m / item.distance_m) ** RIEGEL_EXPONENT
+
+
+def rough(item: Input) -> str | None:
+    """Why ``item`` is a trail or hilly result, or None for a road result."""
+    if item.activity_type in TRAIL_TYPES:
+        return f"a trail result ({item.activity_type})"
+    if item.terrain_factor is not None and item.terrain_factor > ROAD_MAX_COST:
+        return f"a hilly course ({(item.terrain_factor - 1) * 100:+.1f} % for its gradients)"
+    return None
+
+
+def select(inputs: list[Input], distance_m: float, course_cost: float | None = None) -> list[str]:
+    """Mark the inputs that count (``used``) and weigh them; the others get a ``reason`` (see
+    the module docstring). Returns notes on the choice."""
+    notes: list[str] = []
+    hilly_target = course_cost is not None and course_cost > ROAD_MAX_COST
+    for i in inputs:
+        i.used, i.reason, i.weight = True, None, 0.0
+        i.equivalent_s = equivalent(i, distance_m)
+    rough_ones = [i for i in inputs if rough(i)]
+    if not hilly_target:
+        for i in rough_ones:
+            i.used = False
+            i.reason = (
+                f"{rough(i)}: the cost model underestimates technical ground and long descents,"
+                " so it counts only for a hilly --course"
+            )
+    elif rough_ones:
+        for i in inputs:
+            if not rough(i):
+                i.used = False
+                i.reason = (
+                    "a road result: the course is hilly, and there are trail or hilly results to"
+                    " compare it with"
+                )
+    elif inputs:
+        notes.append(
+            "no trail or hilly results in the window: predicted from road results with the"
+            " course's cost, which underestimates technical ground: likely too fast"
+        )
+    road = [i for i in inputs if i.used]
+    if road:
+        top = min(road, key=lambda i: i.equivalent_s)
+        for i in road:
+            i.vs_envelope_pct = round((i.equivalent_s / top.equivalent_s - 1) * 100, 1)
+            ratio = max(i.distance_m, top.distance_m) / min(i.distance_m, top.distance_m)
+            allowed = (1 + ENVELOPE_PCT / 100) * ratio**EXPONENT_SLACK
+            if i.equivalent_s > top.equivalent_s * allowed:
+                i.used = False
+                i.reason = (
+                    f"sub-maximal: {i.vs_envelope_pct:.1f} % slower than the"
+                    f" {top.kind} {fc.distance_label(top.distance_m)} of {top.local_date} by"
+                    f" Riegel {RIEGEL_EXPONENT} (allowed {(allowed - 1) * 100:.1f} %)"
+                )
+    for i in inputs:
+        if i.used:
+            base = RACE_WEIGHT if i.kind == "race" else BEST_WEIGHT
+            i.weight = base * 0.5 ** (i.age_days / HALF_LIFE_DAYS)
+    return notes
 
 
 # The fit ----------------------------------------------------------------------------------------
@@ -243,19 +339,10 @@ class Fit:
     reason: str
     n: int
     x_mean: float
-    sxx: float
-    s: float | None
+    """The weighted mean log distance of the inputs."""
 
     def log_time(self, metres: float) -> float:
         return self.a + self.b * math.log(metres)
-
-    def sigma(self, metres: float) -> float:
-        """One standard error of prediction in log time at ``metres`` (module docstring)."""
-        dx = math.log(metres) - self.x_mean
-        s2 = (self.s or 0.0) ** 2
-        if self.fitted:
-            return math.sqrt(s2 * (1 + 1 / self.n + dx * dx / self.sxx))
-        return math.sqrt(s2 * (1 + 1 / self.n) + (EXPONENT_SD * dx) ** 2)
 
 
 def fit(inputs: list[Input]) -> Fit:
@@ -266,9 +353,9 @@ def fit(inputs: list[Input]) -> Fit:
     x = np.log([i.distance_m for i in used])
     y = np.log([i.flat_time_s for i in used])
     w = np.array([i.weight for i in used])
-    w = w / w.sum() * len(used)
+    w = w / w.sum()
     n = len(used)
-    xm = float((w * x).sum() / w.sum())
+    xm = float((w * x).sum())
     sxx = float((w * (x - xm) ** 2).sum())
     ratio = math.exp(float(x.max() - x.min()))
     b = RIEGEL_EXPONENT
@@ -279,7 +366,7 @@ def fit(inputs: list[Input]) -> Fit:
             f" (need a ratio of {MIN_DISTANCE_RATIO:g})"
         )
     else:
-        ym = float((w * y).sum() / w.sum())
+        ym = float((w * y).sum())
         slope = float((w * (x - xm) * (y - ym)).sum() / sxx)
         lo, hi = EXPONENT_RANGE
         if lo <= slope <= hi:
@@ -290,38 +377,21 @@ def fit(inputs: list[Input]) -> Fit:
                 f"Riegel's {RIEGEL_EXPONENT}: the fitted {slope:.3f} lies outside {lo}-{hi}"
                 " (inputs of unequal effort)"
             )
-    a = float((w * (y - b * x)).sum() / w.sum())
-    dof = n - (2 if fitted else 1)
-    s = None
-    if dof > 0:
-        r = y - (a + b * x)
-        s = math.sqrt(float((w * r * r).sum()) / dof)
-    return Fit(a=a, b=b, fitted=fitted, reason=reason, n=n, x_mean=xm, sxx=sxx, s=s)
+    a = float((w * (y - b * x)).sum())
+    return Fit(a=a, b=b, fitted=fitted, reason=reason, n=n, x_mean=xm)
 
 
-def fit_with_outliers(inputs: list[Input]) -> Fit:
-    """:func:`fit`, leaving out bests slower than the fit of the other inputs by more than
-    :data:`SLOW_OUTLIER_PCT` (one at a time, the slowest first, at least two inputs kept)."""
-    while True:
-        used = [i for i in inputs if i.used]
-        if len(used) <= 2:
-            return fit(inputs)
-        worst, worst_pct = None, SLOW_OUTLIER_PCT
-        for i in used:
-            if i.kind != "best":
-                continue
-            i.used = False  # the fit of the others
-            others = fit(inputs)
-            i.used = True
-            pct = (i.flat_time_s / math.exp(others.log_time(i.distance_m)) - 1) * 100
-            if pct > worst_pct:
-                worst, worst_pct = i, pct
-        if worst is None:
-            return fit(inputs)
-        worst.used = False
-        worst.reason = (
-            f"{worst_pct:.1f} % slower than the fit of the others: probably not an all-out effort"
-        )
+def spread(inputs: list[Input], model: Fit, distance_m: float) -> tuple[float, float]:
+    """The two parts of the range in log time: the weighted standard deviation of what the used
+    inputs predict for ``distance_m``, and the exponent's uncertainty there."""
+    used = [i for i in inputs if i.used]
+    w = np.array([i.weight for i in used])
+    w = w / w.sum()
+    logs = np.array([math.log(i.flat_time_s) + model.b * math.log(distance_m / i.distance_m)
+                     for i in used])  # fmt: skip
+    centre = model.log_time(distance_m)
+    scatter = math.sqrt(float((w * (logs - centre) ** 2).sum()))
+    return scatter, EXPONENT_SD * abs(math.log(distance_m) - model.x_mean)
 
 
 # The prediction ---------------------------------------------------------------------------------
@@ -356,7 +426,8 @@ def predict(
     if distance_m <= 0:
         raise AnalysisError("the distance must be positive")
     inputs = gather(conn, day, terrain=terrain)
-    notes = []
+    course_factor = course["cost_factor"] if course else 1.0
+    notes = select(inputs, distance_m, course_factor if course else None)
     result: dict[str, Any] = {
         "distance_m": round(distance_m, 1),
         "label": fc.distance_label(distance_m),
@@ -368,16 +439,21 @@ def predict(
         "inputs": [],
         "notes": notes,
     }
-    if not inputs:
-        result.update(time_s=None, low_s=None, high_s=None)
-        notes.append(
-            f"no race results or best efforts from {result['inputs_from']} to"
-            f" {result['inputs_to']}: nothing to predict from"
-        )
+    if not any(i.used for i in inputs):
+        result.update(time_s=None, low_s=None, high_s=None, inputs=[i.as_dict() for i in inputs])
+        if inputs:
+            notes.append(
+                "no road results to predict from: every candidate is a trail or hilly result"
+                " (give the hilly race course with --course to use them)"
+            )
+        else:
+            notes.append(
+                f"no race results or best efforts from {result['inputs_from']} to"
+                f" {result['inputs_to']}: nothing to predict from"
+            )
         return result
-    model = fit_with_outliers(inputs)
+    model = fit(inputs)
     total = sum(i.weight for i in inputs if i.used)
-    course_factor = course["cost_factor"] if course else 1.0
     heat_factor = result["heat"]["factor"] if result["heat"] else 1.0
     for i in inputs:
         i.weight_share_pct = round(i.weight / total * 100, 1) if i.used else 0.0
@@ -388,7 +464,15 @@ def predict(
         )
     flat = math.exp(model.log_time(distance_m))
     time_s = flat * course_factor * heat_factor
-    half = max(model.sigma(distance_m), math.log(1 + MIN_RANGE_PCT / 100))
+    scatter, exponent_part = spread(inputs, model, distance_m)
+    half = max(math.hypot(scatter, exponent_part), math.log(1 + MIN_RANGE_PCT / 100))
+    top = min((i for i in inputs if i.used), key=lambda i: i.equivalent_s)
+    if top.age_days > OLD_BEST_DAYS:
+        notes.append(
+            f"the fastest input ({top.kind} {fc.distance_label(top.distance_m)}) is from"
+            f" {top.local_date}, {top.age_days} days ago: if fitness has changed since, so has"
+            " the answer"
+        )
     if course and abs(course["length_km"] * 1000 / distance_m - 1) > COURSE_LENGTH_TOL:
         notes.append(
             f"the course measures {course['length_km']:.2f} km, the prediction is for"
@@ -414,9 +498,11 @@ def predict(
             "fitted": model.fitted,
             "reason": model.reason,
             "riegel": RIEGEL_EXPONENT,
-            "scatter_pct": None if model.s is None else round((math.exp(model.s) - 1) * 100, 1),
+            "uncertainty_pct": round((math.exp(exponent_part) - 1) * 100, 1),
         },
+        scatter_pct=round((math.exp(scatter) - 1) * 100, 1),
         n_inputs=sum(1 for i in inputs if i.used),
+        n_left_out=sum(1 for i in inputs if not i.used),
         inputs=[i.as_dict() for i in inputs],
     )
     return result
@@ -444,14 +530,19 @@ def format_text(result: dict[str, Any]) -> str:
 
     head = f"{result['label']} on {result['date']}"
     if result.get("time_s") is None:
-        return "\n".join([f"{head}: no prediction", *result["notes"]])
+        left = [
+            f"left out: {i['local_date']} {i['kind']} {i['label']}: {i['reason']}"
+            for i in result["inputs"]
+        ]
+        return "\n".join([f"{head}: no prediction", *result["notes"], *left])
     ex = result["exponent"]
     lines = [
         f"{head}: {fmt.duration(result['time_s'])} ({result['speed_text']}), likely"
         f" {fmt.duration(result['low_s'])} to {fmt.duration(result['high_s'])}"
         f" (±{result['range_pct']:.1f} %)",
         f"exponent {ex['b']:.3f}: {ex['reason']}; flat-course time"
-        f" {fmt.duration(result['flat_time_s'])}",
+        f" {fmt.duration(result['flat_time_s'])}; range from the inputs' spread"
+        f" {result['scatter_pct']:.1f} % and the exponent {ex['uncertainty_pct']:.1f} %",
     ]
     if result["course"]:
         co = result["course"]
@@ -476,6 +567,7 @@ def format_text(result: dict[str, Any]) -> str:
                     "terrain": "-"
                     if i["terrain_factor"] is None
                     else f"{(i['terrain_factor'] - 1) * 100:+.1f}%",
+                    "env": "-" if i["vs_envelope_pct"] is None else f"{i['vs_envelope_pct']:+.1f}%",
                     "pred": fmt.duration(i["predicted_s"]) if i["used"] else "left out",
                     "w": f"{i['weight_share_pct']:.0f}%" if i["used"] else "-",
                 }
@@ -486,13 +578,14 @@ def format_text(result: dict[str, Any]) -> str:
                 ("what", "input"),
                 ("time", "time"),
                 ("terrain", "terrain"),
+                ("env", "vs fastest"),
                 ("pred", "predicts"),
                 ("w", "weight"),
             ],
         )
     )
     lines.extend(
-        f"left out: {i['local_date']} {i['label']}: {i['reason']}"
+        f"left out: {i['local_date']} {i['kind']} {i['label']}: {i['reason']}"
         for i in result["inputs"]
         if not i["used"]
     )

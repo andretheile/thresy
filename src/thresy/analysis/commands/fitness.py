@@ -863,25 +863,26 @@ def records_cmd(sport: SportArg = None, json_out: JsonOption = False) -> None:
 
 PREDICT_HELP = c.paragraphs(
     """A race time for DISTANCE (5k, 10k, 21.1, half, marathon, 400m, 1mi ...) as a range, from
-    the athlete's own race results and best efforts of the 365 days before --date (default
-    today; never from the race day itself).""",
-    """Inputs: the races in coach races with a time (official when given), and the best 5 km,
-    10 km, half and marathon splits in Garmin's summaries; a best set inside a race that is an
-    input is left out. Weights halve every 90 days of age; a best counts half a race. Inputs
+    the athlete's own maximal efforts of the 365 days before --date (default today; never from
+    the race day itself).""",
+    """Candidates: the races in coach races with a time (official when given), and the best
+    5 km, 10 km, half and marathon splits in Garmin's summaries of the other activities. Those
     with per-second data are put onto flat ground with the cost of their course (Minetti et al.
     2002; --no-terrain keeps their times).""",
-    """Riegel's t = a * d^b is fitted to them (weighted, in logs); b is fitted when the inputs
+    """Which count: like with like, so trail results and courses costing more than 5 % for
+    their gradients count only for such a --course (and then the road results are left out).
+    Maximal efforts only: each is carried to DISTANCE with Riegel's 1.06, and those more than
+    3 % slower than the fastest (a little more between different distances) are left out as
+    sub-maximal. Every one left out is listed with its reason. Weights halve every 90 days of
+    age; a best counts half a race.""",
+    """Riegel's t = a * d^b is fitted to the inputs (weighted, in logs); b is fitted when they
     span distances by a factor of 1.5 or more and it comes out between 1.02 and 1.15, else
-    1.06. A best more than 5 % slower than the fit of the other inputs is left out as not
-    all-out. The range is
-    one standard error of prediction (the scatter of the inputs and how far D lies from them),
-    at least 2 %.""",
+    1.06. The range combines the weighted spread of what the inputs predict and the exponent's
+    uncertainty (0.02 per unit of log distance from the inputs), at least 2 %.""",
     """--course: an activity or a GPX file (as in grades, @FROM-TO allowed): the prediction is
     multiplied by the cost factor of its gradients (100 m pieces, Minetti's energy cost against
     the flat). --temp C: plus 0.4 % per degree above 10 °C, an approximation after Ely et al.
     2007 (marathons slowed steadily as WBGT rose above 5-10 °C, more for slower runners).""",
-    """The output lists every input with its date, time, terrain correction, the time it
-    predicts on its own and its weight.""",
 )
 
 
@@ -1167,12 +1168,14 @@ THRESHOLDS_ESTIMATE_HELP = c.paragraphs(
     command that would store it (coach athlete thresholds set ... --source estimate). Nothing is
     stored: the coach or the athlete decides.""",
     """Runs, from races (races done with a linked run, runs Garmin marks as a race, and
-    --activity ID for a time trial) of the last --days: LTHR = mean heart rate of the last
-    20 min of an effort of 30 to 60 min (Friel), the median over the efforts, efforts with an
-    unreliable heart rate left out; threshold pace = the fastest such effort carried to one hour
-    with Riegel's 1.06. Rides: FTP = 95 % of the best 20-min power (Coggan). Swims: CSS =
-    (T400 - T200) / 2 per 100 m from the fastest continuous freestyle 200 m and 400 m in the
-    pool.""",
+    --activity ID for a time trial) of the last --days. LTHR: the mean heart rate of the last
+    20 min of an effort of 30 to 60 min (Friel); without one, the mean from minute 10 of a race
+    of 60 to 100 min, a lower estimate (lower confidence); the median over the efforts, those
+    with an unreliable heart rate left out. Threshold pace: the fastest maximal effort of 20 to
+    100 min (these races and the bests predict keeps as maximal) on flat ground, carried to one
+    hour with Riegel's 1.06; trail and hilly courses give none.""",
+    """Rides: FTP = 95 % of the best 20-min power (Coggan). Swims: CSS = (T400 - T200) / 2 per
+    100 m from the fastest continuous freestyle 200 m and 400 m in the pool.""",
 )
 
 
@@ -1184,7 +1187,7 @@ THRESHOLDS_ESTIMATE_HELP = c.paragraphs(
     ),
     group="fitness",
     sports=("run", "ride", "swim"),
-    outputs=("suggestions", "value", "current", "command", "evidence", "efforts"),
+    outputs=("suggestions", "value", "method", "confidence", "current", "command", "evidence"),
     doc="docs/analysis/fitness.md#thresholds-estimate",
 )
 @app.command("thresholds-estimate", help=THRESHOLDS_ESTIMATE_HELP)

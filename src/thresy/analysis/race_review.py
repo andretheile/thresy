@@ -414,6 +414,7 @@ def review(conn: Any, ref: str, *, today: date, workspace: Any) -> dict[str, Any
         "range_pct": prediction.get("range_pct"),
         "inputs_to": prediction["inputs_to"],
         "n_inputs": prediction.get("n_inputs", 0),
+        "n_left_out": sum(1 for i in prediction["inputs"] if not i["used"]),
         "course_cost_factor": course["cost_factor"] if course else None,
         "heat": prediction["heat"],
         "notes": prediction["notes"],
@@ -521,7 +522,9 @@ def format_text(r: dict[str, Any]) -> str:
             f"prediction from the data up to {p['inputs_to']}: {fmt.duration(p['time_s'])}"
             f" ({fmt.duration(p['low_s'])} to {fmt.duration(p['high_s'])}); result"
             f" {fmt.signed_duration(p['result_vs_prediction_s'])}"
-            f" ({p['result_vs_prediction_pct']:+.1f} %), {inside} the range"
+            f" ({p['result_vs_prediction_pct']:+.1f} %), {inside} the range;"
+            f" {p['n_inputs']} input(s), {p['n_left_out']} left out (coach analysis predict"
+            f" --date {r['date']} lists them)"
         )
     else:
         lines.append("prediction: " + "; ".join(p["notes"]))

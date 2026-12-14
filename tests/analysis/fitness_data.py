@@ -120,3 +120,39 @@ def fixed_today(monkeypatch: pytest.MonkeyPatch) -> date:
 
 def days_before(n: int) -> date:
     return TODAY - timedelta(days=n)
+
+
+ROAD_10K_S = 2400.0
+ROAD_HALF_S = round(ROAD_10K_S * 2.10975**1.06)
+"""The road half of :func:`polluted`, at Riegel 1.06 from its road 10 km: 1:28:16."""
+
+
+def polluted(conn: Any) -> None:
+    """A season with two road races, a hilly trail race and a slow best inside a training run:
+    the road races say 10 km in 40:00 (Riegel 1.06 between them), the others are slower than
+    that for other reasons."""
+    speed = 10000 / ROAD_10K_S
+    road_10k = [
+        Phase(1200, speed=speed, hr=(158.0, 170.0), cad=182.0),
+        Phase(1200, speed=speed, hr=(170.0, 174.0), cad=182.0),
+    ]
+    recorded(conn, 101, days_before(20), road_10k)
+    race(conn, days_before(20), "Road 10k", 10.0, time_s=ROAD_10K_S, activity_id=101)
+    speed = 21097.5 / ROAD_HALF_S
+    road_half = [
+        Phase(600, speed=speed, hr=(145.0, 163.0), cad=180.0),
+        Phase(ROAD_HALF_S - 600, speed=speed, hr=(163.0, 168.0), cad=180.0),
+    ]
+    recorded(conn, 102, days_before(60), road_half)
+    race(conn, days_before(60), "Road half", 21.0975, time_s=ROAD_HALF_S, activity_id=102)
+    # 30 km of 8 % climbs and descents on technical ground: slower than the gradients explain
+    trail = [
+        Phase(seconds, speed=v, hr=150.0, cad=165.0, grade=g)
+        for _ in range(6)
+        for seconds, v, g in ((1250, 2.0, 0.08), (1000, 2.5, -0.08))
+    ]
+    recorded(conn, 103, days_before(40), trail, type_key="trail_running")
+    race(conn, days_before(40), "Mountain trail 30k", 30.0, time_s=13500.0, activity_id=103)
+    # a long training run whose fastest half and 10 km are far from all-out
+    summary(conn, 104, days_before(10), distance=28000.0, duration=9000.0, averageHR=145.0,
+            fastestSplit_21098=6300.0, fastestSplit_10000=2900.0)  # fmt: skip
