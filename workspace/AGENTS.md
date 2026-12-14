@@ -45,7 +45,7 @@ The commands (`coach <command> --help` explains every option and number; read it
 |---|---|
 | `coach analysis catalog --search WORDS` | which tested command answers a question, before you write SQL or a script |
 | `coach analysis list --days 14` | finding activities: id, pace, heart rate, ascent, load; `--sport`, `--min-km`/`--max-km`, `--min-gain-per-km`, `--sort load` |
-| morning: `coach analysis readiness`, `hrv`, `rhr`, `cycle`; `night`, `wellness --days 28` | today against the own normal (HRV, resting HR, sleep, 7-day load, days since hard), each low/normal/high; HRV and resting HR against their baseline; cycle day and phase (opt-in); last night (`--date` a wake date); trends per wake date |
+| morning: `coach analysis readiness`, `hrv`, `rhr`, `cycle`, `lifestyle`; `night`, `wellness --days 28` | today against the own normal (HRV, resting HR, sleep, 7-day load, days since hard), each low/normal/high, and whether training explains a poor night (`context`); HRV and resting HR against their baseline; cycle day and phase (opt-in); nights after logged evenings (opt-in, `coach athlete log`); last night (`--date` a wake date); trends per wake date |
 | after a session: `coach analysis activity ID`, `laps`, `drift ID@FROM-TO`, `zones`, `effort`, `compare ID ID`, `similar ID` | one session (an id, a date or `last`): splits, halves, drift, climbs, stops; the watch's laps; drift in a steady block; time in zones; training load and TRIMP; sessions side by side; comparable runs and where this one ranks |
 | `coach analysis sensor ID` | whether the heart rate can be trusted |
 | `coach analysis intervals ID`, `intervals-compare` | reps: pace, heart rate (average, last 30 s), recovery, cadence; the same kind of session over months and years |
