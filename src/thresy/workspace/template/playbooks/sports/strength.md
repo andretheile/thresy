@@ -12,7 +12,7 @@ Read this before you analyse, compare or plan a strength session, a climbing ses
 
 ## Zones and thresholds
 
-There are no training zones here; heart-rate zones of `coach athlete thresholds show` say little about a lift or a boulder. Body weight is the one stored value that matters (relative strength, climbing): `coach athlete thresholds set weight_kg 68 --note "athlete's scale"`, when the athlete gives it. Maximal loads and grades go into `memory/fitness.md` with their date.
+There are no training zones here; heart-rate zones of `coach athlete thresholds show` say little about a lift or a boulder. Body weight is the one stored value that matters (relative strength, climbing): `coach athlete thresholds set weight_kg 68 --note "athlete's scale"`, when the athlete gives it and no scale syncs to Garmin (a stored weight wins over Garmin's weigh-ins, so keep it current). Maximal loads and grades go into `memory/fitness.md` with their date.
 
 ## Sessions, and what to look at after one
 
