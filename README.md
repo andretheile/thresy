@@ -7,10 +7,11 @@ A self-hosted endurance coach for one athlete, running first. Thresy syncs your 
 (activities of every sport with per-second records, sleep, HRV, steps, and Garmin's further
 feeds such as training status, body battery and stress) into Postgres, and a coding agent
 (Claude Code, Codex or Cursor) answers your chat messages and sends a morning briefing and
-post-run debriefs by working with that data through plain command-line tools.
+debriefs after a session by working with that data through plain command-line tools.
 
-Runs, rides, swims and hikes each get their own units and evaluations. The coach itself is still
-a running coach: its persona and playbooks speak to a runner, and debriefs follow runs only.
+Runs, rides, swims and hikes each get their own units and evaluations. The coach coaches the
+sports in `COACH_SPORTS` (run by default) and counts the sessions you report in chat that the
+watch did not record.
 What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
 The name comes from "threshold", as in threshold runs.
@@ -45,10 +46,10 @@ through an unofficial community library, which can stop working at any time.
   Unix user, and never sees the Garmin, Telegram or database credentials of the services.
 - **Backup** dumps the database and uploads it, the FIT files and the coach's memory files and
   kept scripts to a bucket with a create-only credential, optionally encrypted with age.
-- **Routes**: the coach plans running routes with openrouteservice (a free key, or your own
-  instance) and hands them over as GPX files with a map picture, reads GPX files you send it, and
-  says how much of a route you have run before (computed from your data, locally). You import
-  the files into komoot or Garmin Connect yourself ([docs/routes.md](docs/routes.md)).
+- **Routes**: the coach plans running and cycling routes with openrouteservice (a free key, or
+  your own instance) and hands them over as GPX files with a map picture, reads GPX files you
+  send it, and says how much of a route you have run before (computed from your data, locally).
+  You import the files into komoot or Garmin Connect yourself ([docs/routes.md](docs/routes.md)).
 - **Dashboard** (optional): a private web page with last night, today's session, the week's
   plan next to what was run, runs, trends and races, behind a login ([docs/web.md](docs/web.md)).
 - Everything runs as one Docker Compose stack with no published ports.
@@ -60,9 +61,9 @@ coding agents working on this repository.
 ## Talking to the coach (Telegram)
 
 Most of the interaction happens in a private Telegram chat: morning briefings once last night's
-sleep arrives, debriefs a few minutes after a run syncs, and ad-hoc questions whenever you want
-to look deeper into your data. Every number comes from a `coach …` command or a read-only SQL
-query run in that session, and plots are sent directly in the chat.
+sleep arrives, debriefs a few minutes after a session syncs, and ad-hoc questions whenever you
+want to look deeper into your data. Every number comes from a `coach …` command or a read-only
+SQL query run in that session, and plots are sent directly in the chat.
 
 For example, asking *"Analyse Quarry Hill and how I performed over the last 5 years — send me a
 plot"* runs `coach analysis segments history quarry --since 2026-01-01 --plot`, fits pace
