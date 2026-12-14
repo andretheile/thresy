@@ -107,3 +107,12 @@ def test_date_window() -> None:
         common.date_window(None, None, "2030-03-11", "2030-03-10", default_days=28)
     with pytest.raises(ValueError, match="1 to 3660"):
         common.date_window(0, "2030-03-10", default_days=28)
+
+
+def test_times_are_rounded_before_they_are_split() -> None:
+    from thresy.analysis import fmt, plots
+    from thresy.analysis.output import speed_cell
+
+    assert plots.minutes_text(4.99999) == "5:00" and plots.minutes_text(3 + 55.5 / 60) == "3:56"
+    assert fmt.pace(1000 / (5000 / 1180)) == "3:56" and speed_cell(5000 / 1180, "run") == "3:56"
+    assert fmt.duration(3599.6) == "1:00:00"

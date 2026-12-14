@@ -251,6 +251,12 @@ def save(fig: Any, name: str, out_dir: Path | None) -> Path:
     return path
 
 
+def minutes_text(minutes: float) -> str:
+    """Minutes as ``M:SS``, rounded to the second (``4.9999`` is ``5:00``, never ``4:60``)."""
+    total = round(minutes * 60)
+    return f"{total // 60}:{total % 60:02d}"
+
+
 def _pace_axis(ax: Any, values: np.ndarray) -> None:
     """Pace in min/km on an inverted axis with M:SS tick labels."""
     from matplotlib.ticker import FuncFormatter
@@ -260,7 +266,7 @@ def _pace_axis(ax: Any, values: np.ndarray) -> None:
         lo, hi = np.nanpercentile(finite, [1, 99])
         pad = max((hi - lo) * 0.1, 0.1)
         ax.set_ylim(hi + pad, max(lo - pad, 0))
-    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{int(v)}:{round(v % 1 * 60):02d}"))
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: minutes_text(v)))
 
 
 def _pace_series(df: pd.DataFrame, window_s: int = 10, per_m: float = 1000.0) -> np.ndarray:
@@ -512,7 +518,7 @@ def plot_segment(
         t_min, t_max = min(dates), max(dates)
         near_right = t_max > t_min and (dates[b] - t_min) / (t_max - t_min) > 0.72
         ax_t.annotate(
-            f"{lab['best']} {int(minutes[b])}:{round(minutes[b] % 1 * 60):02d}",
+            f"{lab['best']} {minutes_text(minutes[b])}",
             (dates[b], minutes[b]),
             xytext=(-8, 6) if near_right else (8, 6),
             textcoords="offset points",
@@ -520,7 +526,7 @@ def plot_segment(
             color=INK,
             fontsize=9,
         )
-    ax_t.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{int(v)}:{round(v % 1 * 60):02d}"))
+    ax_t.yaxis.set_major_formatter(FuncFormatter(lambda v, _: minutes_text(v)))
     ax_t.set_ylabel(lab["duration_min"])
     ax_t.set_xlabel(lab["date"])
     fig.autofmt_xdate()
@@ -547,7 +553,7 @@ def _pace_x(ax: Any) -> None:
     from matplotlib.ticker import FuncFormatter
 
     ax.invert_xaxis()
-    ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{int(v)}:{round(v % 1 * 60):02d}"))
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: minutes_text(v)))
 
 
 # Route comparison -----------------------------------------------------------------------------

@@ -155,6 +155,10 @@ def test_display_metric_and_format_speed() -> None:
     assert sports.display_metric("strength") == sports.display_metric("other") == "time"
     assert sports.format_speed(10 / 3, "run") == "5:00/km"
     assert sports.format_speed(1000 / 359.9, "walk") == "5:59/km"  # cut, like the runs view
+    # 1180 s over 5 km: 1000 / (5000 / 1180) is 235.99999999999997 in floating point
+    assert sports.format_speed(5000 / 1180, "run") == "3:56/km"
+    assert sports.format_speed(100 / 105, "swim") == "1:45/100m"
+    assert sports.format_speed(500 / 121, "row") == "2:01/500m"
     assert sports.format_speed(25 / 3.6, "ride") == "25.0 km/h"
     assert sports.format_speed(1.0, "swim") == "1:40/100m"
     assert sports.format_speed(4.0, "row") == "2:05/500m"
