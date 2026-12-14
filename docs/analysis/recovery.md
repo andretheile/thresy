@@ -372,7 +372,9 @@ baseline** ([Baselines](#what-the-wellness-data-hold)); the mean per phase, with
 nights (`n`) and cycles (`n_cycles`). The phase of a night in a finished cycle comes from that
 cycle's actual length. A cycle counts with at least 7 nights against a baseline; the pattern
 is shown (`available`), and adjusts the recovery evaluations (below), from **3 such cycles**
-(`MIN_PATTERN_CYCLES`); with fewer, `needed` says how many more, and `phases` is null.
+(`MIN_PATTERN_CYCLES`, `min_cycles` in JSON). `complete_cycles` counts the counted cycles of
+the window and `n_cycles` those with nightly data; with fewer than 3 of those, `needed` says
+how many more, and `phases` is null.
 
 The studies show what to expect, not what to subtract: between the follicular and the late
 luteal phase, resting heart rate rose by 3.9 bpm, breathing rate by 0.5 per minute and wrist

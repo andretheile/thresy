@@ -106,3 +106,27 @@ def test_analysis_cycle(conn, env) -> None:
     assert "cycles (last 4): 28, 28, 28, 28 days" in text.output
     assert "your pattern by phase" in text.output and "skin °C" in text.output
     assert "worth raising" not in text.output
+
+
+def test_analysis_cycle_with_cycles_but_no_nights(conn, env) -> None:
+    # Four logged starts (3 complete cycles) and no wellness data at all.
+    for k in range(4):
+        cs.log(conn, cs.D - timedelta(days=21 + 28 * (3 - k)))
+    args = ["analysis", "cycle", "--date", cs.D.isoformat()]
+    pattern = run(args, env)["pattern"]
+    assert pattern["available"] is False and pattern["phases"] is None
+    assert pattern["min_cycles"] == 3 and pattern["complete_cycles"] == 3
+    assert pattern["n_cycles"] == 0 and pattern["needed"] == 3
+    text = coach(args, env)
+    assert text.exit_code == 0, text.output
+    assert (
+        "your pattern by phase: needs 3 complete cycles with nightly data;"
+        " 3 cycles, 0 with data (3 more needed)"
+    ) in text.output
+    # Nights from 69 days before today: a baseline (14 nights) from day -55 on, so only the
+    # last complete cycle (days -49 to -22) has enough nights against it.
+    cs.put_nights(conn, cs.D - timedelta(days=69), cs.D, cs.regular_starts(8))
+    pattern = run(args, env)["pattern"]
+    assert pattern["complete_cycles"] == 3 and pattern["n_cycles"] == 1
+    assert pattern["needed"] == 2
+    assert "3 cycles, 1 with data (2 more needed)" in coach(args, env).output

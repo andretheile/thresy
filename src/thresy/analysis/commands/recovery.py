@@ -1198,7 +1198,7 @@ def cycle(
             if pat["available"]:
                 lines.append(
                     f"your pattern by phase, as the shift from your 60-day baseline"
-                    f" ({c.quantity(pat['n_cycles'], 'cycle')}):"
+                    f" ({c.quantity(pat['n_cycles'], 'cycle')} with nightly data):"
                 )
                 rows = []
                 for phase in cy.PHASES:
@@ -1226,8 +1226,9 @@ def cycle(
                 lines.append("hrv, rhr, readiness and illness-watch take this pattern into account")
             else:
                 lines.append(
-                    f"your pattern by phase: from {cy.MIN_PATTERN_CYCLES} complete cycles with"
-                    f" data; {pat['needed']} more needed"
+                    f"your pattern by phase: needs {pat['min_cycles']} complete cycles with"
+                    f" nightly data; {c.quantity(pat['complete_cycles'], 'cycle')},"
+                    f" {pat['n_cycles']} with data ({pat['needed']} more needed)"
                 )
         if r["flags"]:
             lines.append("worth raising with a doctor (a signal, not a diagnosis):")

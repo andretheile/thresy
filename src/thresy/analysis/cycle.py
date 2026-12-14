@@ -623,7 +623,8 @@ class CycleModel:
         shifts = self.shifts()
         sums: dict[str, dict[str, list[tuple[float, date]]]] = {p: {} for p in PHASES}
         with_data = []
-        for cycle in self.counted(PATTERN_CYCLES, before=self.day):
+        complete = self.counted(PATTERN_CYCLES, before=self.day)
+        for cycle in complete:
             nights = 0
             for k in range(cycle.days):
                 day = cycle.start.day + timedelta(days=k)
@@ -661,6 +662,8 @@ class CycleModel:
         n = len(with_data)
         self._pattern = {
             "available": n >= MIN_PATTERN_CYCLES,
+            "min_cycles": MIN_PATTERN_CYCLES,
+            "complete_cycles": len(complete),
             "n_cycles": n,
             "needed": max(0, MIN_PATTERN_CYCLES - n),
             "cycles_from": min(with_data) if with_data else None,
