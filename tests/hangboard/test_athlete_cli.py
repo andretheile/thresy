@@ -292,6 +292,15 @@ def test_plan_safety_refusals(env, extra: list[str], reason: str) -> None:
     assert data["refused"] == reason
 
 
+@pytest.mark.parametrize(
+    "extra",
+    [["--goal", "power"], ["--focus", "slopers"], ["--weeks", "9"], ["--per-week", "4"],
+     ["--age", "-3"], ["--days", "mon,xyz"], ["--weight", "300"]],
+)  # fmt: skip
+def test_plan_bad_options_exit_2_before_anything_else(env, extra: list[str]) -> None:
+    run(env, *PLAN, *extra, code=2)  # no board, no test: the option is checked first
+
+
 def test_plan_needs_a_recent_test(env) -> None:
     board(env)
     assert run_json(env, *PLAN, code=1)["refused"] == "no-recent-test"

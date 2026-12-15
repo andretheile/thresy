@@ -221,6 +221,11 @@ def _set_dict(row: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _check_weight(weight: float | None, json_out: bool) -> None:
+    if weight is not None and not 25 <= weight <= 200:
+        raise _bad("--weight is 25 to 200 kg", json_out)
+
+
 def _log_day(text: str | None, today: date, json_out: bool) -> date | None:
     from thresy.tools import manual
 
@@ -477,6 +482,7 @@ def test_command(
         scale = grades.check_scale(scale)
     except grades.GradeError as exc:
         raise _bad(exc, json_out) from exc
+    _check_weight(weight, json_out)
     if test_id and grip:
         raise _bad("give TEST or --grip, not both", json_out)
     if added is not None and assist is not None:
@@ -748,6 +754,7 @@ def log_command(
     from thresy.hangboard import history, sets, store
     from thresy.tools import manual
 
+    _check_weight(weight, json_out)
     set_lines = set_lines or []
     if not set_lines and planned is None:
         raise _bad(f"give at least one --set ({sets.SYNTAX}) or --planned ID", json_out)
@@ -987,9 +994,13 @@ def plan_command(
     from thresy.tools import plan as plan_tools
     from thresy.tools.dates import parse_day, short
 
+    if not 0 < age < 120 or not 0 <= years_climbing < 100:
+        raise _bad("--age and --years-climbing take years", json_out)
+    _check_weight(weight, json_out)
     try:
         scale = grades.check_scale(scale)
         weekdays, per = planner.parse_days(days, per_week)
+        planner.check_options(goal=goal, focus=focus, weeks=weeks, per_week=per)
     except (grades.GradeError, planner.PlanInputError) as exc:
         raise _bad(exc, json_out) from exc
     athlete = planner.Athlete(age, years_climbing, finger_injury)
@@ -1000,8 +1011,6 @@ def plan_command(
         raise _refuse(exc.reason, exc.message, json_out) from exc
     except planner.PlanInputError as exc:
         raise _bad(exc, json_out) from exc
-    if not 0 < age < 120 or not 0 <= years_climbing < 100:
-        raise _bad("--age and --years-climbing take years", json_out)
     today = _today()
     if start is None:
         first_day = today + timedelta(days=(7 - today.weekday()) % 7)
@@ -1040,6 +1049,8 @@ def plan_command(
         try:
             weight_info = store.body_weight(conn, today, weight)
         except store.HangboardError:
+            if weight is not None:
+                raise
             weight_info = {
                 "weight_kg": latest.hang.body_weight_kg,
                 "source": f"the test of {latest.date}",

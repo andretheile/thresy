@@ -108,6 +108,18 @@ class Athlete:
     finger_injury: bool = False
 
 
+def check_options(*, goal: str, focus: str, weeks: int, per_week: int) -> None:
+    """Raise :class:`PlanInputError` for an unknown goal or focus, or a block out of range."""
+    if goal not in GOALS:
+        raise PlanInputError(f"--goal is one of {', '.join(GOALS)}, not {goal!r}")
+    if focus not in FOCI:
+        raise PlanInputError(f"--focus is one of {', '.join(FOCI)}, not {focus!r}")
+    if not WEEKS_RANGE[0] <= weeks <= WEEKS_RANGE[1]:
+        raise PlanInputError(f"--weeks is {WEEKS_RANGE[0]} to {WEEKS_RANGE[1]} (a block)")
+    if not PER_WEEK_RANGE[0] <= per_week <= PER_WEEK_RANGE[1]:
+        raise PlanInputError(f"--per-week is {PER_WEEK_RANGE[0]} to {PER_WEEK_RANGE[1]}")
+
+
 def check_athlete(athlete: Athlete) -> list[str]:
     """Refuse a plan the athlete should not get; returns notes on what was restricted."""
     if athlete.finger_injury:
@@ -849,14 +861,7 @@ def make_plan(
 ) -> Plan:
     """A block of hangboard sessions (module docstring). Raises :class:`Refusal` or
     :class:`PlanInputError`."""
-    if goal not in GOALS:
-        raise PlanInputError(f"--goal is one of {', '.join(GOALS)}, not {goal!r}")
-    if focus not in FOCI:
-        raise PlanInputError(f"--focus is one of {', '.join(FOCI)}, not {focus!r}")
-    if not WEEKS_RANGE[0] <= weeks <= WEEKS_RANGE[1]:
-        raise PlanInputError(f"--weeks is {WEEKS_RANGE[0]} to {WEEKS_RANGE[1]} (a block)")
-    if not PER_WEEK_RANGE[0] <= per_week <= PER_WEEK_RANGE[1]:
-        raise PlanInputError(f"--per-week is {PER_WEEK_RANGE[0]} to {PER_WEEK_RANGE[1]}")
+    check_options(goal=goal, focus=focus, weeks=weeks, per_week=per_week)
     notes = check_athlete(athlete)
     repeaters_only = athlete.years_climbing < rules.MAX_HANGS_MIN_YEARS
     days = tuple(sorted(days)) if days else DEFAULT_DAYS[per_week]
@@ -1001,6 +1006,7 @@ __all__ = [
     "capacity13",
     "check_athlete",
     "check_days",
+    "check_options",
     "choose",
     "grade_range",
     "grade_text",
