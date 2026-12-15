@@ -7,9 +7,15 @@ change behaviour).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-15
+
+Finger-strength training on a hangboard, for climbers and boulderers: the coach tests finger
+strength, plans blocks with loads from the last test and logs hangs from chat, on the athlete's
+own board. The Beastmaker 2000 comes first; every grip on it has an approximate climbing grade.
+
 ### Added
 
-- `coach hangboard`: hangboards for finger-strength training, read-only and without a database. `coach hangboard boards` lists the boards; `coach hangboard board KEY [--scale font|v|french|uiaa|yds]` lists every grip of a board (hold x fingers x grip type) easiest first, with its load factor and an approximate climbing grade; `coach hangboard grips KEY --grade G [--spread N]` lists the grips around a grade. The Beastmaker 2000 comes first. Monos and full crimp are listed but never prescribed. The library (`thresy.hangboard`) also converts finger-strength tests (two-arm on any edge, one-arm on 20-22 mm) to one reference strength. The model, its sources and its assumptions are in docs/hangboard.md.
+- `coach hangboard`: hangboards for finger-strength training. `boards`, `board` and `grips` are read-only and need no database; the athlete's side (next entry) does. `coach hangboard boards` lists the boards; `coach hangboard board KEY [--scale font|v|french|uiaa|yds]` lists every grip of a board (hold x fingers x grip type) easiest first, with its load factor and an approximate climbing grade; `coach hangboard grips KEY --grade G [--spread N]` lists the grips around a grade. The Beastmaker 2000 comes first. Monos and full crimp are listed but never prescribed. The library (`thresy.hangboard`) also converts finger-strength tests (two-arm on any edge, one-arm on 20-22 mm) to one reference strength. The model, its sources and its assumptions are in docs/hangboard.md.
 - The athlete's side of `coach hangboard` (tables `hangboard_boards` and `hangboard_sets`, migration 0013; the agent's role may write both):
   - `coach hangboard my-board add|list|default|remove`: the athlete's boards from the catalogue; the first is the default.
   - `coach hangboard test TEST --added KG [--seconds 10]`: a finger-strength test on one of the board's tests, stored in a new or given session (sport climb, kind hangboard); prints S20, the grade it suggests with its uncertainty and the change since the last and the first test. Body weight from `--weight`, the stored `weight_kg` or Garmin's weigh-in, else refused. `--grip KEY` records a maximal hang on any grip to calibrate it.
@@ -27,6 +33,17 @@ change behaviour).
 ### Upgrade notes
 
 - Run `coach db migrate` (migration 0013: `hangboard_boards`, `hangboard_sets`, kind `hangboard` planned as climb) and `coach workspace init` (the new playbook and the updated AGENTS.md).
+- In Docker the usual upgrade does both (docs/deploy.md, "Upgrading"): `docker compose up -d` runs the migration before the other services start, and the bridge runs `coach workspace init` on its next start, which adds `playbooks/sports/hangboard.md` and updates `AGENTS.md` and `playbooks/`; `memory/` and `scripts/` are left alone.
+- `contract.toml` is unchanged: `schema_version` stays 1, and the new tables `hangboard_boards` and `hangboard_sets` are not in it.
+
+### Known limits
+
+- Grip grades, and the grade a test suggests, are approximate: the strength-to-grade fit has a residual SD of 11.7% of body weight, about 3.3 IRCRA steps, so about ±3 grades (docs/hangboard.md, "The fit").
+- One board so far, the Beastmaker 2000; docs/hangboard.md, "Adding a board", says how to add one.
+- The Beastmaker 2000's board file (`src/thresy/hangboard/boards/beastmaker-2000.toml`) lists four open questions about its layout: two pairs of monos or three monos; the asymmetric 3-finger pockets, 40 mm on the left and 20 mm on the right; which holds take one hand only (the centre pocket and the middle edge); and the unmeasured angle of the sloping 2-finger pockets, for which the model uses 18 mm.
+- Boulder grades err on the hard side: the fit does not keep boulder and sport apart (only two of its anchors are boulder groups), and studies of bent-elbow pulling suggest boulderers are stronger at a given IRCRA grade (docs/hangboard.md, "The fit").
+- The hangboard playbook (`playbooks/sports/hangboard.md`) has not been used by a live coach yet.
+- The known limits of 0.3.0 still apply (that version's "Known limits", below).
 
 ## [0.3.0] - 2026-12-14
 
@@ -252,7 +269,8 @@ First release on PyPI.
 - The bridge (Telegram transport, Claude Code runner, adapters for Codex and Cursor), the coach workspace template, `coach analysis`, `coach plan`, `coach races`, `coach route`, `coach weather`, `coach backup` and the `coach web` dashboard.
 - Optional extras `analysis`, `bridge`, `web`, `backup`, `tools` and `all`; the core install covers `coach db` and `coach sync`.
 
-[Unreleased]: https://github.com/andretheile/thresy/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/andretheile/thresy/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/andretheile/thresy/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/andretheile/thresy/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/andretheile/thresy/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/andretheile/thresy/compare/v0.1.0...v0.1.1

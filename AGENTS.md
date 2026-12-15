@@ -1,6 +1,6 @@
 # Thresy (developer guide for coding agents)
 
-A personal running coach: Garmin data in Postgres, and a coding agent that answers chat messages. Read `docs/ARCHITECTURE.md` before changing anything; it is the contract between packages.
+A self-hosted endurance coach for one athlete and their sports, running by default: Garmin data in Postgres, and a coding agent that answers chat messages. Read `docs/ARCHITECTURE.md` before changing anything; it is the contract between packages.
 
 The coach's own instructions (its `AGENTS.md`, playbooks and memory skeleton) are the workspace template in `src/thresy/workspace/template/`, shipped as package data; this file is for developers.
 

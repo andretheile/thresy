@@ -43,7 +43,7 @@ through an unofficial community library, which can stop working at any time.
 - **Bridge** turns chat messages and events into agent runs; the agent answers through an
   outbox that a transport (Telegram first) delivers.
 - The agent is treated as the least trusted part: it works with its own database role
-  (read everything; write only plans, races, segments, the athlete's thresholds and logs, and
+  (read everything; write only plans, races, segments, the athlete's thresholds, hangboards and logs, and
   outgoing messages), runs as its own Unix user, and never sees the Garmin, Telegram or
   database credentials of the services.
 - **Backup** dumps the database and uploads it, the FIT files and the coach's memory files and
@@ -52,6 +52,9 @@ through an unofficial community library, which can stop working at any time.
   your own instance) and hands them over as GPX files with a map picture, reads GPX files you
   send it, and says how much of a route you have run before (computed from your data, locally).
   You import the files into komoot or Garmin Connect yourself ([docs/routes.md](docs/routes.md)).
+- **Hangboard**: finger-strength training for climbers and boulderers on the athlete's board
+  (the Beastmaker 2000 first): tests, plans with loads from the last test, and hangs logged from
+  chat ([docs/hangboard.md](docs/hangboard.md)).
 - **Dashboard** (optional): a private web page with last night, today's session, the week's
   plan next to what was run, runs, trends and races, behind a login ([docs/web.md](docs/web.md)).
 - Everything runs as one Docker Compose stack with no published ports.
