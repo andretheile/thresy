@@ -774,9 +774,11 @@ session of each week is repeaters (with one session a week, every second week).
 
 - **Max hangs** (the MaxHangs protocol of López-Rivera & González-Badillo 2019): `max_hang_s`
   hangs at a share of the load the athlete could hold for 13 s (3 s in reserve),
-  `max_hang_rest_s` between hangs. Hangs per grip by build week: `max_hang_sets`; load:
+  `max_hang_rest_s` between hangs. Hangs per session by build week: `max_hang_sets`; load:
   `max_hang_load` (later build weeks repeat the third); deload `deload_sets` at
-  `deload_load`.
+  `deload_load`. The hangs are the session's total: with two grips they are split, the first
+  grip taking the odd one (4, 5, 6 are 2 + 2, 3 + 2, 3 + 3; the deload's 3 is 2 + 1), so a
+  session stays at a handful of maximal hangs.
 - **Repeaters**: `repeater_reps` hangs of `repeater_hang_s` on, `repeater_rest_s` off, at
   `repeater_intensity` of the 10 s maximum on the grip; `repeater_sets` by build week,
   `repeater_deload_sets` at `deload_load` in the deload; `repeater_set_rest_s` between sets.
@@ -820,9 +822,9 @@ Defined in `thresy.hangboard.rules`, whose `CONSTANTS` hold each one's full sour
 | `repeater_target_pct` | 100 | % body weight | assumption | thresy |
 | `max_hang_s` | 10 | s | evidence | López-Rivera & González-Badillo 2019 (MaxHangs) |
 | `max_hang_rest_s` | 180 | s | evidence | López-Rivera & González-Badillo 2019 (MaxHangs) |
-| `max_hang_sets` | 4, 5, 6 | hangs per grip | assumption | thresy |
+| `max_hang_sets` | 4, 5, 6 | hangs per session | assumption | thresy |
 | `max_hang_load` | 0.95, 1, 1.025 | x 13 s max | assumption | thresy |
-| `deload_sets` | 3 | hangs per grip | assumption | thresy |
+| `deload_sets` | 3 | hangs per session | assumption | thresy |
 | `deload_load` | 0.85 | x | assumption | thresy |
 | `repeater_hang_s` | 7 | s | assumption | common 7/3 repeater pattern |
 | `repeater_rest_s` | 3 | s | assumption | common 7/3 repeater pattern |

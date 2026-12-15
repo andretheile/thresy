@@ -140,10 +140,12 @@ MAX_HANG_REST_S = _constant(
 MAX_HANG_SETS = _constant(
     "max_hang_sets",
     (4.0, 5.0, 6.0),
-    "hangs per grip",
+    "hangs per session",
     "assumption",
-    "Max hangs per grip and session in the first, second and third week of a block (later"
-    " build weeks repeat the third). thresy's progression, not a published one.",
+    "Max hangs of a session in the first, second and third week of a block (later build weeks"
+    " repeat the third), in all: with two grips they are split, the first grip taking the odd"
+    " one (2 + 2, 3 + 2, 3 + 3). thresy's progression, not a published one; it stays near the"
+    " volume of the MaxHangs protocol, a handful of maximal hangs a session.",
 )
 MAX_HANG_LOAD = _constant(
     "max_hang_load",
@@ -156,9 +158,9 @@ MAX_HANG_LOAD = _constant(
 DELOAD_SETS = _constant(
     "deload_sets",
     3.0,
-    "hangs per grip",
+    "hangs per session",
     "assumption",
-    "Max hangs per grip in the last week of a block, the deload.",
+    "Max hangs of a session in the last week of a block, the deload, in all (2 + 1 on two grips).",
 )
 DELOAD_LOAD = _constant(
     "deload_load",

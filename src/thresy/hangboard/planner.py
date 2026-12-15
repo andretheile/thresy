@@ -35,10 +35,12 @@ is a retest on the test the last S20 came from. Every session begins with a prog
 written out (:func:`warmup`).
 
 * Max hangs: :data:`~thresy.hangboard.rules.MAX_HANG_S` s at the load the athlete could hold
-  for 13 s, :data:`~thresy.hangboard.rules.MAX_HANG_REST_S` s rest; hangs per grip and load
-  from :data:`~thresy.hangboard.rules.MAX_HANG_SETS` and
+  for 13 s, :data:`~thresy.hangboard.rules.MAX_HANG_REST_S` s rest; hangs per session and
+  load from :data:`~thresy.hangboard.rules.MAX_HANG_SETS` and
   :data:`~thresy.hangboard.rules.MAX_HANG_LOAD`, the deload from
   :data:`~thresy.hangboard.rules.DELOAD_SETS` and :data:`~thresy.hangboard.rules.DELOAD_LOAD`.
+  The hangs are the session's total, split over its grips, the first grip taking the odd one
+  (:func:`split_hangs`: 5 hangs on two grips are 3 + 2).
 * Repeaters: 7 s on, 3 s off, six hangs a set, at
   :data:`~thresy.hangboard.rules.REPEATER_INTENSITY` of the 10 s maximum on the grip.
 * Loads: ``S20 x f x Rohmert's relative load x body weight``, printed as added weight or
@@ -540,7 +542,10 @@ class Session:
         if self.deload:
             what = f"deload {what}"
         g = self.groups[0]
-        shape = f"{g.sets}×{g.hang_s:g} s" if g.reps == 1 else f"{g.sets}×{g.reps}×{g.hang_s:g} s"
+        if g.reps == 1:  # max hangs: the hangs of each grip, "3+2x10 s"
+            shape = "+".join(str(x.sets) for x in self.groups) + f"×{g.hang_s:g} s"
+        else:
+            shape = f"{g.sets}×{g.reps}×{g.hang_s:g} s"
         return f"{what} {shape}: " + ", ".join(x.short() for x in self.groups)
 
     def description(self) -> str:
@@ -718,7 +723,7 @@ def _week_value(values: tuple[float, ...], week: int) -> float:
 def max_hang_groups(
     grips: Sequence[Choice], *, week: int, deload: bool, body_kg: float
 ) -> list[Group]:
-    sets = int(rules.DELOAD_SETS if deload else _week_value(rules.MAX_HANG_SETS, week))
+    total = int(rules.DELOAD_SETS if deload else _week_value(rules.MAX_HANG_SETS, week))
     share = rules.DELOAD_LOAD if deload else _week_value(rules.MAX_HANG_LOAD, week)
     return [
         Group(
@@ -735,8 +740,16 @@ def max_hang_groups(
             added_kg=added_kg(c.capacity13_pct * share, body_kg),
             intensity=share,
         )
-        for c in grips
+        for c, sets in zip(grips, split_hangs(total, len(grips)), strict=True)
     ]
+
+
+def split_hangs(total: int, grips: int) -> list[int]:
+    """The session's ``total`` max hangs spread over ``grips`` grips, the first grips taking
+    the odd ones: 5 over two grips is 3 + 2."""
+    if grips < 1:
+        return []
+    return [total // grips + (1 if i < total % grips else 0) for i in range(grips)]
 
 
 def repeater_groups(

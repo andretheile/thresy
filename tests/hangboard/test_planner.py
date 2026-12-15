@@ -37,11 +37,36 @@ def test_strength_block_is_max_hangs_with_progression_deload_and_retest() -> Non
     assert [s.date.weekday() for s in plan.sessions] == [0, 3] * 4
     grips = [c.key for c in plan.grips["max-hang"]]
     assert grips == ["little-edge:4F:half-crimp", "little-edge:4F:open"]
-    sets_by_week = {s.week: s.groups[0].sets for s in plan.sessions if s.groups}
-    assert sets_by_week == {1: 4, 2: 5, 3: 6, 4: 3}
+    sets_by_week = {s.week: [g.sets for g in s.groups] for s in plan.sessions if s.groups}
+    assert sets_by_week == {1: [2, 2], 2: [3, 2], 3: [3, 3], 4: [2, 1]}
     load_by_week = {s.week: s.groups[0].intensity for s in plan.sessions if s.groups}
     assert load_by_week == {1: 0.95, 2: 1.0, 3: 1.025, 4: 0.85}
     assert all(s.deload == (s.week == 4) for s in plan.sessions)
+
+
+def test_max_hangs_are_a_session_total_split_over_the_grips() -> None:
+    assert planner.split_hangs(5, 2) == [3, 2]
+    assert planner.split_hangs(3, 2) == [2, 1]
+    assert planner.split_hangs(6, 1) == [6]
+    grips = make().grips["max-hang"]
+    assert len(grips) == 2
+    for week, deload, two, one in [
+        (1, False, [2, 2], [4]),
+        (3, False, [3, 3], [6]),
+        (4, True, [2, 1], [3]),
+    ]:
+        kw = {"week": week, "deload": deload, "body_kg": BODY}
+        assert [g.sets for g in planner.max_hang_groups(grips, **kw)] == two
+        assert [g.sets for g in planner.max_hang_groups(grips[:1], **kw)] == one
+
+
+def test_session_time_counts_the_split_hangs() -> None:
+    week3 = next(s for s in make().sessions if s.week == 3)
+    hang, rest = rules.MAX_HANG_S, rules.MAX_HANG_REST_S
+    # 3 + 3 hangs: per grip three hangs and two rests, and the rest between the grips.
+    groups = 2 * (3 * hang + 2 * rest) + planner.GROUP_REST_S
+    assert week3.seconds == pytest.approx(sum(w.seconds for w in week3.warmup) + groups)
+    assert "3 × 10 s at" in week3.description()
 
 
 def test_loads_come_from_s20_factor_and_rohmert_rounded_to_half_a_kilo() -> None:
@@ -195,7 +220,7 @@ def test_target_is_the_prescription_log_planned_reads() -> None:
     group = hb["groups"][0]
     assert set(group) >= {"grip", "hands", "protocol", "sets", "reps", "hang_s", "added_kg"}
     assert group["effort"] == "reserve"
-    assert hb["summary"].startswith("max hangs 4×10 s")
+    assert hb["summary"].startswith("max hangs 2+2×10 s")
     assert session.title == "Max hangs, week 1/4"
 
 
