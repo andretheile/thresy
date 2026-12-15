@@ -318,9 +318,12 @@ def garmin_same_day(conn: Any, day: date, sport: str) -> list[dict[str, Any]]:
     ]
 
 
-def planned_same_day(conn: Any, day: date, sport: str) -> list[dict[str, Any]]:
-    """Planned workouts of that date still waiting for a session of this sport (the rule of
-    ``coach plan done --activity auto``)."""
+def planned_same_day(
+    conn: Any, day: date, sport: str, kind: str | None = None
+) -> list[dict[str, Any]]:
+    """Planned workouts of that date still waiting for a session of this sport and kind (the
+    rule of ``coach plan done --activity auto``, which keeps hangboard sessions and other
+    climbing apart: :func:`thresy.analysis.adherence.candidate`)."""
     from thresy.analysis.adherence import candidate
 
     rows = conn.execute(
@@ -330,7 +333,7 @@ def planned_same_day(conn: Any, day: date, sport: str) -> list[dict[str, Any]]:
             ORDER BY id""",
         (day,),
     ).fetchall()
-    return [dict(r) for r in rows if candidate(r["sport"], r["kind"], sport)]
+    return [dict(r) for r in rows if candidate(r["sport"], r["kind"], sport, kind)]
 
 
 # Text -------------------------------------------------------------------------------------------

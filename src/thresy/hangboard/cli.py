@@ -1,5 +1,7 @@
 """``coach hangboard boards | board KEY | grips KEY --grade G``: hangboards, their grips and
-the grips' approximate grades. Read-only, no database, no extra dependency.
+the grips' approximate grades (read-only, no database). The athlete's side (``my-board``,
+``test``, ``log``, ``plan``, ``list``, ``delete``) is in :mod:`thresy.hangboard.athlete_cli`,
+registered on the same app at the end of this module.
 
 The library is in :mod:`thresy.hangboard`; docs/hangboard.md defines every number. The help
 texts are written for the agent, which learns the commands from ``--help``.
@@ -23,8 +25,10 @@ def _help(*paragraphs: str) -> str:
 app = typer.Typer(
     help=_help(
         """Hangboards for finger-strength training: the grips of a board, each with a load
-        factor and an approximate climbing grade, and the grips around a grade. Read-only, no
-        database.""",
+        factor and an approximate climbing grade, and the grips around a grade (boards, board,
+        grips: read-only). The athlete's side: their boards (my-board), finger-strength tests
+        (test), logged hangs (log, list, delete) and a plan with loads from the last test
+        (plan); coach analysis finger-strength shows the progress.""",
         """A grip is a hold (or a pair of holds, one per hand) x fingers (4F, 3F, 2F-IM index
         and middle, 2F-MR middle and ring, mono) x grip type (open, half crimp; full crimp is
         listed as unsafe). Monos and full crimp are never prescribed; no maximal hangs for
@@ -441,3 +445,7 @@ def grips_command(
         " on it. grade: approximate, about +-3 grades."
     )
     emit(data, as_json=json_out, text="\n".join(lines))
+
+
+# The athlete's side registers its commands on ``app``.
+from thresy.hangboard import athlete_cli as _athlete_cli  # noqa: E402, F401

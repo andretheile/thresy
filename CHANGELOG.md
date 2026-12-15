@@ -10,6 +10,23 @@ change behaviour).
 ### Added
 
 - `coach hangboard`: hangboards for finger-strength training, read-only and without a database. `coach hangboard boards` lists the boards; `coach hangboard board KEY [--scale font|v|french|uiaa|yds]` lists every grip of a board (hold x fingers x grip type) easiest first, with its load factor and an approximate climbing grade; `coach hangboard grips KEY --grade G [--spread N]` lists the grips around a grade. The Beastmaker 2000 comes first. Monos and full crimp are listed but never prescribed. The library (`thresy.hangboard`) also converts finger-strength tests (two-arm on any edge, one-arm on 20-22 mm) to one reference strength. The model, its sources and its assumptions are in docs/hangboard.md.
+- The athlete's side of `coach hangboard` (tables `hangboard_boards` and `hangboard_sets`, migration 0013; the agent's role may write both):
+  - `coach hangboard my-board add|list|default|remove`: the athlete's boards from the catalogue; the first is the default.
+  - `coach hangboard test TEST --added KG [--seconds 10]`: a finger-strength test on one of the board's tests, stored in a new or given session (sport climb, kind hangboard); prints S20, the grade it suggests with its uncertainty and the change since the last and the first test. Body weight from `--weight`, the stored `weight_kg` or Garmin's weigh-in, else refused. `--grip KEY` records a maximal hang on any grip to calibrate it.
+  - `coach hangboard log --set "little-edge:4F:half-crimp 5x1 10s/3min +12kg fail=5"`: hang groups from chat, several in one call, into a new logged session, `--manual ID` or `--activity ID`; grips are checked against the board, monos and full crimp logged with a warning. `--planned ID` copies a planned session's prescription and marks it done.
+  - `coach hangboard plan --age N --years-climbing N [--weeks 4] [--per-week 2] [--goal strength|mixed|endurance] [--focus edges|pockets|mixed] [--save]`: a block on the athlete's board with loads from the last test (at most 6 weeks old): max hangs (10 s at the load held for 13 s, 3 min rest, after López-Rivera & González-Badillo), repeaters (7 s on, 3 s off), a written-out warm-up, a deload week and a retest. Refuses under 16, in the first year of climbing, with an injured finger and on two hangboard days in a row; repeaters only with one or two years of climbing; never monos, full crimp or one-arm grips. `--save` writes planned workouts of the new kind `hangboard` (sport climb) with the prescription in `target.hangboard`.
+  - `coach hangboard list|delete`: the logged hang groups.
+  - Per-grip calibration: test and maximal efforts give the athlete's own load factor per grip, shrunk towards the model's (which counts as two efforts); the plan uses it.
+- `coach analysis finger-strength [--weeks N] [--scale S]`: S20 history with grades and changes, retest due, grip calibration, weekly hangboard volume, planned hangboard sessions done and missed.
+- Workspace playbook `playbooks/sports/hangboard.md`: onboarding, testing, planning, logging from chat, progress and safety; AGENTS.md and `strength.md` point to it.
+
+### Changed
+
+- `coach analysis adherence` and `coach plan done --activity auto` keep hangboard work and other climbing apart: a workout of kind `hangboard` is done only by a hangboard session (a logged session of kind `hangboard`, or one with hangboard sets), and a climb workout of another kind not by a logged hangboard session; an activity with hangboard sets and other climbing may do either.
+
+### Upgrade notes
+
+- Run `coach db migrate` (migration 0013: `hangboard_boards`, `hangboard_sets`, kind `hangboard` planned as climb) and `coach workspace init` (the new playbook and the updated AGENTS.md).
 
 ## [0.3.0] - 2026-12-14
 

@@ -184,7 +184,7 @@ def add_command(
     with _db(json_out) as conn:
         session, new = manual.add(conn, **values)
         garmin = manual.garmin_same_day(conn, session["date"], session["sport"])
-        planned = manual.planned_same_day(conn, session["date"], session["sport"])
+        planned = manual.planned_same_day(conn, session["date"], session["sport"], session["kind"])
     planned = [w for w in planned if w["id"] not in session["workout_ids"]]
     if new:
         lines = ["stored: " + manual.line(session)]

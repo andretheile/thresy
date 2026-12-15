@@ -264,6 +264,14 @@ kind `cross` and sport `other` (what a `cross` workout of 0.2.0 became) takes an
 and strength. `rest` workouts are not sessions: they are not counted, and an activity on a
 planned rest day is an extra.
 
+**Hangboard.** Hangboard work is told apart from other climbing, here and in `coach plan done
+--activity auto` alike. A workout of kind `hangboard` is done only by a hangboard session: a
+logged session of kind `hangboard`, or a session that `hangboard_sets` rows link to (`coach
+hangboard log --activity ID` or `--manual ID`). A climb workout of any other kind (bouldering,
+a climbing day) is not done by a logged session of kind `hangboard`. A session that holds
+hangboard sets and other climbing, such as an indoor-climbing activity with some hangs logged
+into it, may do either.
+
 **States** of a counted workout: `done` (status done, or an activity linked or found by rule
 3), `skipped`, `missed` (still planned, its day is over, no activity found), `unclear`
 (several candidate sessions), `open` (today or later and not done yet). Activities and logged

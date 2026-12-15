@@ -229,8 +229,8 @@ KindOption = Annotated[
     typer.Option(
         "--kind",
         help="easy, recovery, long, tempo, threshold, intervals, hills, fartlek, strides, race,"
-        " endurance (steady, any sport), technique (skills and drills), cross, strength, rest"
-        " or other.",
+        " endurance (steady, any sport), technique (skills and drills), cross, strength,"
+        " hangboard (coach hangboard plan writes these), rest or other.",
     ),
 ]
 SportOption = Annotated[

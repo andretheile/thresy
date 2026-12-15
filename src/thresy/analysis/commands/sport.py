@@ -5,7 +5,8 @@ Rides: ``power-curve`` (mean-maximal power, critical power and the FTP estimate)
 power), ``indoor-outdoor`` (power per heartbeat on the trainer and on the road). Swims: ``swim``
 (one pool swim length by length, sets, rests and drift), ``swim-trend`` (pace, SWOLF and stroke
 rate of steady sets over months), ``css`` (critical swim speed from a test or the bests).
-Definitions: docs/analysis/sport.md.
+Climbing: ``finger-strength`` (hangboard tests, grip calibration, volume and plan, from
+``coach hangboard``). Definitions: docs/analysis/sport.md.
 
 Every command says so and exits 0 when the data it needs is missing (no power, no cadence, no
 pool lengths); a bad option exits 2, an activity of another sport too.
@@ -514,3 +515,57 @@ def css_cmd(
         if found and found.get("evidence"):
             result["evidence"] = found["evidence"]
     c.out(result, json_out, lambda: sc.format_text(result))
+
+
+# finger-strength ------------------------------------------------------------------------------
+
+FINGER_HELP = c.paragraphs(
+    """The athlete's finger strength over time, from coach hangboard test and coach hangboard
+    log: every test with its raw result, S20 (the two-arm 10 s maximum on a 20 mm edge, % of
+    body weight) and the grade it suggests in --scale (approximate, about +-3 grades); the
+    change since the previous and the first test; days since the last test and whether a
+    retest is due (after 6 weeks); per grip the model's load factor, the athlete's personal
+    factor and the efforts behind it; weekly volume (sessions, sets, hangs, time under tension)
+    over --weeks; and the planned hangboard workouts done, skipped, missed and to come.""",
+    """--json: {today, scale, weeks, from, tests: [{date, set_id, board, test, grip, hands,
+    seconds, added_kg, body_weight_kg, load_pct, s20_pct, grade: {ircra, label, band, s20_pct},
+    counts, change_previous_pct, change_first_pct}], latest: {date, test, board, s20_pct, grade,
+    grade_sd_ircra, change_previous_pct, change_first_pct, first_date} or null, retest:
+    {last_test, days_since, due, due_on, max_age_days}, calibration: [{board, grip, hands,
+    prior, personal, efforts, observed, without_test, last}], volume: [{week, sessions, groups,
+    sets, hangs, time_under_tension_s, tests}], plan: {planned, done, skipped, missed, to_come,
+    workouts}, hangs_logged}. Definitions: docs/analysis/sport.md and docs/hangboard.md.""",
+)
+
+
+@catalog.evaluation(
+    "coach analysis finger-strength [--weeks N] [--scale S]",
+    question=(
+        "How strong are the athlete's fingers and how has it changed: hangboard tests (S20 and"
+        " grade), grip calibration, weekly hangboard volume, retest due, plan adherence?"
+    ),
+    group="sport",
+    sports=("climb",),
+    outputs=("tests", "latest", "retest", "calibration", "volume", "plan"),
+    doc="docs/analysis/sport.md#finger-strength",
+)
+@app.command("finger-strength", help=FINGER_HELP)
+def finger_strength_cmd(
+    weeks: Annotated[
+        int, typer.Option("--weeks", help="Weeks of volume and plan, up to this week.", min=1)
+    ] = 12,
+    scale: Annotated[
+        str, typer.Option("--scale", help="Grade scale: font, v, french, uiaa or yds.")
+    ] = "font",
+    json_out: JsonOption = False,
+) -> None:
+    from thresy.analysis import finger_strength as fs
+    from thresy.hangboard import grades
+
+    try:
+        scale = grades.check_scale(scale)
+    except grades.GradeError as exc:
+        raise fail(str(exc), as_json=json_out, code=2) from exc
+    with c.session(json_out) as conn:
+        result = fs.finger_strength(conn, today=c.today(), weeks=weeks, scale=scale)
+    c.out(result, json_out, lambda: fs.format_text(result))
