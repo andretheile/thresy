@@ -22,6 +22,13 @@ workout written before workouts had a sport) is done by any sport but run and st
 ``rest`` workouts are not sessions: they are not counted, and a session on a planned rest day
 is an extra.
 
+Hangboard work is told apart from other climbing (:func:`candidate`). A workout of kind
+``hangboard`` is done only by a hangboard session: a logged session of kind ``hangboard``, or a
+session that ``hangboard_sets`` rows link to (``coach hangboard log --activity`` or
+``--manual``). A climb workout of any other kind is not done by a logged session of kind
+``hangboard``. A session with hangboard sets that is not a logged hangboard session (an
+activity of indoor climbing with some hangs in it) may do either.
+
 States of a counted workout: ``done`` (status ``done``, or a session linked or found by rule
 3), ``skipped`` (status ``skipped``), ``missed`` (still ``planned``, its day is over and no
 session was found), ``unclear`` (rule 3 found several), ``open`` (its day is today or later
@@ -52,6 +59,7 @@ STRENGTH_KIND = "strength"
 CROSS_KIND = "cross"
 HANGBOARD_KIND = "hangboard"
 RUN = "run"
+CLIMB = "climb"
 OTHER = "other"
 CROSS_EXCLUDED: tuple[str, ...] = ("run", "strength")
 """The sports that do not count for a ``cross`` workout of sport ``other``."""
@@ -65,11 +73,15 @@ def _raw_number(column: str, key: str) -> str:
 _ACTIVITY_COLUMNS = f"""id, local_date, start_local, start_utc, sport, is_run, type, name,
        distance_m, {TIME_SQL} AS time_s, elev_gain_m, avg_hr, training_load,
        {_raw_number("aerobic_te", "aerobicTrainingEffect")},
-       {_raw_number("anaerobic_te", "anaerobicTrainingEffect")}"""
+       {_raw_number("anaerobic_te", "anaerobicTrainingEffect")},
+       EXISTS (SELECT FROM hangboard_sets h WHERE h.activity_id = activities.id)
+         AS hangboard_sets"""
 
 
 _MANUAL_COLUMNS = """id, date AS local_date, date + start_time AS start_local, sport,
-       (sport = 'run') AS is_run, kind, distance_m, duration_s::float8 AS time_s, rpe"""
+       (sport = 'run') AS is_run, kind, distance_m, duration_s::float8 AS time_s, rpe,
+       EXISTS (SELECT FROM hangboard_sets h WHERE h.manual_id = manual_sessions.id)
+         AS hangboard_sets"""
 
 
 def default_sport(kind: str | None) -> str:
@@ -82,22 +94,44 @@ def default_sport(kind: str | None) -> str:
     if kind == CROSS_KIND:
         return OTHER
     if kind == HANGBOARD_KIND:
-        return "climb"
+        return CLIMB
     return RUN
 
 
-def candidate(sport: str | None, kind: str | None, session_sport: str) -> bool:
+def candidate(
+    sport: str | None,
+    kind: str | None,
+    session_sport: str,
+    session_kind: str | None = None,
+    hangboard_sets: bool = False,
+) -> bool:
     """Whether rule 3 may give a session of ``session_sport`` to a workout of ``sport`` and
     ``kind``: the same sport, or for a ``cross`` workout of sport ``other`` any sport but
-    :data:`CROSS_EXCLUDED`. ``coach plan done --activity auto`` uses it too."""
+    :data:`CROSS_EXCLUDED`. ``coach plan done --activity auto`` uses it too.
+
+    Hangboard work (module docstring): a workout of kind ``hangboard`` takes only a hangboard
+    session, one whose ``session_kind`` (a logged session's kind; None for an activity) is
+    ``hangboard`` or that has ``hangboard_sets`` rows, whatever its sport. A climb workout of
+    another kind takes no logged session of kind ``hangboard``; a session with hangboard sets
+    and another kind (an activity) may still do it."""
+    if kind == HANGBOARD_KIND:
+        return session_kind == HANGBOARD_KIND or hangboard_sets
     sport = sport or default_sport(kind)
+    if sport == CLIMB and session_kind == HANGBOARD_KIND:
+        return False
     if sport == OTHER and kind == CROSS_KIND:
         return session_sport not in CROSS_EXCLUDED
     return session_sport == sport
 
 
 def _candidate(w: Mapping[str, Any], session: Mapping[str, Any]) -> bool:
-    return candidate(w.get("sport"), w["kind"], session["sport"])
+    return candidate(
+        w.get("sport"),
+        w["kind"],
+        session["sport"],
+        session.get("kind"),
+        bool(session.get("hangboard_sets")),
+    )
 
 
 def read_manual(

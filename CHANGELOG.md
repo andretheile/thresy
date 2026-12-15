@@ -20,6 +20,10 @@ change behaviour).
 - `coach analysis finger-strength [--weeks N] [--scale S]`: S20 history with grades and changes, retest due, grip calibration, weekly hangboard volume, planned hangboard sessions done and missed.
 - Workspace playbook `playbooks/sports/hangboard.md`: onboarding, testing, planning, logging from chat, progress and safety; AGENTS.md and `strength.md` point to it.
 
+### Changed
+
+- `coach analysis adherence` and `coach plan done --activity auto` keep hangboard work and other climbing apart: a workout of kind `hangboard` is done only by a hangboard session (a logged session of kind `hangboard`, or one with hangboard sets), and a climb workout of another kind not by a logged hangboard session; an activity with hangboard sets and other climbing may do either.
+
 ### Upgrade notes
 
 - Run `coach db migrate` (migration 0013: `hangboard_boards`, `hangboard_sets`, kind `hangboard` planned as climb) and `coach workspace init` (the new playbook and the updated AGENTS.md).

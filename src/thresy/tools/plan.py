@@ -13,7 +13,10 @@ says otherwise, strength for kind ``strength``, climb for kind ``hangboard`` and
 ``cross``
 (:func:`thresy.analysis.adherence.default_sport`). The kinds hold for every sport. A workout is
 done by a session of its sport (:func:`thresy.analysis.adherence.candidate`): an activity
-(``activity_id``) or a logged session (``manual_id``), never both.
+(``activity_id``) or a logged session (``manual_id``), never both. For ``--activity auto`` a
+``hangboard`` workout takes only a hangboard session (a logged one of kind ``hangboard``, or
+one that ``hangboard_sets`` rows link to), and a climb workout of another kind no logged
+session of kind ``hangboard``.
 
 Status: ``planned``, ``done``, ``skipped``, ``moved`` (the workout was moved to another day
 after its own day had arrived; the copy on the new day carries the plan on).
@@ -280,12 +283,15 @@ def sessions_on(
     conn: psycopg.Connection[Any], day: date, sport: str, kind: str | None
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """The activities and the logged sessions of ``day`` that may fulfil a workout of
-    ``sport`` and ``kind`` (:func:`thresy.analysis.adherence.candidate`), each with
-    ``linked_to`` (the workouts linked to it, or None)."""
+    ``sport`` and ``kind`` (:func:`thresy.analysis.adherence.candidate`, which tells hangboard
+    sessions apart), each with ``linked_to`` (the workouts linked to it, or None) and
+    ``hangboard_sets`` (whether hangboard sets are logged in it)."""
     activities = conn.execute(
         """SELECT a.id, a.start_local, a.name, a.distance_m, a.duration_s, a.moving_s, a.sport,
                   (SELECT array_agg(p.id ORDER BY p.id) FROM planned_workouts p
-                    WHERE p.activity_id = a.id) AS linked_to
+                    WHERE p.activity_id = a.id) AS linked_to,
+                  EXISTS (SELECT FROM hangboard_sets h WHERE h.activity_id = a.id)
+                    AS hangboard_sets
              FROM activities a
             WHERE a.local_date = %s
             ORDER BY a.start_utc""",
@@ -294,15 +300,25 @@ def sessions_on(
     logged = conn.execute(
         """SELECT m.id, m.sport, m.kind, m.duration_s,
                   (SELECT array_agg(p.id ORDER BY p.id) FROM planned_workouts p
-                    WHERE p.manual_id = m.id) AS linked_to
+                    WHERE p.manual_id = m.id) AS linked_to,
+                  EXISTS (SELECT FROM hangboard_sets h WHERE h.manual_id = m.id)
+                    AS hangboard_sets
              FROM manual_sessions m
             WHERE m.date = %s
             ORDER BY m.start_time NULLS LAST, m.id""",
         (day,),
     ).fetchall()
     return (
-        [dict(a) for a in activities if candidate(sport, kind, a["sport"])],
-        [dict(m) for m in logged if candidate(sport, kind, m["sport"])],
+        [
+            dict(a)
+            for a in activities
+            if candidate(sport, kind, a["sport"], None, a["hangboard_sets"])
+        ],
+        [
+            dict(m)
+            for m in logged
+            if candidate(sport, kind, m["sport"], m["kind"], m["hangboard_sets"])
+        ],
     )
 
 

@@ -679,7 +679,10 @@ Every command takes `--json`.
   crimp are logged with a warning. `--planned ID` without `--set` copies the planned
   prescription (effort `reserve`, or `--effort`) and marks the workout done through the logic
   of `coach plan done --manual`, so `adherence` counts it; a planned retest is recorded with
-  `test --planned`. `log` notes a Garmin climbing or strength activity of the same day,
+  `test --planned`. Without a link, `adherence` and `coach plan done --activity auto` give a
+  hangboard workout only a hangboard session (a logged one of kind `hangboard`, or one with
+  hangboard sets), and a bouldering or other climb workout no logged hangboard session
+  ([adherence](analysis/load.md#adherence)). `log` notes a Garmin climbing or strength activity of the same day,
   hangboard work the day before or after, and a new session without RPE.
 - **`plan`** prints a block ([below](#the-plan)); `--save` writes each session as a planned
   workout (sport climb, kind hangboard): a title (`Max hangs, week 1/4`), the session in words
