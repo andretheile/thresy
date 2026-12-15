@@ -19,7 +19,7 @@ There are no training zones here; heart-rate zones of `coach athlete thresholds 
 - **Heavy strength for endurance athletes** (2 to 4 sets of 3 to 6 reps of squats, deadlifts, lunges, step-ups, calf raises, with a rep or two in reserve): the loads against last time, and how the legs feel. It improves economy without bulk when the reps stay few and heavy.
 - **Plyometrics** (hops, bounds, skipping): short, on fresh legs, with full rest.
 - **Core, hips, calves and feet, shoulders for swimmers:** the robustness work; consistency is the measure.
-- **Bouldering and limit climbing** (short and maximal): hard for fingers, shoulders and the nervous system; **routes and volume climbing** are endurance for the forearms. Fingers and pulleys adapt more slowly than muscles: hangboard and limit sessions grow slowly, with rest days between.
+- **Bouldering and limit climbing** (short and maximal): hard for fingers, shoulders and the nervous system; **routes and volume climbing** are endurance for the forearms. Fingers and pulleys adapt more slowly than muscles: hangboard and limit sessions grow slowly, with rest days between. Hangboard training (tests, plans with loads, logging hangs) has its own playbook: `playbooks/sports/hangboard.md`.
 - **Mobility, yoga, pilates:** easy ones are recovery; a hard power or hot yoga class is load.
 
 ## Planning it next to endurance
