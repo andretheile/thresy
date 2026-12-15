@@ -50,6 +50,7 @@ NOT_COUNTED: tuple[str, ...] = ("moved", "rest")
 REST_KIND = "rest"
 STRENGTH_KIND = "strength"
 CROSS_KIND = "cross"
+HANGBOARD_KIND = "hangboard"
 RUN = "run"
 OTHER = "other"
 CROSS_EXCLUDED: tuple[str, ...] = ("run", "strength")
@@ -73,12 +74,15 @@ _MANUAL_COLUMNS = """id, date AS local_date, date + start_time AS start_local, s
 
 def default_sport(kind: str | None) -> str:
     """The sport of a workout whose sport was not given: ``strength`` for kind strength,
-    ``other`` for kind cross, else ``run`` (migration 0011 filled stored workouts the same
-    way)."""
+    ``other`` for kind cross, ``climb`` for kind hangboard, else ``run`` (migration 0011 filled
+    stored workouts the same way; its trigger, replaced by 0013, gives writers that set no sport
+    the same answers)."""
     if kind == STRENGTH_KIND:
         return "strength"
     if kind == CROSS_KIND:
         return OTHER
+    if kind == HANGBOARD_KIND:
+        return "climb"
     return RUN
 
 

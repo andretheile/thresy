@@ -9,7 +9,8 @@ plus anything else the agent wants to keep (``note`` for how it went, ``moved_fr
 ``moved_to`` for the bookkeeping of a moved workout).
 
 Every workout is for one sport family (``sport``, :mod:`thresy.sports`): run unless the plan
-says otherwise, strength for kind ``strength`` and other for kind ``cross``
+says otherwise, strength for kind ``strength``, climb for kind ``hangboard`` and other for kind
+``cross``
 (:func:`thresy.analysis.adherence.default_sport`). The kinds hold for every sport. A workout is
 done by a session of its sport (:func:`thresy.analysis.adherence.candidate`): an activity
 (``activity_id``) or a logged session (``manual_id``), never both.
@@ -48,13 +49,16 @@ KINDS = (
     "technique",
     "cross",
     "strength",
+    "hangboard",
     "rest",
     "other",
 )
 """Kinds of a planned workout, for every sport. ``endurance`` is a steady aerobic session of
 any sport (a steady ride, a continuous swim), ``technique`` a session for skills and drills
 (swim technique, climbing moves, running drills): both easy for the hard-session rules, like
-``easy``."""
+``easy``. ``hangboard`` is a session of the hangboard plan (``coach hangboard plan --save``,
+sport climb by default); its ``target.hangboard`` holds the prescription that ``coach hangboard
+log --planned`` reads, and the hard-session rules count it like ``strength``."""
 TARGET_KEYS = ("distance_km", "duration_min", "pace", "hr", "ascent_m")
 COLUMNS = (
     "id, date, title, kind, description, target, status, activity_id, created_at, updated_at,"
@@ -529,7 +533,10 @@ def target_text(target: Mapping[str, Any] | None) -> str:
         parts.append(f"HR {target['hr']}")
     if target.get("ascent_m") is not None:
         parts.append(f"+{float(target['ascent_m']):g} m")
-    skip = {*TARGET_KEYS, "note", "moved_from", "moved_to"}
+    hangboard = target.get("hangboard")
+    if isinstance(hangboard, Mapping) and hangboard.get("summary"):
+        parts.append(str(hangboard["summary"]))
+    skip = {*TARGET_KEYS, "note", "moved_from", "moved_to", "hangboard"}
     parts += [f"{k}: {v}" for k, v in target.items() if k not in skip]
     return " · ".join(parts)
 

@@ -72,7 +72,7 @@ All timestamps are `timestamptz` in UTC unless the column name ends in `_local`.
 | Role | Used by | Rights |
 |---|---|---|
 | `coach_app` | sync and bridge services, migrations | owns the schema, read/write |
-| `coach_agent` | `coach` commands run by the agent | SELECT on everything; INSERT on `outbox` and `agent_requests`; INSERT, UPDATE, DELETE on `planned_workouts`, `races`, `segments`, `segment_efforts`, `athlete_thresholds`, `cycle_log`, `lifestyle_log`, `manual_sessions`; nothing else |
+| `coach_agent` | `coach` commands run by the agent | SELECT on everything; INSERT on `outbox` and `agent_requests`; INSERT, UPDATE, DELETE on `planned_workouts`, `races`, `segments`, `segment_efforts`, `athlete_thresholds`, `cycle_log`, `lifestyle_log`, `manual_sessions`, `hangboard_boards`, `hangboard_sets`; nothing else |
 | `coach_ro` | `coach sql` | SELECT only, read-only sessions, statement timeout |
 
 `coach_agent` may set only `kind` and `payload` when inserting into `agent_requests`, so it cannot forge a finished request. Only the owner can create objects, temporary tables included. `coach_agent` also has USAGE on the id sequences of the tables it may insert into.
@@ -278,7 +278,7 @@ CREATE TABLE planned_workouts (
   updated_at timestamptz NOT NULL DEFAULT now(),
   sport text NOT NULL,                         -- family (0011); a trigger defaults it from
                                                -- kind: strength -> strength, cross -> other,
-                                               -- else run
+                                               -- hangboard -> climb (0013), else run
   manual_id bigint REFERENCES manual_sessions(id) ON DELETE SET NULL
                                                -- or activity_id, never both
 );
@@ -293,6 +293,31 @@ CREATE TABLE manual_sessions (                  -- coach manual; sessions the wa
   rpe smallint,                                -- session RPE 1-10 (Foster et al. 2001)
   note text, created_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE hangboard_boards (                 -- coach hangboard my-board; docs/hangboard.md
+  id bigserial PRIMARY KEY,
+  board text NOT NULL,                         -- board catalogue key (checked by the commands)
+  label text,                                  -- home, gym, ...
+  is_default boolean NOT NULL DEFAULT false,   -- at most one active default
+  note text, created_at timestamptz NOT NULL DEFAULT now(),
+  removed_at timestamptz                       -- no longer used; never the default
+);
+CREATE TABLE hangboard_sets (                   -- coach hangboard test|log; one group of hangs
+  id bigserial PRIMARY KEY,
+  date date NOT NULL,                          -- the athlete's local date
+  manual_id bigint REFERENCES manual_sessions(id) ON DELETE CASCADE,  -- exactly one of
+  activity_id bigint REFERENCES activities(id) ON DELETE CASCADE,     -- these two
+  planned_id bigint REFERENCES planned_workouts(id) ON DELETE SET NULL,
+  board text NOT NULL, grip text NOT NULL,     -- catalogue key, grip key (little-edge:4F:half-crimp)
+  hands smallint NOT NULL,                     -- 1 or 2
+  protocol text NOT NULL,                      -- test | max-hang | repeater | other
+  sets smallint NOT NULL, reps smallint NOT NULL,   -- a test: one hang
+  hang_s real NOT NULL, rest_s real, set_rest_s real,
+  added_kg real NOT NULL DEFAULT 0,            -- negative = assistance
+  body_weight_kg real NOT NULL,                -- snapshot on the day
+  effort text NOT NULL,                        -- test | max | reserve | easy
+  failed_rep smallint,                         -- the hang that failed (effort max)
+  note text, created_at timestamptz NOT NULL DEFAULT now()
+);                                             -- S20, grades, calibration: computed when read
 CREATE TABLE athlete_thresholds (               -- coach athlete thresholds; docs/analysis.md
   id bigserial PRIMARY KEY,
   sport text,                                  -- family; NULL = every sport
