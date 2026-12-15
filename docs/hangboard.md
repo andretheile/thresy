@@ -787,8 +787,11 @@ session of each week is repeaters (with one session a week, every second week).
   `retest_step_kg` until a hang fails.
 - **Warm-up**, written out in every session: `warmup_general_s` of general warm-up; two 10 s
   hangs at each of `warmup_steps` of the 10 s maximum on the board's easiest open-hand edge or
-  jug, never above body weight; on a max-hang day two 5 s primers at `warmup_primers` of the
-  first set's load (a repeater day: one hang at the repeater load); 2 min rest.
+  jug, never above body weight, leaving out a step that lies within `warmup_min_step_pct` of
+  body weight of the next one (so every step is a real increase; for a strong athlete the cap
+  can leave a single step at body weight); on a max-hang day two 5 s primers at
+  `warmup_primers` of the first set's load (a repeater day: one hang at the repeater load);
+  2 min rest.
 
 **Grips.** The athlete's 13 s capacity on a grip is `S20 × f / margin` (f the calibrated
 factor where there is one). A grip qualifies when it lies within `grip_window_pct`, and the
@@ -835,6 +838,7 @@ Defined in `thresy.hangboard.rules`, whose `CONSTANTS` hold each one's full sour
 | `repeater_intensity` | 0.65 | x 10 s max | assumption | thresy |
 | `warmup_general_s` | 180 | s | assumption | thresy |
 | `warmup_steps` | 0.5, 0.65, 0.8 | x 10 s max | assumption | thresy |
+| `warmup_min_step_pct` | 5 | % body weight | assumption | thresy |
 | `warmup_primers` | 0.8, 0.9 | x first set | assumption | thresy |
 | `retest_steps` | 0.8, 0.9, 0.975 | x expected max | assumption | thresy |
 | `retest_step_kg` | 2 | kg | assumption | thresy |

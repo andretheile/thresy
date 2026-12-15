@@ -240,6 +240,15 @@ WARMUP_STEPS = _constant(
     "Progressive warm-up hangs on the easiest grip, as shares of the 10 s maximum on it, never"
     " above body weight; two hangs of 10 s with 30 s rest at each step.",
 )
+WARMUP_MIN_STEP_PCT = _constant(
+    "warmup_min_step_pct",
+    5.0,
+    "% body weight",
+    "assumption",
+    "Smallest rise between two warm-up steps on the easiest grip: a step whose load lies within"
+    " this much of the next one is left out, so every step is a real increase (once the cap at"
+    " body weight brings two steps together, the lower one goes).",
+)
 WARMUP_PRIMERS = _constant(
     "warmup_primers",
     (0.8, 0.9),
@@ -300,6 +309,7 @@ __all__ = [
     "RETEST_STEP_KG",
     "S20_MAX_AGE_DAYS",
     "WARMUP_GENERAL_S",
+    "WARMUP_MIN_STEP_PCT",
     "WARMUP_PRIMERS",
     "WARMUP_STEPS",
 ]

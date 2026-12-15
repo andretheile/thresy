@@ -4,6 +4,7 @@ S20 140 % from the two-arm little-edge test on the Beastmaker 2000."""
 from __future__ import annotations
 
 from datetime import date, timedelta
+from itertools import pairwise
 
 import pytest
 
@@ -197,6 +198,24 @@ def test_warm_up_is_progressive_and_never_above_body_weight_on_the_easy_grip() -
     assert primers[-1].added_kg < session.groups[0].added_kg
     minutes = sum(w.seconds for w in session.warmup) / 60
     assert 8 <= minutes <= 14
+
+
+def test_every_warm_up_step_is_a_real_increase() -> None:
+    # S20 140 on the big edge in open hand: 50 % is -17 kg, 65 % -1.5 kg and 80 % lies above
+    # body weight (capped to it); -1.5 kg is within 5 % of body weight (3.5 kg) of it and goes.
+    session = make().sessions[0]
+    easy = [w.added_kg for w in session.warmup if w.grip == "big-edge:4F:open"]
+    assert easy == [-17.0, 0.0]
+    primers = [w.added_kg for w in session.warmup if w.grip == session.groups[0].grip]
+    assert primers == [-4.5, 4.0]  # 0.8 and 0.9 of the first set's load, unchanged
+    gap = BODY * rules.WARMUP_MIN_STEP_PCT / 100
+    for capacity in (80.0, 108.0, 151.0, 200.0, 260.0):
+        loads = planner.warmup_loads(capacity, BODY)
+        top = min(planner.added_kg(capacity * rules.WARMUP_STEPS[-1], BODY), 0.0)
+        assert loads[-1] == top and max(loads) <= 0
+        assert all(high - low > gap for low, high in pairwise(loads))
+    assert planner.warmup_loads(108.0, BODY) == [-32.0, -21.0, -9.5]  # all three stay
+    assert planner.warmup_loads(260.0, BODY) == [0.0]  # all capped: one step at body weight
 
 
 def test_retest_works_up_to_what_the_last_test_predicts() -> None:

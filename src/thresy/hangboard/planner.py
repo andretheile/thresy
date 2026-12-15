@@ -636,6 +636,20 @@ def fmt_rest(seconds: float) -> str:
     return f"{seconds:g} s"
 
 
+def warmup_loads(capacity10_pct: float, body_kg: float) -> list[float]:
+    """The added kg of the warm-up steps on the easiest grip, whose 10 s maximum is
+    ``capacity10_pct``: :data:`~thresy.hangboard.rules.WARMUP_STEPS` of it, never above body
+    weight, leaving out a step within :data:`~thresy.hangboard.rules.WARMUP_MIN_STEP_PCT` of
+    body weight of the next one, so every step is a real increase."""
+    loads = [min(added_kg(capacity10_pct * share, body_kg), 0.0) for share in rules.WARMUP_STEPS]
+    gap = body_kg * rules.WARMUP_MIN_STEP_PCT / 100
+    kept: list[float] = []
+    for kg in reversed(loads):  # from the top: the highest step always stays
+        if not kept or kept[-1] - kg > gap:
+            kept.append(kg)
+    return kept[::-1]
+
+
 def warmup(
     first: Group | None,
     easy: Choice | None,
@@ -645,8 +659,8 @@ def warmup(
     kind: str,
 ) -> list[WarmupStep]:
     """The progressive warm-up of a session (module docstring): general, then the easiest
-    grip at rising shares of its 10 s maximum (never above body weight), then primers on the
-    session's first grip."""
+    grip at rising shares of its 10 s maximum (never above body weight, :func:`warmup_loads`),
+    then primers on the session's first grip."""
     steps = [
         WarmupStep(
             f"{fmt_rest(rules.WARMUP_GENERAL_S)}: pulse up (skipping, jumping jacks), arm and"
@@ -655,16 +669,8 @@ def warmup(
         )
     ]
     if easy is not None:
-        loads = [
-            min(added_kg(s20 * easy.factor * share, body_kg), 0.0) for share in rules.WARMUP_STEPS
-        ]
-        merged: list[tuple[float, int]] = []
-        for kg in loads:
-            if merged and merged[-1][0] == kg:
-                merged[-1] = (kg, merged[-1][1] + WARMUP_HANGS)
-            else:
-                merged.append((kg, WARMUP_HANGS))
-        for kg, hangs in merged:
+        for kg in warmup_loads(s20 * easy.factor, body_kg):
+            hangs = WARMUP_HANGS
             assist = " (feet on a chair or a pulley)" if kg < 0 else ""
             steps.append(
                 WarmupStep(
