@@ -1,0 +1,517 @@
+# Beastmaker 2000: hold geometry for thresy's hangboard model (docs/hangboard.md).
+#
+# thresy's own file, written from measurements and cited per hold. The depths are facts measured
+# by the sources below; where they differ, depth_range_mm holds the spread, measured_mm what each
+# source says, and depth_mm the value the model uses: the maker's figure where there is one, else
+# the median of the measurements (with two, the smaller, so a grade errs on the hard side).
+# One exception: the sloping 2-finger pockets use their smaller depth (see their notes).
+# Naming the board identifies the product (nominative use); the file holds no images or text of
+# the maker's.
+#
+# Positions: rows from the top (1) to the bottom (4); within a row, `position` counts from the
+# outside (1) towards the centre. Left and right as you face the board.
+
+format = 1
+key = "beastmaker-2000"
+name = "Beastmaker 2000"
+maker = "Beastmaker"
+size_mm = [580, 150, 58] # width, height, depth (maker)
+level = "advanced to elite: the maker suggests it from Font 7C / V9, the Beastmaker 1000 below"
+level_grade = "7C"
+level_scale = "font"
+sources_board = ["maker", "faq"]
+
+[sources.maker]
+title = "Beastmaker: Beastmaker 2000 product page (hold list, size)"
+url = "https://www.beastmaker.co.uk/products/beastmaker-2000-series"
+
+[sources.faq]
+title = "Beastmaker: FAQ (which board for which level)"
+url = "https://www.beastmaker.co.uk/pages/faq"
+
+[sources.diagram]
+title = "Roman Ataman: Beastmaker 1000 and 2000 holds and edge sizes (diagram, public domain)"
+url = "https://www.atamanroman.dev/beastmaker-1000-2000-holds-and-edge-sizes/"
+
+[sources.mp]
+title = "Mountain Project forum: measurements relayed from Reddit"
+url = "https://www.mountainproject.com/forum/message/117817135"
+
+[sources.ogl]
+title = "OutdoorGearLab: Beastmaker 2000 review (inches converted to mm, angles measured)"
+url = "https://www.outdoorgearlab.com/reviews/climbing/hangboard/beastmaker-2000"
+
+[sources.trace]
+title = "67slopers hangboard model (MIT licence): hold widths traced from its layout, +-3 mm"
+url = "https://github.com/JacobAndersson/67slopers"
+
+# Questions the sources do not settle. The athlete who owns the board can check them.
+[[open_questions]]
+id = "monos"
+holds = ["mono-deep-l", "mono-deep-r", "mono-shallow-l", "mono-shallow-r"]
+text = """Two pairs of monos (deep and shallow, from the diagram and the Mountain Project \
+measurements) or three monos, one of them sloping (OutdoorGearLab)? This file lists two pairs."""
+
+[[open_questions]]
+id = "three-finger-pockets"
+holds = ["pocket-3f-l", "pocket-3f-r"]
+text = """The two 3-finger pockets differ: the medium one (40 mm) on the left, the smaller one \
+(20 mm) on the right. A two-hand hang on them loads the hands unequally, so the grip is graded by \
+the harder pocket; swap sides between sets. Which side is which is worth checking on the board."""
+
+[[open_questions]]
+id = "one-hand-holds"
+holds = ["sloper-20", "pocket-4f", "middle-edge"]
+text = """The maker says nothing about one- or two-hand use. From the widths: the 182 mm sloper \
+takes both hands, the centre pocket (about 88 mm) and the middle edge (about 96 mm) one hand."""
+
+[[open_questions]]
+id = "sloping-pocket-angle"
+holds = ["pocket-2f-sloping-l", "pocket-2f-sloping-r"]
+text = """The sloping 2-finger pockets have no measured angle. The model cannot account for the \
+slope, so it uses the smaller measured depth (18 mm instead of 22 mm)."""
+
+# Row 1: slopers -------------------------------------------------------------------------------
+
+[[holds]]
+id = "sloper-45-l"
+label = "45° sloper"
+row = 1
+position = 1
+side = "left"
+type = "sloper"
+fingers = 4
+width_mm = 99
+angle_deg = 45
+angle_range_deg = [42, 45]
+pair = "sloper-45-r"
+hands = "pair"
+notes = "Angle as the maker names it; OutdoorGearLab measured 42°."
+sources = ["maker", "ogl", "trace"]
+
+[[holds]]
+id = "sloper-45-r"
+label = "45° sloper"
+row = 1
+position = 1
+side = "right"
+type = "sloper"
+fingers = 4
+width_mm = 99
+angle_deg = 45
+angle_range_deg = [42, 45]
+pair = "sloper-45-l"
+hands = "pair"
+notes = "Angle as the maker names it; OutdoorGearLab measured 42°."
+sources = ["maker", "ogl", "trace"]
+
+[[holds]]
+id = "sloper-35-l"
+label = "35° sloper"
+row = 1
+position = 2
+side = "left"
+type = "sloper"
+fingers = 4
+width_mm = 100
+angle_deg = 35
+angle_range_deg = [33, 35]
+pair = "sloper-35-r"
+hands = "pair"
+notes = "OutdoorGearLab measured 33°."
+sources = ["maker", "ogl", "trace"]
+
+[[holds]]
+id = "sloper-35-r"
+label = "35° sloper"
+row = 1
+position = 2
+side = "right"
+type = "sloper"
+fingers = 4
+width_mm = 100
+angle_deg = 35
+angle_range_deg = [33, 35]
+pair = "sloper-35-l"
+hands = "pair"
+notes = "OutdoorGearLab measured 33°."
+sources = ["maker", "ogl", "trace"]
+
+[[holds]]
+id = "sloper-20"
+label = "20° sloper"
+row = 1
+position = 3
+side = "centre"
+type = "sloper"
+fingers = 4
+width_mm = 182
+angle_deg = 20
+angle_range_deg = [19, 20]
+hands = "both"
+notes = "Wide enough for both hands. OutdoorGearLab measured 19°."
+sources = ["maker", "ogl", "trace"]
+
+# Row 2: 3-finger pockets (asymmetric) ---------------------------------------------------------
+
+[[holds]]
+id = "pocket-3f-l"
+label = "3-finger pocket, medium"
+row = 2
+position = 1
+side = "left"
+type = "pocket"
+fingers = 3
+width_mm = 60
+depth_mm = 40
+depth_range_mm = [38, 40]
+measured_mm = { diagram = 40, mp = 40, ogl = 38 }
+pair = "pocket-3f-r"
+asymmetric = true
+hands = "pair"
+notes = "The maker's medium 3-finger pocket; its partner on the right is shallower."
+sources = ["maker", "diagram", "mp", "ogl", "trace"]
+
+[[holds]]
+id = "pocket-3f-r"
+label = "3-finger pocket, small"
+row = 2
+position = 1
+side = "right"
+type = "pocket"
+fingers = 3
+width_mm = 60
+depth_mm = 20
+depth_range_mm = [19, 20]
+measured_mm = { diagram = 20, mp = 20, ogl = 19 }
+pair = "pocket-3f-l"
+asymmetric = true
+hands = "pair"
+notes = "The maker's smaller 3-finger pocket; its partner on the left is deeper."
+sources = ["maker", "diagram", "mp", "ogl", "trace"]
+
+# Row 3 ----------------------------------------------------------------------------------------
+
+[[holds]]
+id = "big-edge-l"
+label = "Big edge"
+row = 3
+position = 1
+side = "left"
+type = "edge"
+fingers = 4
+width_mm = 78
+depth_mm = 33
+depth_range_mm = [32, 33]
+measured_mm = { diagram = 33, mp = 33, ogl = 32 }
+pair = "big-edge-r"
+hands = "pair"
+notes = "The two-hand test edge for climbers who cannot yet hang the little edges."
+sources = ["maker", "diagram", "mp", "ogl", "trace"]
+
+[[holds]]
+id = "big-edge-r"
+label = "Big edge"
+row = 3
+position = 1
+side = "right"
+type = "edge"
+fingers = 4
+width_mm = 78
+depth_mm = 33
+depth_range_mm = [32, 33]
+measured_mm = { diagram = 33, mp = 33, ogl = 32 }
+pair = "big-edge-l"
+hands = "pair"
+notes = "The two-hand test edge for climbers who cannot yet hang the little edges."
+sources = ["maker", "diagram", "mp", "ogl", "trace"]
+
+[[holds]]
+id = "mono-deep-l"
+label = "Deep mono"
+row = 3
+position = 2
+side = "left"
+type = "pocket"
+fingers = 1
+depth_mm = 50
+depth_range_mm = [50, 55]
+measured_mm = { diagram = 55, mp = 50 }
+pair = "mono-deep-r"
+hands = "pair"
+notes = "Width not traced. How many monos the board has is an open question."
+sources = ["maker", "diagram", "mp"]
+
+[[holds]]
+id = "mono-deep-r"
+label = "Deep mono"
+row = 3
+position = 2
+side = "right"
+type = "pocket"
+fingers = 1
+depth_mm = 50
+depth_range_mm = [50, 55]
+measured_mm = { diagram = 55, mp = 50 }
+pair = "mono-deep-l"
+hands = "pair"
+notes = "Width not traced. How many monos the board has is an open question."
+sources = ["maker", "diagram", "mp"]
+
+[[holds]]
+id = "pocket-2f-offset-l"
+label = "2-finger offset pocket"
+row = 3
+position = 3
+side = "left"
+type = "pocket"
+fingers = 2
+width_mm = 48
+depth_mm = 35
+measured_mm = { diagram = 35, mp = 35, ogl = 35 }
+back_depth_mm = 50
+back_depth_range_mm = [48, 50]
+pair = "pocket-2f-offset-r"
+hands = "pair"
+notes = "Stepped back wall: 35 mm at the front, 48-50 mm at the back. The model uses the front depth."
+sources = ["maker", "diagram", "mp", "ogl", "trace"]
+
+[[holds]]
+id = "pocket-2f-offset-r"
+label = "2-finger offset pocket"
+row = 3
+position = 3
+side = "right"
+type = "pocket"
+fingers = 2
+width_mm = 48
+depth_mm = 35
+measured_mm = { diagram = 35, mp = 35, ogl = 35 }
+back_depth_mm = 50
+back_depth_range_mm = [48, 50]
+pair = "pocket-2f-offset-l"
+hands = "pair"
+notes = "Stepped back wall: 35 mm at the front, 48-50 mm at the back. The model uses the front depth."
+sources = ["maker", "diagram", "mp", "ogl", "trace"]
+
+[[holds]]
+id = "pocket-2f-30-l"
+label = "2-finger pocket, 30 mm"
+row = 3
+position = 4
+side = "left"
+type = "pocket"
+fingers = 2
+width_mm = 47
+depth_mm = 30
+depth_range_mm = [30, 32]
+measured_mm = { diagram = 30, mp = 30, ogl = 32 }
+pair = "pocket-2f-30-r"
+hands = "pair"
+sources = ["maker", "diagram", "mp", "ogl", "trace"]
+
+[[holds]]
+id = "pocket-2f-30-r"
+label = "2-finger pocket, 30 mm"
+row = 3
+position = 4
+side = "right"
+type = "pocket"
+fingers = 2
+width_mm = 47
+depth_mm = 30
+depth_range_mm = [30, 32]
+measured_mm = { diagram = 30, mp = 30, ogl = 32 }
+pair = "pocket-2f-30-l"
+hands = "pair"
+sources = ["maker", "diagram", "mp", "ogl", "trace"]
+
+[[holds]]
+id = "pocket-4f"
+label = "Deep 4-finger pocket (jug)"
+row = 3
+position = 5
+side = "centre"
+type = "jug"
+fingers = 4
+width_mm = 88
+depth_mm = 51
+depth_range_mm = [50, 52]
+measured_mm = { diagram = 52, mp = 50, ogl = 51 }
+hands = "one"
+notes = "The maker's 4-finger jug. About one hand wide."
+sources = ["maker", "diagram", "mp", "ogl", "trace"]
+
+# Row 4 ----------------------------------------------------------------------------------------
+
+[[holds]]
+id = "little-edge-l"
+label = "Little edge"
+row = 4
+position = 1
+side = "left"
+type = "edge"
+fingers = 4
+width_mm = 81
+depth_mm = 15
+depth_range_mm = [13, 15]
+measured_mm = { diagram = 15, mp = 15, ogl = 13 }
+pair = "little-edge-r"
+hands = "pair"
+notes = "The two-hand test edge (López style)."
+sources = ["maker", "diagram", "mp", "ogl", "trace"]
+
+[[holds]]
+id = "little-edge-r"
+label = "Little edge"
+row = 4
+position = 1
+side = "right"
+type = "edge"
+fingers = 4
+width_mm = 81
+depth_mm = 15
+depth_range_mm = [13, 15]
+measured_mm = { diagram = 15, mp = 15, ogl = 13 }
+pair = "little-edge-l"
+hands = "pair"
+notes = "The two-hand test edge (López style)."
+sources = ["maker", "diagram", "mp", "ogl", "trace"]
+
+[[holds]]
+id = "mono-shallow-l"
+label = "Shallow mono (one pad)"
+row = 4
+position = 2
+side = "left"
+type = "pocket"
+fingers = 1
+depth_mm = 25.4
+depth_range_mm = [25.4, 27]
+measured_mm = { diagram = 27, mp = 25.4 }
+pair = "mono-shallow-r"
+hands = "pair"
+notes = "Width not traced. The Mountain Project figure is one inch."
+sources = ["maker", "diagram", "mp"]
+
+[[holds]]
+id = "mono-shallow-r"
+label = "Shallow mono (one pad)"
+row = 4
+position = 2
+side = "right"
+type = "pocket"
+fingers = 1
+depth_mm = 25.4
+depth_range_mm = [25.4, 27]
+measured_mm = { diagram = 27, mp = 25.4 }
+pair = "mono-shallow-l"
+hands = "pair"
+notes = "Width not traced. The Mountain Project figure is one inch."
+sources = ["maker", "diagram", "mp"]
+
+[[holds]]
+id = "pocket-2f-20-l"
+label = "2-finger pocket, 20 mm"
+row = 4
+position = 3
+side = "left"
+type = "pocket"
+fingers = 2
+width_mm = 47
+depth_mm = 20
+depth_range_mm = [19, 20]
+measured_mm = { diagram = 20, mp = 20, ogl = 19 }
+pair = "pocket-2f-20-r"
+hands = "pair"
+sources = ["maker", "diagram", "mp", "ogl", "trace"]
+
+[[holds]]
+id = "pocket-2f-20-r"
+label = "2-finger pocket, 20 mm"
+row = 4
+position = 3
+side = "right"
+type = "pocket"
+fingers = 2
+width_mm = 47
+depth_mm = 20
+depth_range_mm = [19, 20]
+measured_mm = { diagram = 20, mp = 20, ogl = 19 }
+pair = "pocket-2f-20-l"
+hands = "pair"
+sources = ["maker", "diagram", "mp", "ogl", "trace"]
+
+[[holds]]
+id = "pocket-2f-sloping-l"
+label = "2-finger pocket, sloping"
+row = 4
+position = 4
+side = "left"
+type = "pocket"
+fingers = 2
+width_mm = 50
+depth_mm = 18
+depth_range_mm = [18, 22]
+measured_mm = { diagram = 22, mp = 18, ogl = 22 }
+pair = "pocket-2f-sloping-r"
+hands = "pair"
+notes = "Slope angle not measured: the model uses the smaller depth (open question)."
+sources = ["maker", "diagram", "mp", "ogl", "trace"]
+
+[[holds]]
+id = "pocket-2f-sloping-r"
+label = "2-finger pocket, sloping"
+row = 4
+position = 4
+side = "right"
+type = "pocket"
+fingers = 2
+width_mm = 50
+depth_mm = 18
+depth_range_mm = [18, 22]
+measured_mm = { diagram = 22, mp = 18, ogl = 22 }
+pair = "pocket-2f-sloping-l"
+hands = "pair"
+notes = "Slope angle not measured: the model uses the smaller depth (open question)."
+sources = ["maker", "diagram", "mp", "ogl", "trace"]
+
+[[holds]]
+id = "middle-edge"
+label = "Middle edge"
+row = 4
+position = 5
+side = "centre"
+type = "edge"
+fingers = 4
+width_mm = 96
+depth_mm = 22
+depth_range_mm = [21, 25]
+measured_mm = { maker = 22, diagram = 21, mp = 23, ogl = 25 }
+hands = "one"
+notes = "About one hand wide: the one-arm test edge (Torr style). 22 mm is the retail figure."
+sources = ["maker", "diagram", "mp", "ogl", "trace"]
+
+# Test holds: where a finger-strength test is done on this board (thresy.hangboard.strength).
+# There is no two-hand 20 mm edge, so every test converts to S20 through the depth model.
+
+[[tests]]
+id = "two-arm-little-edges"
+holds = ["little-edge-l", "little-edge-r"]
+hands = 2
+style = "lopez"
+use = "Default test: two arms on the 15 mm little edges, added weight or assistance, 5 or 10 s."
+
+[[tests]]
+id = "one-arm-middle-edge"
+holds = ["middle-edge"]
+hands = 1
+style = "torr"
+use = "One arm on the 22 mm middle edge, 5 s, with assistance (pulley or feet) or added weight."
+
+[[tests]]
+id = "two-arm-big-edges"
+holds = ["big-edge-l", "big-edge-r"]
+hands = 2
+style = "lopez"
+use = "For climbers who cannot yet hang the little edges: two arms on the 33 mm big edges."

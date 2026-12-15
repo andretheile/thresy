@@ -44,6 +44,7 @@ PLUGINS: dict[str, str | None] = {
     "analysis": "analysis",
     "bridge": "bridge",
     "tools": None,
+    "hangboard": "hangboard",
     "runner": "runner",
     "workspace": "workspace",
     "backup": "backup",
