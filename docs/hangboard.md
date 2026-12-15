@@ -5,9 +5,11 @@ athlete names their hangboard. Every grip on it gets a load factor and an approx
 grade, so the coach can combine grips at the athlete's level. This page defines every number,
 says where it comes from, and marks what is assumed.
 
-For now it is a library and read-only commands. It needs no database and no extra
-dependency, so it ships in the core install. Plans, logged hangs and per-athlete calibration
-are to follow.
+It ships in the core install with no extra dependency. The catalogue, the model and the
+grades are a library and read-only commands without a database. The athlete's side keeps the
+athlete's boards and logged hangs in the database (migration 0013): finger-strength tests, a
+plan with loads from the last test, logged sessions and a per-athlete calibration of the load
+factors ([The athlete's side](#the-athletes-side)).
 
 | module | contents |
 |---|---|
@@ -16,6 +18,12 @@ are to follow.
 | `strength` | S20, the reference strength, and the conversion of test results to it |
 | `grades` | grade scales on the IRCRA axis, the strength anchors and the strength-to-grade fit |
 | `cli` | `coach hangboard boards / board / grips` |
+| `rules` | the constants of the athlete's side (`rules.CONSTANTS`): tests, safety, grip choice, protocols |
+| `history` | S20 of every logged test, the S20 in force on a day, the per-grip calibration |
+| `sets` | the `--set` line of `coach hangboard log` |
+| `planner` | the plan generator behind `coach hangboard plan` |
+| `store` | the athlete's rows: boards, hang groups, sessions, body weight |
+| `athlete_cli` | `coach hangboard my-board / test / log / plan / list / delete` |
 
 ## Commands
 
@@ -24,6 +32,10 @@ coach hangboard boards [--json]
 coach hangboard board KEY [--scale font|v|french|uiaa|yds] [--json]
 coach hangboard grips KEY --grade G [--scale S] [--spread N] [--json]
 ```
+
+These three are read-only. The athlete's side ([below](#the-athletes-side)) adds
+`my-board add|list|default|remove`, `test`, `log`, `plan`, `list`, `delete`, and
+`coach analysis finger-strength`.
 
 - `boards` lists the boards: size, hold count, grip count and the level each suits.
 - `board` lists every grip of a board, easiest first, sorted by load factor. Each row shows
@@ -599,13 +611,243 @@ Font 5. The 15 mm little edges need about Font 5 (IRCRA 13.5), just under it. Fo
 climber at that level, or a beginner, they are hard; strong climbers use them with added
 weight. Its 2-finger pockets and one-arm hangs lie beyond the top anchor.
 
+## The athlete's side
+
+The athlete names their board, tests their finger strength, gets a plan on that board with
+loads from the test, logs sessions in chat and sees the progress. The coach does it all with
+`coach` commands under its own role (`coach_agent`); there is no web page for it. The coach's
+instructions are the workspace playbook `playbooks/sports/hangboard.md`.
+
+### Tables
+
+Migration 0013 adds two tables. Nothing derived (S20, grades, calibration) is stored, so a
+change of the model applies to the whole history.
+
+| table | rows |
+|---|---|
+| `hangboard_boards` | the athlete's boards: `board` (a catalogue key), `label` (home, gym), `is_default` (at most one active), `note`, `removed_at` (removed boards keep their history) |
+| `hangboard_sets` | one group of identical hangs: `date`, the session (`manual_id` or `activity_id`, exactly one), `planned_id`, `board`, `grip` (a grip key), `hands`, `protocol` (`test`, `max-hang`, `repeater`, `other`), `sets`, `reps` (hangs per set), `hang_s`, `rest_s` (between hangs), `set_rest_s` (between sets), `added_kg` (negative: assistance), `body_weight_kg`, `effort` (`test`, `max`, `reserve`, `easy`), `failed_rep`, `note` |
+
+A test is one hang (`protocol` and `effort` both `test`, one set of one). `failed_rep` (1 =
+the first hang of the group) needs effort `max`. Hangboard sessions are climbing sessions:
+sport `climb`, kind `hangboard`, in `manual_sessions` or a Garmin activity; a planned workout
+of kind `hangboard` gets sport `climb`. The agent may INSERT, UPDATE and DELETE both tables.
+
+### Commands of the athlete's side
+
+```sh
+coach hangboard my-board add KEY [--label L] [--default] [--note N]
+coach hangboard my-board list [--all] | default REF | remove REF
+coach hangboard test TEST [--added KG | --assist KG] [--seconds 10] [--weight KG] [--board REF]
+    [--date D] [--manual ID | --activity ID] [--duration T] [--rpe 1-10] [--planned ID]
+    [--scale S] [--note N]
+coach hangboard test --grip KEY [--added KG | --assist KG] [--seconds S] ...
+coach hangboard log --set "GRIP SETSxREPS HANG/REST/SET_REST LOAD EFFORT" [--set ...]
+    [--effort max|reserve|easy] [--failed-rep N] [--protocol max-hang|repeater|other]
+    [--planned ID] [--weight KG] [--board REF] [--date D] [--manual ID | --activity ID]
+    [--duration T] [--rpe 1-10] [--note N]
+coach hangboard plan --age N --years-climbing N [--board REF] [--start D] [--weeks 4]
+    [--per-week 2] [--days mon,thu] [--goal strength|mixed|endurance]
+    [--focus edges|pockets|mixed] [--finger-injury] [--weight KG] [--scale S] [--save]
+coach hangboard list [--days 28]
+coach hangboard delete ID
+coach analysis finger-strength [--weeks 12] [--scale S]
+```
+
+Every command takes `--json`.
+
+- **`my-board`.** `add` takes a catalogue key and refuses any other, listing the known ones.
+  The first board becomes the default; the same key and label again is the same board. REF is
+  a board's id, label or key. `remove` keeps the logged hangs; when the default goes and one
+  board remains, that one becomes the default. `test`, `log` and `plan` use the default board
+  unless `--board` names one of the athlete's boards or any catalogue key.
+- **`test`** records a maximal hang on one of the board's tests (`TEST`, its `[[tests]]` id)
+  and prints S20, the grade it suggests in `--scale` (default Font) with the fit's
+  uncertainty (one residual SD, about ±3 IRCRA steps), and the change since the previous test
+  day and the first. `--grip KEY` records a maximal hang on any grip instead, which calibrates
+  that grip and prints its personal factor. Body weight: `--weight`, else the stored
+  `weight_kg` in force (sport climb), else Garmin's weigh-in nearest the day within 30 days;
+  without one the test is refused with how to store a weight. The hang goes into a new
+  logged session (sport climb, kind hangboard, `--duration` default 30 min, `--rpe`) or into
+  `--manual ID` or `--activity ID`; `--planned ID` marks the planned retest done (without
+  `TEST`, its test is used).
+- **`log`** stores one group per `--set` ([below](#logging-a-set)) in a new logged session
+  (duration default: the planned workout's, else the hangs and rests plus 10 min of warm-up
+  and 3 min between groups, rounded up to 5 min) or in `--manual ID` / `--activity ID`. A
+  group identical to one already in the same session is stored once. Grips are checked
+  against the board: an unknown grip is refused with the hold's grips listed; monos and full
+  crimp are logged with a warning. `--planned ID` without `--set` copies the planned
+  prescription (effort `reserve`, or `--effort`) and marks the workout done through the logic
+  of `coach plan done --manual`, so `adherence` counts it; a planned retest is recorded with
+  `test --planned`. `log` notes a Garmin climbing or strength activity of the same day,
+  hangboard work the day before or after, and a new session without RPE.
+- **`plan`** prints a block ([below](#the-plan)); `--save` writes each session as a planned
+  workout (sport climb, kind hangboard): a title (`Max hangs, week 1/4`), the session in words
+  as the description, and a `target` with `duration_min` and the machine-readable
+  prescription in `target.hangboard` (`version`, `board`, `session` `max-hang`, `repeater`
+  or `test`, `deload`, `week`, `weeks`, `number`, `of`, `s20_pct`, `s20_date`,
+  `body_weight_kg`, `goal`, `focus`, `warmup`, `groups` (each `grip`, `hands`, `protocol`,
+  `sets`, `reps`, `hang_s`, `rest_s`, `set_rest_s`, `added_kg`, `load_pct`, `intensity`,
+  `effort`), `test` (the retest), `summary`). `coach plan show` prints the summary.
+- **`list`** and **`delete`**: the logged groups of the last days with their ids; delete one.
+
+Errors exit with code 2 for a bad option (also an unknown test or grip) and 1 otherwise. A
+safety refusal of `plan` exits 1; with `--json` it prints `{"error": "...", "refused":
+"REASON"}`, REASON one of `under-16`, `beginner`, `finger-injury`, `days-in-a-row`,
+`no-recent-test`, `no-grip`.
+
+### Logging a set
+
+```text
+GRIP SETSxREPS HANG[/REST[/SET_REST]] [LOAD] [EFFORT] [PROTOCOL] [fail=N] [one-arm]
+little-edge:4F:half-crimp 5x1 10s/3min +12kg fail=5
+big-edge:4F:open 4x6 7s/3s/3min -3kg
+```
+
+- `GRIP` first, then the other words in any order. `SETSxREPS`: sets, and hangs per set.
+- Times: `10s`, `10`, `3min`, `3m`, `1:30`. With one hang per set the second time is the rest
+  between sets (`10s/3min`); with several it is the rest between hangs, and a third one the
+  rest between sets.
+- `LOAD`: `+12kg` added, `-5kg` assistance, `bw` (default).
+- `EFFORT`: `max` (a hang failed or nothing was left), `reserve` (default, or `--effort`),
+  `easy`. `fail=N` marks hang N of the group (counted over all sets) as failed and makes the
+  effort `max`.
+- `PROTOCOL`: `max-hang`, `repeater` or `other`; else `--protocol`, else inferred: several
+  hangs of at most 10 s with at most 10 s rest are repeaters, single hangs of 5 to 15 s that
+  were not easy are max hangs, anything else is `other`.
+- `one-arm`: one hand on a grip for two.
+
+### Tests and S20 over time
+
+A `test` row on one of its board's test grips (the holds of a `[[tests]]` entry, four
+fingers, half crimp or open hand, the test's hands) is a **reference test**: it converts to
+S20 with `strength.board_test`, as [above](#s20-the-reference-strength). A day's best
+reference test counts for that day (a maximal test can fall short of the athlete's strength,
+hardly exceed it). The S20 in force on a day is that of the newest test day on or before it,
+at most `s20_max_age_days` old. `plan` needs one that young; `finger-strength` calls a retest
+due after it.
+
+### Calibration
+
+The model's load factors are priors. The athlete's own efforts calibrate them per board, grip
+and hands:
+
+- **Observations**: a `test` on any grip other than a reference test grip
+  (`coach hangboard test --grip`), and every `max` effort that is not a repeater, with a hang
+  of 1 to 120 s. The total load held (`100 × (body weight + added) / body weight`) converts to
+  a 10 s hang with Rohmert's curve (× `duration_factor(hang_s)`), and divided by the S20 of the
+  nearest reference test day within `s20_max_age_days` (the earlier of two equally near) it is
+  the athlete's factor on that grip. An effort with no test that near is counted
+  (`without_test`) but not used.
+- `reserve` and `easy` sets say only that the load lay below the maximum, and repeaters
+  measure endurance rather than the 10 s maximum: none of them calibrates.
+- **Shrinkage**: `personal = (w × prior + Σ observed) / (w + n)`, the prior counting as
+  `calibration_prior_weight` (w = 2) efforts. One effort moves the factor a third of the way;
+  several that agree move it close to them.
+- The prior of a one-arm hang on a two-hand grip is the grip's factor × `one-arm`; such
+  efforts are calibrated apart and do not override the two-hand grip.
+- The personal factors of a board's grips, hung with their own hands and calibrated by at
+  least one effort, become `model.load` overrides by grip key, which `plan` uses for grip
+  choice and loads and `finger-strength` reports. A failed hang late in a group counts as the
+  maximum at that load, which underestimates the grip after fatigue: the safe direction.
+
+### The plan
+
+`coach hangboard plan` builds a block of sessions on one board. Loads always come from the
+latest test (at most `s20_max_age_days` old), never from a grade.
+
+**Refusals** (exit 1): under `min_age_years`; less than `min_years_climbing` of climbing
+("just climb"); `--finger-injury` (see a physiotherapist first); weekdays that put two
+hangboard days within `min_rest_h` (also across the week's end, Sunday then Monday); no test
+young enough. With `--save` also a session within `min_rest_h` of hangboard work already
+logged or planned; the print only warns. Below `max_hangs_min_years` of climbing the plan has
+repeaters only. Monos, full crimp, one-arm grips, pairs of holds of different depth and grips
+whose factor is an open question are never prescribed.
+
+**Calendar.** `--start` (default the next Monday, today included) begins week 1; each week is
+seven days from there and holds the sessions on `--days` (default by `--per-week`: Tuesday;
+Monday and Thursday; Monday, Wednesday and Friday). `--weeks` 2 to 6: the last week is the
+deload, the last session of the block the retest.
+
+**Sessions.** `--goal strength`: max hangs; `endurance`: repeaters; `mixed`: the second
+session of each week is repeaters (with one session a week, every second week).
+
+- **Max hangs** (the MaxHangs protocol of López-Rivera & González-Badillo 2019): `max_hang_s`
+  hangs at a share of the load the athlete could hold for 13 s (3 s in reserve),
+  `max_hang_rest_s` between hangs. Hangs per grip by build week: `max_hang_sets`; load:
+  `max_hang_load` (later build weeks repeat the third); deload `deload_sets` at
+  `deload_load`.
+- **Repeaters**: `repeater_reps` hangs of `repeater_hang_s` on, `repeater_rest_s` off, at
+  `repeater_intensity` of the 10 s maximum on the grip; `repeater_sets` by build week,
+  `repeater_deload_sets` at `deload_load` in the deload; `repeater_set_rest_s` between sets.
+- **Retest**: the test the latest S20 came from (on another board, that board's first test),
+  with work-up hangs at `retest_steps` of the maximum the S20 predicts, then steps of
+  `retest_step_kg` until a hang fails.
+- **Warm-up**, written out in every session: `warmup_general_s` of general warm-up; two 10 s
+  hangs at each of `warmup_steps` of the 10 s maximum on the board's easiest open-hand edge or
+  jug, never above body weight; on a max-hang day two 5 s primers at `warmup_primers` of the
+  first set's load (a repeater day: one hang at the repeater load); 2 min rest.
+
+**Grips.** The athlete's 13 s capacity on a grip is `S20 × f / margin` (f the calibrated
+factor where there is one). A grip qualifies when it lies within `grip_window_pct`, and the
+one closest to `grip_target_pct` is chosen, four fingers before three on edges. Max hangs use
+two grips: on edges the half-crimp grip and the same edge open-handed (another open-hand edge
+if that one is outside the window); on pockets two finger sets; with `--focus mixed` a
+half-crimp edge and a pocket. Repeaters use one open-hand grip, the one whose repeater load
+lies closest to `repeater_target_pct`. When no grip of a kind lies in the window, the nearest
+is used and the plan says so.
+
+**Loads.** Total load = `S20 × f × share`, with `S20 × f / margin` the 13 s maximum for max
+hangs and `S20 × f` the 10 s maximum for repeaters; printed as added weight or assistance,
+`body weight × (total / 100 − 1)`, rounded to `load_step_kg`. Example: S20 140 %, 70 kg,
+little edge (f 0.918): the 13 s maximum is `140 × 0.918 / 1.041 = 123.5 %`, 86.4 kg, so
++16.4 kg at 100 %; week 1 at 95 % is +12 kg.
+
+### Constants of the athlete's side
+
+Defined in `thresy.hangboard.rules`, whose `CONSTANTS` hold each one's full source text.
+
+| constant | value | unit | basis | source |
+|---|---|---|---|---|
+| `s20_max_age_days` | 42 | days | assumption | retest every 4-6 weeks (common advice) |
+| `calibration_prior_weight` | 2 | efforts | assumption | thresy |
+| `min_age_years` | 16 | years | evidence | Morrison & Schöffl 2007; UIAA Medical Commission |
+| `min_years_climbing` | 1 | years | assumption | common coaching advice |
+| `max_hangs_min_years` | 3 | years | assumption | PMC10798940 (limit high-intensity hangs for beginners) |
+| `min_rest_h` | 48 | h | assumption | common coaching advice |
+| `grip_window_pct` | 90, 150 | % body weight | assumption | thresy |
+| `grip_target_pct` | 120 | % body weight | assumption | thresy |
+| `repeater_target_pct` | 100 | % body weight | assumption | thresy |
+| `max_hang_s` | 10 | s | evidence | López-Rivera & González-Badillo 2019 (MaxHangs) |
+| `max_hang_rest_s` | 180 | s | evidence | López-Rivera & González-Badillo 2019 (MaxHangs) |
+| `max_hang_sets` | 4, 5, 6 | hangs per grip | assumption | thresy |
+| `max_hang_load` | 0.95, 1, 1.025 | x 13 s max | assumption | thresy |
+| `deload_sets` | 3 | hangs per grip | assumption | thresy |
+| `deload_load` | 0.85 | x | assumption | thresy |
+| `repeater_hang_s` | 7 | s | assumption | common 7/3 repeater pattern |
+| `repeater_rest_s` | 3 | s | assumption | common 7/3 repeater pattern |
+| `repeater_reps` | 6 | hangs per set | assumption | thresy |
+| `repeater_sets` | 3, 4, 4 | sets | assumption | thresy |
+| `repeater_deload_sets` | 2 | sets | assumption | thresy |
+| `repeater_set_rest_s` | 180 | s | assumption | thresy |
+| `repeater_intensity` | 0.65 | x 10 s max | assumption | thresy |
+| `warmup_general_s` | 180 | s | assumption | thresy |
+| `warmup_steps` | 0.5, 0.65, 0.8 | x 10 s max | assumption | thresy |
+| `warmup_primers` | 0.8, 0.9 | x first set | assumption | thresy |
+| `retest_steps` | 0.8, 0.9, 0.975 | x expected max | assumption | thresy |
+| `retest_step_kg` | 2 | kg | assumption | thresy |
+| `load_step_kg` | 0.5 | kg | definition | the smallest common plate |
+
 ## What is assumed
 
 Collected from above:
 
 - **The finger factors** (3F 0.85, 2F 0.65, mono 0.3), the **one-arm share** (0.55) and the
-  **jug factor** (1.4). No peer-reviewed values exist; a per-athlete calibration is to
-  refine them.
+  **jug factor** (1.4). No peer-reviewed values exist; the athlete's own efforts refine them
+  per grip ([Calibration](#calibration)).
+- **The plan's numbers** beyond the max-hang time and rest: the progression over a block, the
+  deload, the repeater dose, the grip window, the warm-up and the retest steps (the
+  [constants of the athlete's side](#constants-of-the-athletes-side) marked `assumption`).
 - **Depth curve values.**
   - Amca 2012's per-depth values were not available (only its abstract's ratio).
   - Amca 2015's values were read off a figure.
@@ -632,6 +874,10 @@ Collected from above:
 - **Adults:** limit high-intensity hangs for beginners and intermediate climbers
   (https://pmc.ncbi.nlm.nih.gov/articles/PMC10798940/). Warm up first. Stop on pain or
   swelling over a pulley, a pop, or bowstringing.
+- **The plan** enforces these: no plan under 16, in the first year of climbing or with an
+  injured finger; repeaters only with one or two years of climbing; at least 48 h between
+  hangboard sessions; a written-out warm-up in every session; loads only from a recent test
+  ([The plan](#the-plan)).
 
 ## Sources
 

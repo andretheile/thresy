@@ -28,6 +28,7 @@ playbooks/
     ride.md          common mistakes (strength.md covers
     swim.md          climbing and mobility too)
     strength.md
+    hangboard.md     finger-strength tests, plans, logging     read before hangboard work
 memory/              athlete.md, places.md, fitness.md, preferences.md, goals.md, journal.md
 scripts/             analysis scripts the coach keeps (see "Kept analysis scripts")
 out/                 files the agent makes (plots); `coach send` accepts files only from here
