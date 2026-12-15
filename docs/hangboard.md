@@ -93,8 +93,9 @@ The shapes are stable: new keys may be added, existing keys keep their meaning.
 - `load_factor` is the product of `factors`.
 - `required_s20_pct` is the S20 needed for a graded hang at body weight; see
   [Grip grades](#grip-grades).
-- `grade.band` is `below`, `within` or `above` the anchors. `grade.label` is then `warm-up`,
-  a grade, or `> TOP`.
+- `grade.band` is `below`, `within` or `above` the anchors. `grade.label` is then
+  `< LOWEST`, a grade, or `> TOP`, where LOWEST and TOP are the anchors' lowest and highest
+  grades in the chosen scale.
 - `flags` are among `not-prescribed`, `unsafe`, `one-arm`, `uneven`, `open-question` and
   `extrapolated`; see [Grips](#grips).
 
@@ -568,8 +569,8 @@ technique, power endurance and body mass explain much of the rest.
 
 Two further choices:
 
-- **No extrapolation.** Strength below the lowest anchor reads `warm-up`; above the top
-  anchor, it reads `> 8A` (Font) or `> 8b+` (French).
+- **No extrapolation.** Strength below the lowest anchor reads `< 5` (Font) or `< 6b+`
+  (French); above the top anchor, it reads `> 8A` (Font) or `> 8b+` (French).
 - **Boulder and sport are not kept apart.** Only two anchors are boulder groups (McKellar,
   bent elbow), and both lie within the scatter of the sport anchors. Studies of bent-elbow
   pulling suggest boulderers are stronger at a given IRCRA, so the boulder grades shown err
@@ -586,13 +587,17 @@ S20 ≥ margin / f(grip),    margin = relative_load(10 s) / relative_load(13 s) 
 
 `required_s20_pct` is 100 × margin / f, and the grade is read off the fit.
 
-- Grips easier than the lowest anchor read `warm-up`. They are useful with added weight.
+- Grips easier than the lowest anchor read `< LOWEST`, the lowest anchor's grade in the
+  chosen scale (`< 5` in Font). The data cannot say how much easier: such a grip is not
+  easy for everyone, only easier than the lowest grade the data place.
 - Grips harder than the top anchor read `> TOP`, the top anchor's grade in the chosen
   scale.
 
-Most of the Beastmaker 2000's four-finger edges are warm-ups at body weight, which is how
-the board is used: with added weight. Its 2-finger pockets and one-arm hangs lie beyond the
-top anchor.
+On the Beastmaker 2000, the two-arm four-finger edges (big and little), the 20° and 35°
+slopers and the big edges with three fingers sit below the lowest grade the data cover,
+Font 5. The 15 mm little edges need about Font 5 (IRCRA 13.5), just under it. For a
+climber at that level, or a beginner, they are hard; strong climbers use them with added
+weight. Its 2-finger pockets and one-arm hangs lie beyond the top anchor.
 
 ## What is assumed
 

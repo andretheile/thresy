@@ -229,9 +229,9 @@ def _notes(scale: str) -> list[str]:
         "factor: the share of the athlete's S20 they can hang on the grip; S20 is the two-arm"
         " maximum on a 20 mm edge, four fingers, half crimp, 10 s (1.00 = that reference).",
         "grade: approximate, about +-3 grades. The grade at which a typical climber hangs the"
-        f" grip at body weight for 10 s with about 3 s in reserve. warm-up: easier than the"
-        f" lowest grade the data cover ({name} {fit['low_label']}); > {fit['high_label']}:"
-        " harder than the highest.",
+        " grip at body weight for 10 s with about 3 s in reserve."
+        f" < {fit['low_label']}: easier than the lowest grade the data cover"
+        f" ({name} {fit['low_label']}); > {fit['high_label']}: harder than the highest.",
         "Monos and full crimp are listed, never prescribed. No maximal hangs under 16.",
     ]
 
@@ -285,8 +285,9 @@ def boards_command(json_out: JsonOption = False) -> None:
         """The load factor is the share of the athlete's S20 (two-arm maximum on a 20 mm edge,
         four fingers, half crimp, 10 s) they can hang on the grip. The grade is the grade at
         which a typical climber hangs the grip at body weight for 10 s with about 3 s in
-        reserve: approximate, about +-3 grades, from published group means. warm-up and > TOP
-        mark grips outside the grades the data cover.""",
+        reserve: approximate, about +-3 grades, from published group means. < LOWEST and
+        > TOP mark grips outside the grades the data cover: easier than the lowest grade
+        they can place, or harder than the highest.""",
         """Flags: not prescribed (monos, full crimp), unsafe (full crimp), one arm, uneven (a
         pair of holds of different depth, graded by the harder), open question (the board
         file is unsure about the hold; ask the athlete), beyond data (a slope steeper than

@@ -20,7 +20,8 @@ approximate: its residuals are about +-3 grades (docs/hangboard.md lists them).
 
 **Grip grade** (:func:`grip_grade`): the grade at which a typical climber hangs the grip at body
 weight for 10 s with about 3 s in reserve, i.e. needs ``S20 >= MARGIN x 100 % / f``. Grips
-easier than the lowest anchor are ``warm-up``, grips beyond the highest ``> <top grade>``.
+easier than the lowest anchor read ``< <lowest grade>``, grips beyond the highest
+``> <top grade>``: outside the grades the data can place.
 
 Standard library only; no database.
 """
@@ -564,9 +565,9 @@ class Estimate:
     """The S20 it was estimated from, % of body weight."""
 
     def label(self, scale: str) -> str:
-        """The grade in ``scale``; ``warm-up`` below the anchors, ``> top`` above them."""
+        """The grade in ``scale``; ``< lowest`` below the anchors, ``> top`` above them."""
         if self.band == "below":
-            return "warm-up"
+            return f"< {label(line().low, scale)}"
         if self.band == "above":
             return f"> {label(line().high, scale)}"
         return label(self.ircra, scale)

@@ -92,7 +92,8 @@ def test_board_json_is_stable_and_sorted_by_difficulty() -> None:
     assert [g["grade"]["ircra"] for g in grips] == sorted(g["grade"]["ircra"] for g in grips)
     big = next(g for g in grips if g["key"] == "big-edge:4F:half-crimp")
     assert big["holds"] == ["big-edge-l", "big-edge-r"] and big["depth_mm"] == [33.0, 33.0]
-    assert big["grade"]["label"] == "warm-up" and big["prescribed"]
+    assert big["grade"]["label"] == "< 5" and big["grade"]["band"] == "below"
+    assert big["prescribed"]
     mono = next(g for g in grips if g["key"] == "mono-deep:mono:open")
     assert not mono["prescribed"] and "not-prescribed" in mono["flags"]
 
@@ -115,7 +116,9 @@ def test_board_text_lists_every_grip_with_notes() -> None:
     ]
     assert len(table) == 1 + 39
     assert "3-finger pocket, medium / small  40/20 mm" in text
-    for word in ("warm-up", "> 8b+", "not prescribed", "Open questions:", "Strength tests"):
+    assert "warm-up" not in text
+    assert "< 6b+: easier than the lowest grade the data cover (French 6b+)" in text
+    for word in ("> 8b+", "not prescribed", "Open questions:", "Strength tests"):
         assert word in text
 
 

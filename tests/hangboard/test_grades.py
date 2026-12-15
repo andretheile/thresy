@@ -137,7 +137,9 @@ def test_grade_from_strength_is_monotone_with_bands() -> None:
     assert grades.grade_for_s20(100).band == "below"
     assert grades.grade_for_s20(140).band == "within"
     assert grades.grade_for_s20(190).band == "above"
-    assert grades.grade_for_s20(100).label("font") == "warm-up"
+    assert grades.grade_for_s20(100).label("font") == "< 5"
+    assert grades.grade_for_s20(100).label("french") == "< 6b+"
+    assert grades.grade_for_s20(100).as_dict("font")["band"] == "below"
     assert grades.grade_for_s20(190).label("font") == "> 8A"
     assert grades.grade_for_s20(190).label("french") == "> 8b+"
 
