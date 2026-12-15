@@ -7,6 +7,10 @@ change behaviour).
 
 ## [Unreleased]
 
+### Added
+
+- `coach hangboard`: hangboards for finger-strength training, read-only and without a database. `coach hangboard boards` lists the boards; `coach hangboard board KEY [--scale font|v|french|uiaa|yds]` lists every grip of a board (hold x fingers x grip type) easiest first, with its load factor and an approximate climbing grade; `coach hangboard grips KEY --grade G [--spread N]` lists the grips around a grade. The Beastmaker 2000 comes first. Monos and full crimp are listed but never prescribed. The library (`thresy.hangboard`) also converts finger-strength tests (two-arm on any edge, one-arm on 20-22 mm) to one reference strength. The model, its sources and its assumptions are in docs/hangboard.md.
+
 ## [0.3.0] - 2026-12-14
 
 The coach coaches the athlete's sports (`COACH_SPORTS`), not only runs. Sessions the watch did
