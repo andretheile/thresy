@@ -1,7 +1,7 @@
 # Sport-specific evaluations
 
 Evaluations that only make sense for one sport family: power, climbing and cadence on the bike,
-lengths, strokes and critical swim speed in the pool. They live in
+lengths, strokes and critical swim speed in the pool, finger strength on the hangboard. They live in
 `thresy.analysis.commands.sport`, registered with `group="sport"` and the family they cover;
 `coach analysis catalog --group sport` lists them with the questions they answer. The
 evaluations of the other groups state in the catalog which families they support
@@ -250,6 +250,44 @@ The result (`css`) has the shape of a `thresholds-estimate` suggestion: value, t
 the value in force and the command that would store it (`--source manual` for a test,
 `--source estimate` for the bests). **Nothing is stored.**
 
+## `finger-strength`
+
+```sh
+coach analysis finger-strength                       # tests, calibration, 12 weeks of volume
+coach analysis finger-strength --weeks 8 --scale v
+```
+
+The athlete's finger strength over time, from the hangs logged with `coach hangboard test` and
+`coach hangboard log` (table `hangboard_sets`; the model, the tests and the calibration are
+defined in [docs/hangboard.md](../hangboard.md)). Nothing derived is stored: every number is
+computed from the logged hangs each time.
+
+- **Tests.** Every reference test (a `test` row on one of its board's test grips: four
+  fingers, half crimp or open hand, the test's hands) with its raw result (seconds, added
+  weight or assistance, body weight), the total load in % of body weight, **S20** (the
+  two-arm 10 s maximum on a 20 mm edge, half crimp, % of body weight) and the grade it
+  suggests in `--scale` (font, v, french, uiaa or yds; approximate, about ±3 grades). On a day
+  with several tests the best counts (`counts`), and only it carries the change against the
+  previous test day (`change_previous_pct`, in points of S20) and the first
+  (`change_first_pct`).
+- **Latest.** The newest test day's S20, its grade with the fit's residual SD in IRCRA steps
+  (`grade_sd_ircra`), and its change against the previous and the first test.
+- **Retest.** Days since the last test; a retest is `due` once the last test is more than
+  `s20_max_age_days` (42) old, the age beyond which `coach hangboard plan` refuses to plan.
+- **Calibration.** Per board, grip and hands: the model's load factor (`prior`), the
+  athlete's `personal` factor, the number of `efforts` behind it, their mean (`observed`) and
+  the efforts with no test within 42 days (`without_test`, not used). Only `test` efforts on
+  other grips and `max` efforts that are not repeaters calibrate; see
+  [docs/hangboard.md](../hangboard.md#calibration).
+- **Volume.** Per week (Monday first) of the last `--weeks` (default 12): sessions (logged
+  sessions or activities with hangs), sets, hangs and time under tension (every hang's
+  seconds), plus the tests among them.
+- **Plan.** The planned hangboard workouts (kind `hangboard`) from the first week shown on,
+  future ones included: `done` (status done, or hangs logged with `--planned`), `skipped`,
+  `missed` (their day has passed and they are neither) and `to_come`.
+
+Without any logged hang it says so and exits 0.
+
 ## Sources
 
 - Allen H, Coggan A. *Training and Racing with a Power Meter*. VeloPress (2nd ed. 2010): FTP
@@ -264,3 +302,5 @@ the value in force and the command that would store it (`--source manual` for a 
   index of swimming performance in the competitive swimmer. *Eur J Appl Physiol* 1992;64:153-157:
   critical swim speed.
 - Ferrari M: VAM (*velocità ascensionale media*), the climbing rate in metres per hour.
+- Finger strength, S20, the grades and the calibration: the sources in
+  [docs/hangboard.md](../hangboard.md#sources).
