@@ -6,10 +6,10 @@
 -- daily summary Garmin returns for that same date (get_stats(wake_date), passes.py "Wellness";
 -- thresy.store.wellness_row refuses a summary whose calendarDate is another day). So the
 -- raw_stats of the row with wake date D are the summary of calendar day D, from midnight to
--- midnight: the day that begins with the end of the night to D. `day` is that calendar day.
--- The night to D shares the row but is not described here, except that Garmin's summary of D
--- counts the sleep after midnight (bb_charged includes it; bb_at_wake is Body Battery on waking
--- on D).
+-- midnight: the part of the night to D after midnight and the day after it, not the evening
+-- before that night. `day` is that calendar day. The night to D shares the row; the summary
+-- counts only its sleep after midnight (bb_charged includes it; bb_at_wake is Body Battery on
+-- waking on D).
 --
 -- Values: every column is read from raw_stats with the JSON helpers of 0012 (a value of another
 -- JSON type is NULL), except `steps`, which is wellness_daily.steps (totalSteps, else the sum of
