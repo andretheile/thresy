@@ -1,6 +1,7 @@
 """``coach analysis`` commands of the recovery group: sleep, HRV, resting heart rate, readiness.
 
-``night`` (one night in detail), ``wellness`` (the trend over N days), ``hrv`` (HRV against
+``night`` (one night in detail), ``wellness`` (the trend over N days), ``day`` (how active and
+how stressful a day was, against the usual day of its kind), ``hrv`` (HRV against
 Garmin's band and the own baseline), ``rhr`` (resting heart rate against its baselines),
 ``sleep`` (duration, stages, timing, debt), ``readiness`` (today in components),
 ``illness-watch`` (the early-warning pattern) and ``cycle`` (the menstrual cycle, opt-in).
@@ -254,6 +255,261 @@ def wellness(
     c.out(result, json_out, text)
 
 
+# day -------------------------------------------------------------------------------------------
+
+DAY_HELP = c.paragraphs(
+    """How active and how stressful a day was, each value against the athlete's usual day of
+    the same kind: steps (also those outside the sessions), active time, intensity minutes,
+    Garmin's stress level and minutes of high stress, Body Battery (at wake, highest, lowest,
+    charged, drained). Most useful for a day without training.""",
+    """The day is a calendar day, default yesterday (the last complete day; coach analysis
+    night shows the night after it), with Garmin's daily summary of it (view daily_activity).
+    A training day has an activity of any sport or a session logged with coach manual; a rest
+    day has neither. Each value is compared with the days of the same kind among the 60 days
+    before (at least 14; partial days left out): high at or above their 90th percentile and
+    above their median, low at or below their 10th percentile and below their median. Body
+    Battery ran low when its lowest value was 25 or less (Garmin's band of low reserve
+    energy).""",
+    """Today, and yesterday until the sync has read its numbers again after the day ended, are
+    partial: totals can still grow, so they are not judged low. --days N lists the N days up to
+    --date, one row each. findings say what stood out as facts, never why. Definitions:
+    docs/analysis/recovery.md (day).""",
+)
+
+
+def _day_date(value: str | None, json_out: bool) -> date:
+    """``--date`` of ``day``: YYYY-MM-DD, ``today`` or ``yesterday`` (default); not in the
+    future."""
+    today = c.today()
+    word = (value or "yesterday").strip().lower()
+    from thresy.analysis.errors import AnalysisError
+
+    try:
+        on = {"today": today, "yesterday": today - timedelta(days=1)}.get(word)
+        on = on or c.parse_date(word)
+    except AnalysisError as exc:
+        raise fail(f"{exc}; use YYYY-MM-DD, today or yesterday", as_json=json_out, code=2) from exc
+    assert on is not None
+    if on > today:
+        raise fail(f"{on} lies in the future", as_json=json_out, code=2)
+    return on
+
+
+def _day_verdict(j: dict[str, Any]) -> str:
+    if j["high"]:
+        return "high"
+    if j["low"]:
+        return "low"
+    if j["high"] is None and j["low"] is None:
+        return "not judged yet (partial day)"
+    if j["low"] is None:
+        return "not high so far"
+    if j["high"] is None:
+        return "not low so far"
+    return "normal"
+
+
+def _day_judged(j: dict[str, Any], show: Callable[[Any], str], kind: str) -> str:
+    """``, usual 8900 (80 % between 6200 and 11800): high`` for a value against its normal."""
+    from thresy.analysis import day as dy
+
+    if j["value"] is None:
+        return ""
+    if j["p90"] is None:
+        return f" (too few {kind} days to compare: {j['n']} of {dy.MIN_DAYS})"
+    return (
+        f", usual {show(j['median'])} (80 % between {show(j['p10'])} and {show(j['p90'])}):"
+        f" {_day_verdict(j)}"
+    )
+
+
+def _day_session(s: dict[str, Any]) -> str:
+    from thresy.analysis import fmt
+
+    what = s["sport"] if s["kind"] in (None, s["sport"]) else f"{s['sport']} ({s['kind']})"
+    parts = [fmt.duration(s["duration_s"])]
+    if s["steps"] is not None:
+        parts.append(f"{fmt.num(s['steps'])} steps")
+    if s["source"] == "manual":
+        parts.append("logged")
+    return f"{what} {', '.join(parts)}"
+
+
+def _day_lines(r: dict[str, Any]) -> list[str]:
+    """The text of one day."""
+    from thresy.analysis import day as dy
+    from thresy.analysis import fmt
+
+    head = f"day {r['date']} ({r['weekday']})"
+    if not r["has_data"]:
+        latest = r.get("latest_with_data")
+        hint = f"; latest day with one: {latest} (use --date {latest})" if latest else ""
+        return [f"{head}: no daily summary from Garmin stored{hint}"]
+    m, kind, cmp_ = r["measures"], r["kind"], r["comparison"]
+    lines = [
+        f"{head}, a {kind} day: each value against the {cmp_['days']} {kind} days among the"
+        f" {dy.NORMAL_DAYS} before"
+    ]
+    if r["partial"]:
+        lines.append(
+            "partial: Garmin's numbers of this day can still change (today, or yesterday until"
+            " the sync has read them again after the day ended); totals are not judged low"
+        )
+    lines.append("sessions: " + ("; ".join(_day_session(s) for s in r["sessions"]) or "none"))
+
+    def n(x: Any) -> str:
+        return fmt.num(x)
+
+    steps = m["steps"]
+    goal = f" (goal {n(r['step_goal'])})" if r["step_goal"] is not None else ""
+    outside = (
+        f" · outside the sessions {n(r['steps_outside_sessions'])}"
+        if r["steps_outside_sessions"] is not None and r["sessions"]
+        else ""
+    )
+    lines.append(f"steps: {n(steps['value'])}{goal}{_day_judged(steps, n, kind)}{outside}")
+    at, hi = m["active_time_min"], m["highly_active_min"]
+    lines.append(
+        f"active time: {dy.minutes_text(at['value'])} (highly active"
+        f" {dy.minutes_text(hi['value'])}){_day_judged(at, dy.minutes_text, kind)}"
+    )
+    im = m["intensity_min"]
+    lines.append(
+        f"intensity minutes: {n(im['value'])} (moderate {n(m['moderate_intensity_min']['value'])}"
+        f" + 2 x vigorous {n(m['vigorous_intensity_min']['value'])})"
+        f"{_day_judged(im, n, kind)}"
+    )
+    avg, high = m["stress_avg"], m["stress_high_min"]
+    lines.append(
+        f"stress: average {n(avg['value'])} (max {n(m['stress_max']['value'])})"
+        f"{_day_judged(avg, n, kind)} · high stress {n(high['value'])} min"
+        f"{_day_judged(high, n, kind)} · medium {n(m['stress_medium_min']['value'])}, low"
+        f" {n(m['stress_low_min']['value'])}, rest {n(m['stress_rest_min']['value'])} min"
+    )
+    bb, low, wake = r["body_battery"], m["bb_low"], m["bb_at_wake"]
+    ran = f"; ran low ({dy.BB_LOW} or less)" if bb["ran_low"] else ""
+    lines.append(
+        f"Body Battery: lowest {n(bb['low'])}{_day_judged(low, n, kind)}{ran} · at wake"
+        f" {n(bb['at_wake'])}{_day_judged(wake, n, kind)} · highest {n(bb['high'])}, charged"
+        f" {n(bb['charged'])}, drained {n(bb['drained'])}"
+    )
+    lines.append(
+        f"floors {fmt.num(m['floors_up']['value'])} · active kcal {n(m['active_kcal']['value'])}"
+        f" · sedentary {dy.minutes_text(m['sedentary_min']['value'])}"
+    )
+    lines.append("findings: " + ("; ".join(r["findings"]) or "nothing unusual"))
+    return lines
+
+
+@catalog.evaluation(
+    "coach analysis day [--date D] [--days N]",
+    question=(
+        "How active and how stressful was a day — steps, active time, intensity minutes, stress,"
+        " Body Battery — especially a day without training, against the athlete's usual?"
+    ),
+    group="recovery",
+    sports="all",
+    outputs=(
+        "kind",
+        "partial",
+        "sessions",
+        "measures",
+        "steps_outside_sessions",
+        "body_battery",
+        "flags",
+        "findings",
+        "days",
+    ),
+    doc="docs/analysis/recovery.md#day",
+)
+@app.command("day", help=DAY_HELP)
+def day_command(
+    on: Annotated[
+        str | None,
+        typer.Option(
+            "--date",
+            help="The day: YYYY-MM-DD, today or yesterday (default: yesterday).",
+            show_default=False,
+        ),
+    ] = None,
+    days: Annotated[
+        int | None,
+        typer.Option(
+            "--days", help="List the N days up to --date, one row each.", show_default=False
+        ),
+    ] = None,
+    json_out: JsonOption = False,
+) -> None:
+    """How active and how stressful a day was, against the athlete's usual day of its kind."""
+    from thresy.analysis import day as dy
+    from thresy.analysis import fmt
+
+    last = _day_date(on, json_out)
+    if days is not None and not 1 <= days <= c.MAX_DAYS:
+        raise fail(f"--days must be 1 to {c.MAX_DAYS}, not {days}", as_json=json_out, code=2)
+    zone = c.settings().zone
+    with c.session(json_out) as conn:
+        if days is None:
+            result = dy.day(conn, last, zone=zone)
+        else:
+            result = dy.days(conn, last, days, zone=zone)
+
+    def text() -> str:
+        if days is None:
+            return "\n".join(_day_lines(result))
+        rows = result["days"]
+        kinds = [d["kind"] for d in rows if d["has_data"]]
+        lines = [
+            f"days {result['from']} to {result['to']}: {kinds.count('training')} training,"
+            f" {kinds.count('rest')} rest; flags against the usual day of the same kind"
+            f" ({dy.NORMAL_DAYS} days before each)",
+            fmt.table(
+                [
+                    {
+                        "date": d["date"].isoformat() + ("*" if d["partial"] else ""),
+                        "kind": d["kind"] if d["has_data"] else "-",
+                        "steps": fmt.num(d["measures"]["steps"]["value"]),
+                        "active": _clock_hm(
+                            None
+                            if d["measures"]["active_time_min"]["value"] is None
+                            else d["measures"]["active_time_min"]["value"] * 60
+                        ),
+                        "im": fmt.num(d["measures"]["intensity_min"]["value"]),
+                        "hs": fmt.num(d["measures"]["stress_high_min"]["value"]),
+                        "wake": fmt.num(d["body_battery"]["at_wake"]),
+                        "low": fmt.num(d["body_battery"]["low"]),
+                        "flags": ", ".join(d["labels"]),
+                    }
+                    for d in rows
+                ],
+                [
+                    ("date", "day"),
+                    ("kind", "kind"),
+                    ("steps", "steps"),
+                    ("active", "active"),
+                    ("im", "int.min"),
+                    ("hs", "hi-stress"),
+                    ("wake", "BB wake"),
+                    ("low", "BB low"),
+                    ("flags", "flags"),
+                ],
+            ),
+        ]
+        partial = [d["date"].isoformat() for d in rows if d["partial"]]
+        if partial:
+            lines.append(
+                f"* partial ({', '.join(partial)}): Garmin's numbers can still change; totals"
+                " are not judged low"
+            )
+        found = [(d["date"], f) for d in rows for f in d["findings"]]
+        if found:
+            lines.append("findings:")
+            lines += [f"  {d}: {f}" for d, f in found]
+        return "\n".join(lines)
+
+    c.out(result, json_out, text)
+
+
 # hrv, rhr, sleep, readiness, illness-watch -----------------------------------------------------
 
 DaysOption = Annotated[int, typer.Option("--days", help="Number of days (wake dates).")]
@@ -427,6 +683,9 @@ CONTEXT_FACTORS = {
     "jet_lag_adviser": "Garmin's jet lag adviser",
     "clock_change": "a clock change",
     "stress_high": "high stress",
+    "high_stress_day": "much high stress during the day",
+    "active_day": "an unusually active day",
+    "body_battery_low": "Body Battery that ran low",
     "late_bedtime": "a late bedtime",
     "short_sleep": "a short night",
     "cycle_luteal": "the luteal phase",
@@ -458,6 +717,35 @@ def _session_text(s: dict[str, Any]) -> str:
             end += f", {fmt.num(s['hours_before_sleep'], 1)} h before sleep"
         parts.append(end)
     return f"{what} ({'; '.join(parts)})"
+
+
+def _context_day_line(d: dict[str, Any]) -> str:
+    """The night context's line on the evening's day (thresy.analysis.day.night_fact)."""
+    from thresy.analysis import day as dy
+    from thresy.analysis import fmt
+
+    def usual(part: dict[str, Any], show: Callable[[Any], str]) -> str:
+        if part["value"] is None:
+            return "-"
+        known = part["median"] is not None and part["n"] >= dy.MIN_DAYS
+        return show(part["value"]) + (f" (usual {show(part['median'])})" if known else "")
+
+    words = [
+        w
+        for w, on in (
+            ("unusually active", d["unusually_active"]),
+            ("much high stress", d["high_stress"]),
+            (f"Body Battery ran low ({dy.BB_LOW} or less)", d["bb_ran_low"]),
+        )
+        if on
+    ]
+    partial = ", partial" if d["partial"] else ""
+    return (
+        f"  the day {d['date']} ({d['kind']} day{partial}): steps {usual(d['steps'], fmt.num)},"
+        f" active {usual(d['active_time_min'], dy.minutes_text)}, high stress"
+        f" {usual(d['stress_high_min'], lambda x: f'{fmt.num(x)} min')}, Body Battery lowest"
+        f" {usual(d['bb_low'], fmt.num)}: " + (", ".join(words) or "nothing unusual")
+    )
 
 
 def _context_lines(ctx: dict[str, Any] | None) -> list[str]:
@@ -513,6 +801,9 @@ def _context_lines(ctx: dict[str, Any] | None) -> list[str]:
             else " (too few values to compare)"
         )
         lines.append(f"  stress {where}: {fmt.num(st['value'])}{own}")
+    dy_ = ctx.get("day")
+    if dy_ is not None:
+        lines.append(_context_day_line(dy_))
     tr = ctx["travel"]
     if tr["change"] or tr["jet_lag_adviser_days"]:
         parts = []

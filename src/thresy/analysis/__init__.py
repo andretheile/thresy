@@ -23,6 +23,7 @@ Modules (each usable from Python without the CLI), by catalog group:
   :mod:`~thresy.analysis.similar`, :mod:`~thresy.analysis.sensor` (heart-rate plausibility),
   :mod:`~thresy.analysis.session_plots`.
 * Recovery: :mod:`~thresy.analysis.night` (one night), :mod:`~thresy.analysis.wellness`,
+  :mod:`~thresy.analysis.day` (how active and how stressful a day was),
   :mod:`~thresy.analysis.hrv`, :mod:`~thresy.analysis.rhr`, :mod:`~thresy.analysis.sleep`,
   :mod:`~thresy.analysis.readiness`, :mod:`~thresy.analysis.illness`,
   :mod:`~thresy.analysis.recovery_common` (baselines, rolling means, streaks),
