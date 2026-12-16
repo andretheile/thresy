@@ -1,9 +1,10 @@
 # Recovery evaluations
 
 Sleep, HRV and resting heart rate: one night in detail, the trend over days and weeks, each
-measure against the athlete's own baseline, readiness in components and an illness watch. The
-commands live in `thresy.analysis.commands.recovery`, the methods in `thresy.analysis.night`,
-`wellness`, `hrv`, `rhr`, `sleep`, `readiness`, `illness`, `cycle` and `recovery_common`;
+measure against the athlete's own baseline, readiness in components and an illness watch; and
+how active and how stressful a day was. The commands live in
+`thresy.analysis.commands.recovery`, the methods in `thresy.analysis.night`, `wellness`, `day`,
+`hrv`, `rhr`, `sleep`, `readiness`, `illness`, `cycle` and `recovery_common`;
 `coach analysis catalog --group recovery` lists them with the questions they answer.
 
 Conventions shared by every command (selecting an activity, output, plots, times) and the
@@ -18,6 +19,30 @@ start and end (UTC); Garmin's HRV night average (`hrv_night_avg`, rMSSD in ms), 
 average, status and balanced range; the resting heart rate; steps, average stress and body
 battery charged. The view `wellness` is the same without the raw payloads. `hrv_readings` holds
 the 5-minute HRV readings of each night and `sleep_levels` the stages.
+
+**The daily summary and its day.** The row of wake date D also holds Garmin's daily summary
+(`raw_stats`, `get_stats`) of **calendar day D**: the sync fetches it for the same date as the
+night, and `thresy.store` refuses a summary whose `calendarDate` is another day. It covers D from
+local midnight to midnight (`wellnessStartTimeLocal`, `durationInMilliseconds`): the part of the
+night to D after midnight and the day after it, not the evening before that night. "The day D" means
+these stats of calendar day D everywhere: in `day`, in the night context (whose evening is the
+day D − 1) and in the view `daily_activity` (migration 0014), which has them as columns, one row
+per day (`day` = `wake_date`), without the raw payload:
+
+| column | Garmin's key in the summary | |
+| --- | --- | --- |
+| `steps`, `step_goal` | `totalSteps` (the column `steps`: else the sum of the 15-minute intervals; it never decreases), `dailyStepGoal` | activities included |
+| `active_min`, `highly_active_min`, `sedentary_min` | `activeSeconds`, `highlyActiveSeconds`, `sedentarySeconds` / 60 | disjoint: with `sleepingSeconds` they add up to the day |
+| `moderate_intensity_min`, `vigorous_intensity_min`, `intensity_min` | `moderateIntensityMinutes`, `vigorousIntensityMinutes`; moderate + 2 × vigorous | how Garmin counts them towards the weekly goal (Sources) |
+| `floors_up`, `active_kcal` | `floorsAscended` (metres climbed / 3.048, a fraction), `activeKilocalories` | |
+| `stress_avg`, `stress_max` | `averageStressLevel`, `maxStressLevel` | Garmin's stress level, 0–100 |
+| `stress_rest_min`, `stress_low_min`, `stress_medium_min`, `stress_high_min` | `restStressDuration`, `lowStressDuration`, `mediumStressDuration`, `highStressDuration` / 60 | seconds in the payload |
+| `bb_at_wake`, `bb_high`, `bb_low`, `bb_charged`, `bb_drained` | `bodyBatteryAtWakeTime`, `bodyBatteryHighestValue`, `bodyBatteryLowestValue`, `bodyBatteryChargedValue`, `bodyBatteryDrainedValue` | Body Battery, 0–100; charged includes the sleep after midnight |
+
+Garmin sends −1 or −2 for "no data" in its stress fields; every negative value is NULL in the
+view, as are missing keys and values of another JSON type. The names and units were checked
+against real summaries: the four activity buckets add up to the day's duration, the stress
+durations (with the time in activity and without a reading) to `totalStressDuration`.
 
 The raw payloads are stored with the row (`raw_sleep`, `raw_hrv`, `raw_stats`). Two values are
 read from the sleep payload because no column holds them: the night's local offset
@@ -90,6 +115,124 @@ compares the last 7 days with the 7 before and counts nights below the range and
 sleep data. A provisional resting heart rate is marked `*` in the table and explained below it
 (`resting_hr_provisional` per day and `summary.provisional_resting_hr` in JSON); the means of
 the summary include it.
+
+## `day`
+
+```sh
+coach analysis day                      # yesterday, the last complete day
+coach analysis day --date today         # so far
+coach analysis day --date 2030-05-02 --days 14 --json
+```
+
+How active and how stressful a day was, each value against the athlete's usual day of the same
+kind. It matters most on a day without training: the athlete may have rested, or spent the day
+on their feet, and Garmin's steps, stress and Body Battery show which. A day of moving house is
+not a rest day for the legs, whatever the plan said.
+
+**The day** is a calendar day with Garmin's daily summary of it (`daily_activity`, [above](#what-the-wellness-data-hold)).
+`--date` takes `YYYY-MM-DD`, `today` or `yesterday`; the default is yesterday, the last complete
+day, so that `night` (default: the night that ended this morning) and `day` (default: the day
+before that night) make a pair. A date in the future is an error (exit code 2).
+
+**Kind.** `training` when an activity of any sport (its `local_date`) or a session logged with
+`coach manual` (its `date`) is on the day, else `rest`. `sessions` lists them: `sport`, `kind`
+(Garmin's type key, or the kind logged), `duration_s`, `source` (`garmin` or `manual`),
+`activity_id` or `manual_id`, and the activity's `steps` (from Garmin's activity summary; null
+when it has none).
+
+**The own normal.** Each value is compared with the same measure on the days of the same kind
+among the 60 days before (D − 60 to D − 1; days without the value and partial days left out),
+so a rest day is compared with rest days and a training day with training days. `measures.<key>`
+has `value`, `n` (the days compared), `median`, `p10`, `p90` (linear interpolation, as
+`own_history`), `high` (at or above p90 and above the median) and `low` (at or below p10 and
+below the median): the night context's rule for high stress, mirrored for low, so a flat
+history (the same value every day) has neither. With fewer than 14 days (`MIN_DAYS`, as the
+recovery baselines) a value has a median but no `p10`, `p90`, `high` or `low`. `comparison`
+names the days (`kind`, `from`, `to`, `days`); `flags` lists every measure that is high or low
+(`steps high`, `steps_outside_sessions high`), `labels` the short words of the table (`active`,
+`stressful`, `BB low`). A low total on a rest day is a flag only: a quiet day is nothing the
+coach needs to report.
+
+**Activity on a training day.** On a training day the totals (`steps`, `active_time_min` and its
+parts, `sedentary_min`, the intensity minutes, `floors_up`, `active_kcal`) mostly measure the
+session: a long run doubles the day's steps. So they are shown with the training days' median
+and range but never judged high or low there. What is judged instead is how active the day was
+besides the sessions: `steps_outside_judged`, the steps outside the sessions (below) against the
+same value on the training days among the 60 before that have it (at least 14). When the day's
+steps outside the sessions cannot be computed (a ride, a session logged by hand, ...), the
+training day has no activity judgement at all; `activity_note` says how the day's activity was
+judged and why not. Stress and Body Battery are judged on training days as on rest days, against
+training days. Rest days are judged on their totals (`steps_outside_judged` is null).
+
+| measure | what |
+| --- | --- |
+| `steps` | the day's steps, activities included; `step_goal` beside it, not judged |
+| `active_time_min` | `active_min` + `highly_active_min`: Garmin's time active and highly active |
+| `active_min`, `highly_active_min`, `sedentary_min` | Garmin's buckets of the day |
+| `intensity_min`, `moderate_intensity_min`, `vigorous_intensity_min` | intensity minutes, vigorous counted twice in `intensity_min` |
+| `floors_up`, `active_kcal` | floors climbed, active kilocalories |
+| `stress_avg`, `stress_max` | Garmin's stress level of the day |
+| `stress_rest_min`, `stress_low_min`, `stress_medium_min`, `stress_high_min` | minutes in Garmin's stress bands |
+| `bb_at_wake`, `bb_high`, `bb_low`, `bb_charged`, `bb_drained` | Body Battery |
+
+**Partial days** (`partial`): today, and a past day until the sync has read its stats
+`COACH_SYNC_STEPS_FINAL_AFTER_H` hours (default 12) after it ended: the rule of the
+[provisional resting heart rate](#provisional-resting-heart-rate). Such a day is left out of
+every normal. On it a total can still grow and a lowest value still fall, so a measure that only
+rises during a day (steps, minutes, intensity minutes, floors, calories, the highest stress and
+Body Battery, charged and drained) is not judged low, the lowest Body Battery not high, and the
+average stress not at all; Body Battery at wake is judged. The text says the day is partial.
+
+**Steps outside sessions** (`steps_outside_sessions`): the day's steps minus the steps of its
+activities (`steps_in_sessions`, from `steps` in Garmin's activity summaries; Garmin's daily
+count includes the steps taken during activities: on the days checked, it was never lower than
+the activities' steps). Null, with the reason in `steps_outside_note`, when an activity of the
+day has no step count (Garmin's summaries of rides or swims carry none), a session was logged by
+hand (whether the watch counted its steps is unknown), a multisport activity is on the day (its
+legs may be stored as activities of their own) or the activities hold more steps than the day.
+
+**Body Battery** (`body_battery`): `at_wake`, `high`, `low`, `charged`, `drained` and
+`in_low_band`, true when the lowest value was 25 or less (`BB_LOW`, Garmin's band of low reserve
+energy, 0 to 25; Sources). The band is information beside the value, never a flag or a finding
+on its own: many athletes reach it on most days, training or not. What is flagged is the own
+normal: `measures.bb_low` low, the lowest value lower than on the usual day of the same kind
+(label `BB low`).
+
+**Findings** (`findings`): short sentences on what stood out, each with the usual value (the
+median of the days compared): on a rest day "an unusually active rest day: 24,800 steps (usual
+8,900), 3 h 40 min active (usual 1 h 10 min)" when steps or active time is high (intensity
+minutes are added when high too); on a training day "an unusually active day besides the
+session: 9,800 steps outside it (usual 4,100)" when the steps outside the sessions are high; "a
+stressful day: 95 min high stress (usual 20)" when the minutes of high stress or the average
+stress are high; "Body Battery lower than usual: 8 at its lowest (usual 39)" when the lowest
+value is low, with ", in Garmin's low band (25 or less)" when it lay there; "Body Battery at
+wake lower than usual". They state facts, never causes: the athlete knows why the day was busy,
+the coach asks when it matters.
+
+**Text.** One day: the head (date, kind, the number of days compared), the sessions, one line
+each for steps (with the goal and, on a training day, the steps outside the sessions), active
+time, intensity minutes, stress and Body Battery with the usual value, the range of the middle
+80 % and the verdict (a training day's totals: the usual value and "not judged"), then floors,
+active calories, sedentary time and the findings. Without a daily summary
+it says so and names the newest day that has one. `--days N` (1 to 3660) lists the N days up to
+`--date`, each against its own 60 days: day (`*` partial), kind, steps, outside (a training
+day's steps outside the sessions, `-` when not known; empty on rest days), active time (h:mm),
+intensity minutes, minutes of high stress, Body Battery at wake and lowest, labels; the findings
+follow. JSON: one day as above with `constants` and `note`; with `--days`, `{from, to, days,
+constants, note}`.
+
+**What Garmin's numbers are**, as Garmin's manuals describe them (Sources): the stress level is
+estimated from heart rate variability while the athlete is inactive, 0 to 100 in four bands
+(resting 0–25, low 26–50, medium 51–75, high 76–100); Body Battery is an estimate of reserve
+energy, 0 to 100 in four bands, low at 0–25; intensity minutes add moderate and vigorous
+minutes, the vigorous ones doubled. They are Garmin's estimates from Garmin's own models; `day`
+compares them with the athlete's own values and does not read more into them.
+
+**Not verified.** That the four stress durations count exactly the minutes in the four bands of
+the manual: the payload names them rest, low, medium and high and they add up as above, but they
+were not checked against the readings of the `stress` feed. Whether the watch counts
+steps during rides and swims (their summaries carry no step count, so such a day has no steps
+outside sessions). Garmin's models themselves: no study of their validity is used here.
 
 ## Provisional resting heart rate
 
@@ -290,6 +433,7 @@ the phase, as readiness). Only then does the text show the context. JSON always 
 | `sleep_timing` | bedtime (sleep start, local) and sleep length | bedtime against the median of the 28 nights before (at least 7); `late` at 60 min or more after it. Sleep length is readiness' sleep component (`short` = low) |
 | `stress` | `source: evening`: the mean of Garmin's stress readings in the 3 h before sleep start (at least 10 readings) | the same window of the 60 evenings before (at least 14); `high` at or above their 90th percentile and above their median |
 | | `source: day`, without the time series: the evening date's average stress (`wellness_daily.stress_avg`) | the 60 days before |
+| `day` | the evening's day as [`day`](#day) judges it (Garmin's daily summary of calendar day D − 1): `kind`, `partial`, `steps`, `steps_outside_sessions` (training days; null on rest days), `active_time_min`, `stress_high_min`, `bb_low` (each `value`, `median`, `n`), `unusually_active` (a rest day: steps or active time high; a training day: the steps outside the sessions high, null when they are not known), `high_stress` (minutes of high stress high), `bb_lower_than_usual` (the lowest Body Battery low against the own normal), `bb_in_low_band` (information only), `findings`; null without a daily summary | the days of the same kind (training or rest) among the 60 before, at least 14 |
 | `travel` | `change`: the night's UTC offset (Garmin's sleep payload) moved by 30 min or more between the nights D − 3 and D; `kind: clock_change` when `COACH_TZ` itself changed by as much (daylight saving), else `time_zone`. `jet_lag_adviser_days`: the days D − 1 and D with a stored `jetlag_status` payload holding anything | – |
 | `illness` | illness-watch's signals of the night (`fired`, `match`) | as [illness-watch](#illness-watch) |
 | `cycle` | only with `COACH_CYCLE_TRACKING`: cycle day and phase of D (none in a pregnancy); `adjusted` when the usual shift of the phase is already taken out of the judgements | as [cycle](#cycle) |
@@ -322,9 +466,16 @@ ended 0.5 to 4 hours before.
 
 **Other factors.** `factors` lists what else was present, in this order: `illness_pattern`
 (illness-watch matches), `time_zone_change`, `jet_lag_adviser`, `clock_change`, `stress_high`,
-`late_bedtime`, `short_sleep`, `cycle_luteal` (the luteal phase, when its usual shift was not
-taken out: HRV and resting HR shift in it, Schmalenberger et al. 2019), then each logged kind
-(`alcohol`, `late_meal`, ...). A logged entry is named as logged, never as the cause.
+`high_stress_day`, `active_day`, `body_battery_low` (the evening's day: much high stress, an
+unusually active day, Body Battery lower than usual), `late_bedtime`, `short_sleep`, `cycle_luteal`
+(the luteal phase, when its usual shift was not taken out: HRV and resting HR shift in it,
+Schmalenberger et al. 2019), then each logged kind (`alcohol`, `late_meal`, ...). A logged entry
+is named as logged, never as the cause. The day never changes `training_explains`, which is
+about training only: an active rest day is not a training session, but it is one of the things
+that were there. The text shows the day in one line: steps (on a training day also those
+outside the sessions), active time, minutes of high stress and the lowest Body Battery, each
+with its usual value where it is judged, Garmin's low band when the lowest value lay in it, and
+what stood out.
 
 ### What is read from Garmin
 
@@ -332,6 +483,7 @@ taken out: HRV and resting HR shift in it, Schmalenberger et al. 2019), then eac
 | --- | --- | --- |
 | stress (`garmin_payloads`, feed `stress`, `get_stress_data`) | `stressValueDescriptorsDTOList` (the indices of `timestamp` and `stressLevel`), `stressValuesArray` (`[epoch ms UTC, level]`, one per 3 minutes while worn; gaps left out); negative levels are no reading and are dropped, as is anything above 100 | yes: a day from the test cassettes of the garth library (`startTimestampGMT`, `avgStressLevel`, `maxStressLevel`, the descriptors and values; levels −1 and −2 for no reading) |
 | daily summary (`wellness_daily.stress_avg`, from `averageStressLevel`) | the fallback when the time series is not stored | yes |
+| daily summary of the evening's date (`daily_activity`, from `raw_stats`) | the keys of the [view](#what-the-wellness-data-hold), for `day` | yes |
 | sleep (`wellness_daily.raw_sleep`) | `dailySleepDTO.sleepStartTimestampGMT` and `sleepStartTimestampLocal`: their difference is the night's UTC offset | yes |
 | jet lag (`garmin_payloads`, feed `jetlag_status`, `get_jetlag_status`) | only whether a stored payload holds anything | only empty answers (`{}`, which are not stored): the shape during a trip is unknown, so nothing in it is read |
 
@@ -632,6 +784,12 @@ on the day, not every morning (the workspace template's playbooks/morning-briefi
 
 ## Sources
 
+- Garmin. Venu owner's manual: "Heart Rate Variability and Stress Level" (stress level 0–100
+  and its four bands) and "Body Battery" (reserve energy 0–100 and its four bands; 0 to 25 is
+  low). Garmin's device manuals, www8.garmin.com/manuals/webhelp; the same text appears in the
+  manuals of many other devices.
+- Garmin. fēnix 5/5S owner's manual: "Intensity Minutes" (moderate plus vigorous minutes,
+  vigorous doubled, towards a weekly goal).
 - Stutz J, Eiholzer R, Spengler CM. Effects of evening exercise on sleep in healthy
   participants: a systematic review and meta-analysis. *Sports Med* 2019;49:269–287.
   doi:10.1007/s40279-018-1015-0

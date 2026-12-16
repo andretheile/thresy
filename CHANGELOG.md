@@ -7,6 +7,18 @@ change behaviour).
 
 ## [Unreleased]
 
+### Added
+
+- View `daily_activity` (migration 0014): Garmin's daily summary per calendar day as typed columns, one row per day: steps and step goal, minutes active, highly active and sedentary, intensity minutes (moderate, vigorous, and moderate + 2 x vigorous), floors, active calories, average and maximum stress level, minutes per stress band, Body Battery at wake, highest, lowest, charged and drained. Negative "no data" values are NULL. `coach_ro` and `coach_agent` read it; `contract.toml` lists it.
+- `coach analysis day [--date D] [--days N] [--json]`: how active and how stressful a day was, each value against the athlete's usual day of the same kind (training or rest) over the 60 days before (median, middle 80 %, high or low; not judged with fewer than 14 such days). On a training day the totals include the session, so they are shown but not judged; the steps outside the sessions are judged instead (no activity judgement when they cannot be computed). Body Battery is flagged only when lower than usual; Garmin's low band (25 or less) is shown beside the value. Short findings state facts, not causes. Default yesterday; today and a day not yet read again after it ended are partial and not judged low. `--days N` lists the days in a table. Definitions: docs/analysis/recovery.md, "day".
+- The night context of `coach analysis night` and `readiness` has the evening's day (`context.day`): an unusually active day (on a training day: besides the sessions), much high stress during the day and Body Battery lower than usual are new `factors` (`active_day`, `high_stress_day`, `body_battery_low`) and one line of text. `training_explains` is unchanged.
+- Workspace: AGENTS.md lists `coach analysis day` and the view; the morning briefing looks at the day before, and at how active a rest day was when it matters.
+
+### Upgrade notes
+
+- Run `coach db migrate` (migration 0014: the view `daily_activity`) and `coach workspace init` (the updated AGENTS.md and `playbooks/morning-briefing.md`). In Docker the usual upgrade does both (docs/deploy.md, "Upgrading").
+- `contract.toml` gains the view `daily_activity` and its columns; nothing else in it changes and `schema_version` stays 1.
+
 ## [0.4.0] - 2026-12-15
 
 Finger-strength training on a hangboard, for climbers and boulderers: the coach tests finger

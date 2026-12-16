@@ -17,9 +17,9 @@ def test_version_matches_the_package_metadata() -> None:
 
 def test_packaged_migrations_are_discoverable() -> None:
     migrations = migrate.discover()
-    assert [m.version for m in migrations] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+    assert [m.version for m in migrations] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
     assert migrations[0].filename == "0001_init.sql"
-    assert migrations[-1].filename == "0013_hangboard.sql"
+    assert migrations[-1].filename == "0014_daily_activity.sql"
     assert migrations[0].path.parent == migrate.default_migrations_dir()
 
 
@@ -100,6 +100,12 @@ def test_contract_toml_is_valid_and_complete() -> None:
     # The Garmin views (0012) hold no account or device ids and no position.
     garmin = [v for v in db["views"] if v.startswith("garmin_")] + ["body_weight"]
     assert len(garmin) == 8
+    # daily_activity (0014): Garmin's daily summary as columns, without the raw payload.
+    assert view_cols["daily_activity"][0] == "day"
+    assert {"steps", "stress_high_min", "bb_low", "intensity_min"} <= set(
+        view_cols["daily_activity"]
+    )
+    assert not any(c.startswith("raw") for c in view_cols["daily_activity"])
     for view in garmin:
         cols = set(view_cols[view])
         assert not {"user_id", "device_id", "lat", "lon", "latitude", "longitude"} & cols, view

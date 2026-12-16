@@ -14,6 +14,11 @@ normal:
 * **Stress**: Garmin's stress level in the 3 hours before sleep (the ``stress`` feed's time
   series) against the same window of the 60 evenings before; without that series, the day's
   average stress (``wellness_daily.stress_avg``) against the 60 days before.
+* **The day** of the evening's date (:mod:`thresy.analysis.day`, Garmin's daily summary of that
+  calendar day), against the athlete's days of the same kind (training or rest) in the 60 days
+  before: unusually active (a rest day: steps or active time high; a training day: the steps
+  outside the sessions high), high-stress minutes high, and the lowest Body Battery lower than
+  usual.
 * **Travel**: a change of the night's UTC offset within 3 nights (a clock change of
   ``COACH_TZ`` is told apart), and a stored ``jetlag_status`` payload.
 * **Illness-watch**, the **cycle** phase (only with ``COACH_CYCLE_TRACKING``) and the evening's
@@ -22,7 +27,8 @@ normal:
 The verdict: ``training_explains`` is true when the evening was a strain day, its load was at or
 above the athlete's 90th percentile, or a vigorous session ended at most
 :data:`LATE_VIGOROUS_HOURS` before sleep; false when none held; None without training data.
-It names what is consistent with the night, never a cause.
+It names what is consistent with the night, never a cause. The day is one of the other facts
+(``factors``): it never changes ``training_explains``, which is about training only.
 """
 
 from __future__ import annotations
@@ -84,6 +90,9 @@ FACTOR_ORDER = (
     "jet_lag_adviser",
     "clock_change",
     "stress_high",
+    "high_stress_day",
+    "active_day",
+    "body_battery_low",
     "late_bedtime",
     "short_sleep",
     "cycle_luteal",
@@ -369,6 +378,20 @@ def stress(
     return {"source": "day", "date": evening, **_judged(day_value, list(days.values()))}
 
 
+# The day ---------------------------------------------------------------------------------------
+
+
+def evening_day(
+    conn: Any, wake_date: date, zone: ZoneInfo, now: datetime | None = None
+) -> dict[str, Any] | None:
+    """The evening's day (``wake_date - 1``) as :func:`thresy.analysis.day.night_fact` has it;
+    None without a daily summary."""
+    from thresy.analysis import day as dy
+
+    found = dy.days(conn, wake_date - timedelta(days=1), 1, zone=zone, now=now)
+    return dy.night_fact(found["days"][0])
+
+
 # Travel -----------------------------------------------------------------------------------------
 
 JETLAG_SQL = """
@@ -529,6 +552,7 @@ def context(
 
     timing = sleep_timing(rows, wake_date, zone, comps["sleep"])
     stressed = stress(conn, rows, wake_date)
+    the_day = evening_day(conn, wake_date, zone, now)
     moved = travel(conn, rows, wake_date, zone)
     watch = illness.watch(conn, wake_date, days=1, zone=zone, now=now, cycle=cycle)["latest"]
     ill = {"fired": watch["fired"], "match": watch["match"]} if watch else None
@@ -544,6 +568,12 @@ def context(
         present.add("jet_lag_adviser")
     if stressed and stressed["high"]:
         present.add("stress_high")
+    if the_day and the_day["high_stress"]:
+        present.add("high_stress_day")
+    if the_day and the_day["unusually_active"]:
+        present.add("active_day")
+    if the_day and the_day["bb_lower_than_usual"]:
+        present.add("body_battery_low")
     if timing["late"]:
         present.add("late_bedtime")
     if timing["short"]:
@@ -567,6 +597,7 @@ def context(
         "training": train,
         "sleep_timing": timing,
         "stress": stressed,
+        "day": the_day,
         "travel": moved,
         "illness": ill,
     }

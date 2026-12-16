@@ -125,3 +125,73 @@ def stats(day: date, *, steps: int | None = 8000, resting_hr: int = 50) -> dict[
         "averageStressLevel": 30,
         "bodyBatteryChargedValue": 60,
     }
+
+
+def daily_stats(
+    day: date,
+    *,
+    steps: int | None = 8000,
+    goal: int = 10_000,
+    active_min: float = 90,
+    highly_active_min: float = 15,
+    sedentary_min: float = 720,
+    moderate_min: int = 10,
+    vigorous_min: int = 5,
+    floors: float = 8.2,
+    active_kcal: float = 450.0,
+    stress_avg: int = 30,
+    stress_max: int = 90,
+    rest_min: float = 400,
+    low_min: float = 200,
+    medium_min: float = 60,
+    high_min: float = 20,
+    bb_wake: int = 70,
+    bb_high: int = 75,
+    bb_low: int = 30,
+    bb_charged: int = 50,
+    bb_drained: int = 55,
+    **extra: Any,
+) -> dict[str, Any]:
+    """get_stats(day) with the activity, stress and Body Battery keys of a real daily summary.
+
+    Durations are given in minutes and sent in seconds, as Garmin does; active, highly active,
+    sedentary and sleeping time add up to the day, the stress durations to totalStressDuration.
+    ``extra`` overrides or adds keys (a value of None removes the key)."""
+    sleeping_min = 24 * 60 - active_min - highly_active_min - sedentary_min
+    stress = {
+        "restStressDuration": rest_min * 60,
+        "lowStressDuration": low_min * 60,
+        "mediumStressDuration": medium_min * 60,
+        "highStressDuration": high_min * 60,
+    }
+    payload: dict[str, Any] = {
+        "calendarDate": day.isoformat(),
+        "totalSteps": steps,
+        "dailyStepGoal": goal,
+        "restingHeartRate": 50,
+        "durationInMilliseconds": 86_400_000,
+        "activeSeconds": round(active_min * 60),
+        "highlyActiveSeconds": round(highly_active_min * 60),
+        "sedentarySeconds": round(sedentary_min * 60),
+        "sleepingSeconds": round(sleeping_min * 60),
+        "moderateIntensityMinutes": moderate_min,
+        "vigorousIntensityMinutes": vigorous_min,
+        "floorsAscendedInMeters": round(floors * 3.048, 3),
+        "floorsAscended": floors,
+        "activeKilocalories": active_kcal,
+        "averageStressLevel": stress_avg,
+        "maxStressLevel": stress_max,
+        **{k: round(v) for k, v in stress.items()},
+        "activityStressDuration": 0,
+        "uncategorizedStressDuration": 0,
+        "totalStressDuration": round(sum(stress.values())),
+        "stressQualifier": "BALANCED",
+        "bodyBatteryAtWakeTime": bb_wake,
+        "bodyBatteryHighestValue": bb_high,
+        "bodyBatteryLowestValue": bb_low,
+        "bodyBatteryChargedValue": bb_charged,
+        "bodyBatteryDrainedValue": bb_drained,
+        "bodyBatteryMostRecentValue": bb_low,
+    }
+    payload.update(extra)
+    return {k: v for k, v in payload.items() if v is not None}

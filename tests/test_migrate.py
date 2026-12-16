@@ -69,7 +69,7 @@ def test_session_database_has_contract_schema(conn) -> None:
         }
         if view == "runs":  # every column of runs is listed
             assert set(expected_cols) == actual_cols, set(expected_cols) ^ actual_cols
-        if view == "training_log" or view.startswith("garmin_") or view == "body_weight":
+        if view in ("training_log", "body_weight", "daily_activity") or view.startswith("garmin_"):
             # every column, in order (training_log: a later UNION must keep them)
             ordered = [
                 r["column_name"]

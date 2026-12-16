@@ -7,8 +7,9 @@ into it, so a package that adds an evaluation edits only its group's module (and
 * :mod:`~thresy.analysis.commands.session`: one session in detail and sessions compared
   (``activity``, ``laps``, ``timeline``, ``stretch``, ``drift``, ``zones``, ``effort``,
   ``intervals``, ``intervals-compare``, ``compare``, ``similar``, ``sensor``).
-* :mod:`~thresy.analysis.commands.recovery`: sleep, HRV, resting heart rate and readiness
-  (``night``, ``wellness``, ``hrv``, ``rhr``, ``sleep``, ``readiness``, ``illness-watch``).
+* :mod:`~thresy.analysis.commands.recovery`: sleep, HRV, resting heart rate, readiness and the
+  day's activity and stress (``night``, ``wellness``, ``day``, ``hrv``, ``rhr``, ``sleep``,
+  ``readiness``, ``illness-watch``).
 * :mod:`~thresy.analysis.commands.load`: volume, load and the plan (``load``, ``weeks``,
   ``months``, ``distribution``, ``consistency``, ``adherence``, ``quality``, ``taper``).
 * :mod:`~thresy.analysis.commands.fitness`: markers over months and races (``bests``,
