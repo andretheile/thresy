@@ -7,17 +7,35 @@ change behaviour).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-16
+
+How active and how stressful a day was, each value against the athlete's usual day of the same
+kind (training or rest): Garmin's daily summary as a view, `coach analysis day`, and the
+evening's day in the night context, so the coach can tell a rest day spent on the feet from a
+quiet one.
+
 ### Added
 
 - View `daily_activity` (migration 0014): Garmin's daily summary per calendar day as typed columns, one row per day: steps and step goal, minutes active, highly active and sedentary, intensity minutes (moderate, vigorous, and moderate + 2 x vigorous), floors, active calories, average and maximum stress level, minutes per stress band, Body Battery at wake, highest, lowest, charged and drained. Negative "no data" values are NULL. `coach_ro` and `coach_agent` read it; `contract.toml` lists it.
-- `coach analysis day [--date D] [--days N] [--json]`: how active and how stressful a day was, each value against the athlete's usual day of the same kind (training or rest) over the 60 days before (median, middle 80 %, high or low; not judged with fewer than 14 such days). On a training day the totals include the session, so they are shown but not judged; the steps outside the sessions are judged instead (no activity judgement when they cannot be computed). Body Battery is flagged only when lower than usual; Garmin's low band (25 or less) is shown beside the value. Short findings state facts, not causes. Default yesterday; today and a day not yet read again after it ended are partial and not judged low. `--days N` lists the days in a table. Definitions: docs/analysis/recovery.md, "day".
+- `coach analysis day [--date D] [--days N] [--json]`: how active and how stressful a day was, each value against the athlete's usual day of the same kind (training or rest) over the 60 days before (median, middle 80 %, high or low; not judged with fewer than 14 such days). On a training day the totals include the session, so they are shown but not judged; the steps outside the sessions are judged instead (no activity judgement when they cannot be computed). Body Battery is a finding only when lower than usual; Garmin's low band (25 or less) is shown beside the value. Short findings state facts, not causes. Default yesterday; today, and a past day until the sync has read it `COACH_SYNC_STEPS_FINAL_AFTER_H` hours after it ended, are partial and not judged in the direction a value can still move (a total not low). `--days N` lists the days in a table. Definitions: docs/analysis/recovery.md, "day".
 - The night context of `coach analysis night` and `readiness` has the evening's day (`context.day`): an unusually active day (on a training day: besides the sessions), much high stress during the day and Body Battery lower than usual are new `factors` (`active_day`, `high_stress_day`, `body_battery_low`) and one line of text. `training_explains` is unchanged.
 - Workspace: AGENTS.md lists `coach analysis day` and the view; the morning briefing looks at the day before, and at how active a rest day was when it matters.
 
 ### Upgrade notes
 
-- Run `coach db migrate` (migration 0014: the view `daily_activity`) and `coach workspace init` (the updated AGENTS.md and `playbooks/morning-briefing.md`). In Docker the usual upgrade does both (docs/deploy.md, "Upgrading").
-- `contract.toml` gains the view `daily_activity` and its columns; nothing else in it changes and `schema_version` stays 1.
+- Run `coach db migrate` (migration 0014: the view `daily_activity`) and `coach workspace init` (the updated AGENTS.md and `playbooks/morning-briefing.md`).
+- In Docker the usual upgrade does both (docs/deploy.md, "Upgrading"): `docker compose up -d` runs the migration before the other services start, and the bridge runs `coach workspace init` on its next start, which updates `AGENTS.md` and `playbooks/` (here `playbooks/morning-briefing.md`); `memory/` and `scripts/` are left alone.
+- `contract.toml` gains the view `daily_activity` and its columns, an additive change: nothing else in it changes and `schema_version` stays 1.
+
+### Known limits
+
+- `daily_activity` reads Garmin's daily summary (`wellness_daily.raw_stats`): a day without a stored summary has no row, or a row of mostly NULL values. A value Garmin leaves out or reports as no data is NULL; which values a watch records (floors, intensity minutes, Body Battery) depends on the device.
+- A value is judged only against at least 14 complete earlier days of the same kind among the 60 before it that have the value: a new athlete, or one with few rest days or few training days, gets the values and their usual median without a judgement.
+- The steps outside the sessions cannot be computed on a day with a multisport activity, a session logged by hand or an activity without a step count (Garmin's summaries of rides and swims carry none), nor when the activities hold more steps than the day. Such a training day gets no activity judgement and does not count towards the usual value of other training days, so an athlete who trains mostly on such sessions gets none at all.
+- Stress and Body Battery are Garmin's own estimates from its own models: `day` compares them with the athlete's own values and uses no study of their validity, and Garmin's low band of Body Battery (25 or less) is shown as information only. That the four stress durations of the summary count exactly the minutes in the four bands of Garmin's manual was not checked against the stress readings (docs/analysis/recovery.md, "day").
+- In the morning, yesterday is usually still partial (until the sync has read it `COACH_SYNC_STEPS_FINAL_AFTER_H` hours after it ended, 12 by default): the night context and the morning briefing see numbers that can still change, with the average stress not judged and no total judged low.
+- The morning briefing's new step (`playbooks/morning-briefing.md`: the day before, and an active rest day before a session that needs fresh legs) has not been used by a live coach yet.
+- The known limits of 0.4.0 still apply (that version's "Known limits", below).
 
 ## [0.4.0] - 2026-12-15
 
@@ -281,7 +299,8 @@ First release on PyPI.
 - The bridge (Telegram transport, Claude Code runner, adapters for Codex and Cursor), the coach workspace template, `coach analysis`, `coach plan`, `coach races`, `coach route`, `coach weather`, `coach backup` and the `coach web` dashboard.
 - Optional extras `analysis`, `bridge`, `web`, `backup`, `tools` and `all`; the core install covers `coach db` and `coach sync`.
 
-[Unreleased]: https://github.com/andretheile/thresy/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/andretheile/thresy/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/andretheile/thresy/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/andretheile/thresy/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/andretheile/thresy/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/andretheile/thresy/compare/v0.1.1...v0.2.0
