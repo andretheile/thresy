@@ -149,8 +149,20 @@ below the median): the night context's rule for high stress, mirrored for low, s
 history (the same value every day) has neither. With fewer than 14 days (`MIN_DAYS`, as the
 recovery baselines) a value has a median but no `p10`, `p90`, `high` or `low`. `comparison`
 names the days (`kind`, `from`, `to`, `days`); `flags` lists every measure that is high or low
-(`steps high`), `labels` the short words of the table (`active`, `quiet`, `stressful`,
-`BB ran low`, `BB low`).
+(`steps high`, `steps_outside_sessions high`), `labels` the short words of the table (`active`,
+`stressful`, `BB low`). A low total on a rest day is a flag only: a quiet day is nothing the
+coach needs to report.
+
+**Activity on a training day.** On a training day the totals (`steps`, `active_time_min` and its
+parts, `sedentary_min`, the intensity minutes, `floors_up`, `active_kcal`) mostly measure the
+session: a long run doubles the day's steps. So they are shown with the training days' median
+and range but never judged high or low there. What is judged instead is how active the day was
+besides the sessions: `steps_outside_judged`, the steps outside the sessions (below) against the
+same value on the training days among the 60 before that have it (at least 14). When the day's
+steps outside the sessions cannot be computed (a ride, a session logged by hand, ...), the
+training day has no activity judgement at all; `activity_note` says how the day's activity was
+judged and why not. Stress and Body Battery are judged on training days as on rest days, against
+training days. Rest days are judged on their totals (`steps_outside_judged` is null).
 
 | measure | what |
 | --- | --- |
@@ -179,26 +191,32 @@ day has no step count (Garmin's summaries of rides or swims carry none), a sessi
 hand (whether the watch counted its steps is unknown), a multisport activity is on the day (its
 legs may be stored as activities of their own) or the activities hold more steps than the day.
 
-**Body Battery** (`body_battery`): `at_wake`, `high`, `low`, `charged`, `drained`, and `ran_low`
-when the lowest value was 25 or less (`BB_LOW`): Garmin's band of low reserve energy (0 to 25;
-Sources). `ran_low` needs no history; `measures.bb_low` judges the same value against the own
-normal.
+**Body Battery** (`body_battery`): `at_wake`, `high`, `low`, `charged`, `drained` and
+`in_low_band`, true when the lowest value was 25 or less (`BB_LOW`, Garmin's band of low reserve
+energy, 0 to 25; Sources). The band is information beside the value, never a flag or a finding
+on its own: many athletes reach it on most days, training or not. What is flagged is the own
+normal: `measures.bb_low` low, the lowest value lower than on the usual day of the same kind
+(label `BB low`).
 
 **Findings** (`findings`): short sentences on what stood out, each with the usual value (the
-median of the days compared): "an unusually active rest day: 24,800 steps (usual 8,900), 3 h 40
-min active (usual 1 h 10 min)" when steps or active time is high (intensity minutes are added
-when high too); "a quiet rest day: …" when one of them is low and neither is high; "a stressful
-day: 95 min high stress (usual 20)" when the minutes of high stress or the average stress are
-high; "Body Battery ran low: 8 at its lowest", else "Body Battery lower than usual" when the
-lowest value is low; "Body Battery at wake lower than usual". They state facts, never causes:
-the athlete knows why the day was busy, the coach asks when it matters.
+median of the days compared): on a rest day "an unusually active rest day: 24,800 steps (usual
+8,900), 3 h 40 min active (usual 1 h 10 min)" when steps or active time is high (intensity
+minutes are added when high too); on a training day "an unusually active day besides the
+session: 9,800 steps outside it (usual 4,100)" when the steps outside the sessions are high; "a
+stressful day: 95 min high stress (usual 20)" when the minutes of high stress or the average
+stress are high; "Body Battery lower than usual: 8 at its lowest (usual 39)" when the lowest
+value is low, with ", in Garmin's low band (25 or less)" when it lay there; "Body Battery at
+wake lower than usual". They state facts, never causes: the athlete knows why the day was busy,
+the coach asks when it matters.
 
 **Text.** One day: the head (date, kind, the number of days compared), the sessions, one line
-each for steps (with the goal and the steps outside the sessions), active time, intensity
-minutes, stress and Body Battery with the usual value, the range of the middle 80 % and the
-verdict, then floors, active calories, sedentary time and the findings. Without a daily summary
+each for steps (with the goal and, on a training day, the steps outside the sessions), active
+time, intensity minutes, stress and Body Battery with the usual value, the range of the middle
+80 % and the verdict (a training day's totals: the usual value and "not judged"), then floors,
+active calories, sedentary time and the findings. Without a daily summary
 it says so and names the newest day that has one. `--days N` (1 to 3660) lists the N days up to
-`--date`, each against its own 60 days: day (`*` partial), kind, steps, active time (h:mm),
+`--date`, each against its own 60 days: day (`*` partial), kind, steps, outside (a training
+day's steps outside the sessions, `-` when not known; empty on rest days), active time (h:mm),
 intensity minutes, minutes of high stress, Body Battery at wake and lowest, labels; the findings
 follow. JSON: one day as above with `constants` and `note`; with `--days`, `{from, to, days,
 constants, note}`.
@@ -415,7 +433,7 @@ the phase, as readiness). Only then does the text show the context. JSON always 
 | `sleep_timing` | bedtime (sleep start, local) and sleep length | bedtime against the median of the 28 nights before (at least 7); `late` at 60 min or more after it. Sleep length is readiness' sleep component (`short` = low) |
 | `stress` | `source: evening`: the mean of Garmin's stress readings in the 3 h before sleep start (at least 10 readings) | the same window of the 60 evenings before (at least 14); `high` at or above their 90th percentile and above their median |
 | | `source: day`, without the time series: the evening date's average stress (`wellness_daily.stress_avg`) | the 60 days before |
-| `day` | the evening's day as [`day`](#day) judges it (Garmin's daily summary of calendar day D − 1): `kind`, `partial`, `steps`, `active_time_min`, `stress_high_min`, `bb_low` (each `value`, `median`, `n`), `unusually_active` (steps or active time high), `high_stress` (minutes of high stress high), `bb_ran_low` (lowest Body Battery 25 or less), `findings`; null without a daily summary | the days of the same kind (training or rest) among the 60 before, at least 14 |
+| `day` | the evening's day as [`day`](#day) judges it (Garmin's daily summary of calendar day D − 1): `kind`, `partial`, `steps`, `steps_outside_sessions` (training days; null on rest days), `active_time_min`, `stress_high_min`, `bb_low` (each `value`, `median`, `n`), `unusually_active` (a rest day: steps or active time high; a training day: the steps outside the sessions high, null when they are not known), `high_stress` (minutes of high stress high), `bb_lower_than_usual` (the lowest Body Battery low against the own normal), `bb_in_low_band` (information only), `findings`; null without a daily summary | the days of the same kind (training or rest) among the 60 before, at least 14 |
 | `travel` | `change`: the night's UTC offset (Garmin's sleep payload) moved by 30 min or more between the nights D − 3 and D; `kind: clock_change` when `COACH_TZ` itself changed by as much (daylight saving), else `time_zone`. `jet_lag_adviser_days`: the days D − 1 and D with a stored `jetlag_status` payload holding anything | – |
 | `illness` | illness-watch's signals of the night (`fired`, `match`) | as [illness-watch](#illness-watch) |
 | `cycle` | only with `COACH_CYCLE_TRACKING`: cycle day and phase of D (none in a pregnancy); `adjusted` when the usual shift of the phase is already taken out of the judgements | as [cycle](#cycle) |
@@ -449,13 +467,15 @@ ended 0.5 to 4 hours before.
 **Other factors.** `factors` lists what else was present, in this order: `illness_pattern`
 (illness-watch matches), `time_zone_change`, `jet_lag_adviser`, `clock_change`, `stress_high`,
 `high_stress_day`, `active_day`, `body_battery_low` (the evening's day: much high stress, an
-unusually active day, Body Battery that ran low), `late_bedtime`, `short_sleep`, `cycle_luteal`
+unusually active day, Body Battery lower than usual), `late_bedtime`, `short_sleep`, `cycle_luteal`
 (the luteal phase, when its usual shift was not taken out: HRV and resting HR shift in it,
 Schmalenberger et al. 2019), then each logged kind (`alcohol`, `late_meal`, ...). A logged entry
 is named as logged, never as the cause. The day never changes `training_explains`, which is
 about training only: an active rest day is not a training session, but it is one of the things
-that were there. The text shows the day in one line (steps, active time, minutes of high stress
-and the lowest Body Battery, each with its usual value, and what stood out).
+that were there. The text shows the day in one line: steps (on a training day also those
+outside the sessions), active time, minutes of high stress and the lowest Body Battery, each
+with its usual value where it is judged, Garmin's low band when the lowest value lay in it, and
+what stood out.
 
 ### What is read from Garmin
 
