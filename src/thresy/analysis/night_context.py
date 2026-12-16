@@ -15,9 +15,10 @@ normal:
   series) against the same window of the 60 evenings before; without that series, the day's
   average stress (``wellness_daily.stress_avg``) against the 60 days before.
 * **The day** of the evening's date (:mod:`thresy.analysis.day`, Garmin's daily summary of that
-  calendar day): unusually active (steps or active time high against the athlete's days of the
-  same kind, training or rest, in the 60 days before), high-stress minutes high, and Body
-  Battery that ran low (25 or less).
+  calendar day), against the athlete's days of the same kind (training or rest) in the 60 days
+  before: unusually active (a rest day: steps or active time high; a training day: the steps
+  outside the sessions high), high-stress minutes high, and the lowest Body Battery lower than
+  usual.
 * **Travel**: a change of the night's UTC offset within 3 nights (a clock change of
   ``COACH_TZ`` is told apart), and a stored ``jetlag_status`` payload.
 * **Illness-watch**, the **cycle** phase (only with ``COACH_CYCLE_TRACKING``) and the evening's
@@ -571,7 +572,7 @@ def context(
         present.add("high_stress_day")
     if the_day and the_day["unusually_active"]:
         present.add("active_day")
-    if the_day and the_day["bb_ran_low"]:
+    if the_day and the_day["bb_lower_than_usual"]:
         present.add("body_battery_low")
     if timing["late"]:
         present.add("late_bedtime")

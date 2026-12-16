@@ -65,7 +65,8 @@ def history(conn: Any, day: date = D, days: int = 60) -> None:
     """``days`` days before ``day``: odd ones training days (a run of 6,000 steps), even ones rest
     days. Rest days: steps 8,000-8,800 (median 8,400), active 1:10-1:26 h (median 1:18 h), high
     stress 15-23 min (median 19), Body Battery lowest 35-43 (median 39). Training days: steps
-    15,200-16,800 (median 16,000), active 2:22-2:38 h, high stress 21-29 min, lowest 26-34."""
+    15,200-16,800 (median 16,000), so 9,200-10,800 outside the run (median 10,000), active
+    2:22-2:38 h, high stress 21-29 min, lowest 26-34."""
     for k in range(1, days + 1):
         d, v = day - timedelta(days=k), k % 10
         if k % 2:
@@ -78,7 +79,8 @@ def history(conn: Any, day: date = D, days: int = 60) -> None:
 
 
 def busy_rest_day(conn: Any, day: date = D, **kw: Any) -> None:
-    """An unusually active and stressful rest day on which Body Battery ran low."""
+    """An unusually active and stressful rest day with Body Battery lower than usual (and in
+    Garmin's low band)."""
     values = {"steps": 24_800, "active_min": 170, "highly_active_min": 50, "moderate_min": 60,
               "vigorous_min": 30, "high_min": 95, "bb_low": 8}  # fmt: skip
     put_stats(conn, day, **(values | kw))
@@ -162,18 +164,20 @@ def test_an_unusually_active_stressful_rest_day(conn) -> None:
     assert m["stress_high_min"]["high"] is True and m["stress_high_min"]["median"] == 19
     assert m["stress_avg"]["high"] is False  # 30 on every day
     assert r["body_battery"] == {"at_wake": 70, "high": 75, "low": 8, "charged": 50,
-                                 "drained": 55, "ran_low": True}  # fmt: skip
+                                 "drained": 55, "in_low_band": True}  # fmt: skip
     assert r["steps_outside_sessions"] == 24_800 and r["steps_in_sessions"] == 0
+    assert r["steps_outside_judged"] is None and r["activity_note"].startswith("a rest day")
     assert r["step_goal"] == 10_000
     assert {"steps high", "active_time_min high", "stress_high_min high", "bb_low low"} <= set(
         r["flags"]
     )
-    assert r["labels"] == ["active", "stressful", "BB ran low"]
+    assert r["labels"] == ["active", "stressful", "BB low"]
     assert r["findings"] == [
         "an unusually active rest day: 24,800 steps (usual 8,400), 3 h 40 min active (usual"
         " 1 h 18 min), 120 intensity minutes (usual 20)",
         "a stressful day: 95 min high stress (usual 19)",
-        "Body Battery ran low: 8 at its lowest (usual lowest 39)",
+        "Body Battery lower than usual: 8 at its lowest (usual 39), in Garmin's low band"
+        " (25 or less)",
     ]
     for word in ("because", "caused", "due to"):
         assert not any(word in f for f in r["findings"])
@@ -190,14 +194,44 @@ def test_a_training_day_is_compared_with_training_days(conn) -> None:
         {"sport": "run", "kind": "running", "duration_s": 2700.0, "source": "garmin",
          "activity_id": 60_000, "manual_id": None, "steps": 6000}
     ]  # fmt: skip
-    steps = r["measures"]["steps"]
-    assert steps["median"] == 16_000 and steps["high"] is False and steps["low"] is False
+    # the totals are shown against the training days, not judged: the run is in them
+    m = r["measures"]
+    assert m["steps"] == {"value": 16_000, "n": 30, "median": 16_000, "p10": 15_200,
+                          "p90": 16_800, "high": None, "low": None}  # fmt: skip
+    assert m["active_time_min"]["high"] is None and m["intensity_min"]["low"] is None
+    assert m["stress_high_min"]["high"] is False and m["bb_low"]["low"] is False  # judged
     assert r["steps_in_sessions"] == 6000 and r["steps_outside_sessions"] == 10_000
-    assert r["findings"] == [] and r["labels"] == []
-    # the same day without its run is a rest day, and 16,000 steps are many for one
-    conn.execute("DELETE FROM activities WHERE id = 60000")
-    rest = evaluate(conn)
+    assert r["steps_outside_judged"] == {"value": 10_000, "n": 30, "median": 10_000,
+                                         "p10": 9200, "p90": 10_800, "high": False,
+                                         "low": False}  # fmt: skip
+    assert "steps outside the sessions are judged" in r["activity_note"]
+    assert r["findings"] == [] and r["labels"] == [] and r["flags"] == []
+
+    # a long run: many steps in all, as many as usual outside it -> nothing unusual
+    long_day = D + timedelta(days=1)
+    put_activity(conn, 60_002, long_day, steps=20_000)
+    put_stats(conn, long_day, steps=30_000, active_min=200, highly_active_min=90)
+    long_run = evaluate(conn, long_day)
+    assert long_run["steps_outside_sessions"] == 10_000
+    assert long_run["measures"]["steps"]["high"] is None
+    assert long_run["findings"] == [] and long_run["labels"] == []
+
+    # a short run on a day on the feet -> active besides the session
+    busy = D + timedelta(days=2)
+    put_activity(conn, 60_003, busy, steps=6000)
+    put_stats(conn, busy, steps=26_000, high_min=25, bb_low=30)
+    r = evaluate(conn, busy)
+    assert r["steps_outside_judged"]["high"] is True and r["labels"] == ["active"]
+    assert r["flags"] == ["steps_outside_sessions high"]
+    assert r["findings"] == [
+        "an unusually active day besides the session: 20,000 steps outside it (usual 10,000)"
+    ]
+
+    # the same day without its run is a rest day, judged on its totals
+    conn.execute("DELETE FROM activities WHERE id = 60003")
+    rest = evaluate(conn, busy)
     assert rest["kind"] == "rest" and rest["measures"]["steps"]["high"] is True
+    assert rest["findings"][0].startswith("an unusually active rest day: 26,000 steps")
 
 
 @pytest.mark.db
@@ -209,10 +243,18 @@ def test_a_logged_session_makes_a_training_day(conn) -> None:
     assert r["kind"] == "training"
     assert r["sessions"][0]["source"] == "manual" and r["sessions"][0]["kind"] == "bouldering"
     assert r["steps_outside_sessions"] is None and "logged by hand" in r["steps_outside_note"]
+    # no steps outside the session: the training day's activity is not judged at all
+    assert r["steps_outside_judged"]["value"] is None and r["steps_outside_judged"]["n"] == 30
+    assert r["steps_outside_judged"]["high"] is None and dy.unusually_active(r) is None
+    assert r["activity_note"] == (
+        "a training day without steps outside the sessions (a session logged by hand: the"
+        " watch may or may not have counted it): its activity is not judged"
+    )
     put_activity(conn, 60_001, D + timedelta(days=1), steps=None, type_key="road_biking")
-    put_stats(conn, D + timedelta(days=1), steps=9000)
+    put_stats(conn, D + timedelta(days=1), steps=30_000)
     ride = evaluate(conn, D + timedelta(days=1))
     assert ride["kind"] == "training" and ride["steps_outside_sessions"] is None
+    assert ride["labels"] == [] and ride["findings"] == []
 
 
 @pytest.mark.db
@@ -223,8 +265,9 @@ def test_too_few_days_of_the_kind_are_not_judged(conn) -> None:
     steps = r["measures"]["steps"]
     assert steps["n"] == 10 and steps["high"] is None and steps["p90"] is None
     assert steps["median"] == 8400
-    assert r["flags"] == [] and r["labels"] == ["BB ran low"]
-    assert r["findings"] == ["Body Battery ran low: 8 at its lowest"]  # Garmin's band, no usual
+    # Garmin's low band alone is information, never a flag or a finding
+    assert r["body_battery"]["in_low_band"] is True
+    assert r["flags"] == [] and r["labels"] == [] and r["findings"] == []
 
 
 @pytest.mark.db
@@ -235,13 +278,13 @@ def test_missing_and_negative_values(conn) -> None:
     m = r["measures"]
     assert m["stress_avg"]["value"] is None and m["stress_avg"]["high"] is None
     assert m["stress_high_min"]["value"] is None and m["stress_high_min"]["n"] == 30
-    assert r["body_battery"]["low"] is None and r["body_battery"]["ran_low"] is None
+    assert r["body_battery"]["low"] is None and r["body_battery"]["in_low_band"] is None
     assert r["labels"] == ["active"]
     assert all("stress" not in f and "Body Battery" not in f for f in r["findings"])
     # a day without a summary
     empty = evaluate(conn, D + timedelta(days=3))
     assert empty["has_data"] is False and empty["latest_with_data"] == D
-    assert empty["findings"] == [] and empty["body_battery"]["ran_low"] is None
+    assert empty["findings"] == [] and empty["body_battery"]["in_low_band"] is None
 
 
 @pytest.mark.db
@@ -255,8 +298,8 @@ def test_today_and_a_day_not_read_again_are_partial(conn) -> None:
     assert steps["low"] is None and steps["high"] is False  # the day is not over
     assert r["measures"]["intensity_min"]["high"] is True  # already more than usual
     assert r["measures"]["stress_avg"]["high"] is None
-    assert r["body_battery"]["ran_low"] is True and r["measures"]["bb_low"]["low"] is True
-    assert r["labels"] == ["stressful", "BB ran low"]  # not quiet: the day is not over
+    assert r["measures"]["bb_low"]["low"] is True  # a lowest value can only fall further
+    assert r["labels"] == ["stressful", "BB low"]
     # a past day whose stats the sync last read before the day was final
     store.set_sync_state(
         conn, "wellness_fetched", {D.isoformat(): {"stats_at": f"{D}T20:00:00+00:00"}}
@@ -269,10 +312,10 @@ def test_today_and_a_day_not_read_again_are_partial(conn) -> None:
     )
     final = evaluate(conn)
     assert final["partial"] is False and final["measures"]["steps"]["low"] is True
-    assert final["labels"][0] == "quiet"
-    assert final["findings"][0] == (
-        "a quiet rest day: 2,000 steps (usual 8,400), 25 min active (usual 1 h 18 min)"
-    )
+    assert "steps low" in final["flags"]
+    # a quiet day is a flag, not a label or a finding
+    assert final["labels"] == ["stressful", "BB low"]
+    assert not any("quiet" in f or "steps" in f for f in final["findings"])
 
 
 @pytest.mark.db
@@ -310,17 +353,40 @@ def test_the_command_text_and_json(env, conn) -> None:
     assert "active time: 3 h 40 min (highly active 50 min), usual 1 h 18 min" in text
     assert "high stress 95 min, usual 19 (80 % between 15 and 23): high" in text
     assert (
-        "Body Battery: lowest 8, usual 39 (80 % between 35 and 43): low; ran low (25 or less)"
-        in text
+        "Body Battery: lowest 8, usual 39 (80 % between 35 and 43): low, in Garmin's low band"
+        " (25 or less)" in text
     )
     assert text.splitlines()[-1].startswith("findings: an unusually active rest day: 24,800 steps")
 
     data = json.loads(run("day", "--date", D.isoformat(), "--json"))
     assert data["date"] == D.isoformat() and data["kind"] == "rest"
-    assert {"partial", "sessions", "measures", "steps_outside_sessions", "body_battery",
-            "flags", "findings", "constants"} <= set(data)  # fmt: skip
+    assert {"partial", "sessions", "measures", "steps_outside_sessions", "steps_outside_judged",
+            "activity_note", "body_battery", "flags", "findings",
+            "constants"} <= set(data)  # fmt: skip
     assert data["constants"] == {"normal_days": 60, "min_days": 14, "low_quantile": 0.1,
-                                 "high_quantile": 0.9, "bb_low": 25}  # fmt: skip
+                                 "high_quantile": 0.9, "bb_low_band": 25}  # fmt: skip
+
+
+@pytest.mark.db
+def test_the_command_text_of_a_training_day(env, conn) -> None:
+    history(conn)
+    put_activity(conn, 60_000, D, steps=6000)
+    put_stats(conn, D, steps=16_000, active_min=110, highly_active_min=40)
+    text = run("day", "--date", D.isoformat())
+    assert "sessions: run (running) 45:00, 6000 steps" in text
+    assert (
+        "steps: 16000 (goal 10000), usual 16000 on training days, not judged (it includes the"
+        " session) · outside the session 10000, usual 10000 (80 % between 9200 and 10800): normal"
+    ) in text
+    assert (
+        "active time: 2 h 30 min (highly active 40 min), usual 2 h 30 min on training days" in text
+    )
+    put_activity(conn, 60_001, D, steps=None, type_key="road_biking")
+    text = run("day", "--date", D.isoformat())
+    assert (
+        "· outside the sessions: not known (an activity without a step count), so the day's"
+        " activity is not judged"
+    ) in text
 
 
 @pytest.mark.db
@@ -330,11 +396,14 @@ def test_the_command_lists_days(env, conn) -> None:
     text = run("day", "--date", D.isoformat(), "--days", "7")
     lines = text.splitlines()
     assert lines[0].startswith("days 2025-05-13 to 2025-05-19: 3 training, 4 rest;")
-    assert lines[1].split() == ["day", "kind", "steps", "active", "int.min", "hi-stress",
-                                "BB", "wake", "BB", "low", "flags"]  # fmt: skip
+    assert "only the steps outside them (outside; - when not known) are judged" in lines[0]
+    assert lines[1].split() == ["day", "kind", "steps", "outside", "active", "int.min",
+                                "hi-stress", "BB", "wake", "BB", "low", "flags"]  # fmt: skip
     row = next(line for line in lines if line.startswith("2025-05-19"))
-    assert row.split()[:4] == ["2025-05-19", "rest", "24800", "3:40"]
-    assert row.endswith("active, stressful, BB ran low")
+    assert row.split()[:4] == ["2025-05-19", "rest", "24800", "3:40"]  # no outside on rest days
+    assert row.endswith("active, stressful, BB low")
+    training = next(line for line in lines if line.startswith("2025-05-18"))
+    assert training.split()[:5] == ["2025-05-18", "training", "15200", "9200", "2:22"]
     assert "findings:" in lines
     assert "  2025-05-19: a stressful day: 95 min high stress (usual 19)" in lines
     data = json.loads(run("day", "--date", D.isoformat(), "--days", "7", "--json"))

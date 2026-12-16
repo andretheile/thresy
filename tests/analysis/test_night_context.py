@@ -277,17 +277,19 @@ def test_travel_tells_a_time_zone_change_from_a_clock_change(conn) -> None:
     assert nc.travel(conn, rows, D, berlin)["jet_lag_adviser_days"] == [EVENING]
 
 
-def daily_summaries(conn: Any) -> None:
+def daily_summaries(conn: Any, *, bb_low: int = 40) -> None:
     """Garmin's daily summary on the 60 days before the evening (training days, as every day of
-    readiness_history): steps 8,000-8,400 (median 8,200), high stress 15-19 min (median 17),
-    Body Battery lowest 40. The resting heart rate of readiness_history stays."""
+    readiness_history, each activity with 3,000 steps): steps 8,000-8,400, so 5,000-5,400
+    outside the sessions (median 5,200), high stress 15-19 min (median 17), Body Battery lowest
+    ``bb_low``. The resting heart rate of readiness_history stays."""
+    conn.execute("""UPDATE activities SET raw = raw || '{"steps": 3000}'::jsonb""")
     for k in range(1, 61):
         d = EVENING - timedelta(days=k)
         store.upsert_wellness(
             conn,
             d,
             stats=synthetic.daily_stats(
-                d, steps=8000 + 100 * (k % 5), high_min=15 + k % 5, bb_low=40,
+                d, steps=8000 + 100 * (k % 5), high_min=15 + k % 5, bb_low=bb_low,
                 restingHeartRate=None,
             ),
         )  # fmt: skip
@@ -309,40 +311,57 @@ def test_the_evening_s_day_is_one_of_the_other_facts(env, poor) -> None:
     assert day["date"] == EVENING.isoformat() and day["kind"] == "training"
     assert day["partial"] is False
     assert day["steps"] == {"value": 30_000, "median": 8200, "n": 59}
+    assert day["steps_outside_sessions"] == {"value": 27_000, "median": 5200, "n": 59}
     assert day["unusually_active"] is True and day["high_stress"] is True
-    assert day["bb_ran_low"] is True
-    assert day["findings"][0].startswith("an unusually active training day: 30,000 steps")
+    assert day["bb_lower_than_usual"] is True and day["bb_in_low_band"] is True
+    assert day["findings"][0] == (
+        "an unusually active day besides the session: 27,000 steps outside it (usual 5,200)"
+    )
     # training is judged as before; the day is one of the other facts
     assert ctx["training_explains"] is False and ctx["explained_by"] == []
     assert ctx["factors"] == ["high_stress_day", "active_day", "body_battery_low", "short_sleep"]
 
     text = run("readiness", "--date", D.isoformat())
     assert (
-        "  the day 2030-03-03 (training day): steps 30000 (usual 8200), active 4 h 20 min (usual"
-        " 1 h 45 min), high stress 150 min (usual 17 min), Body Battery lowest 6 (usual 40):"
-        " unusually active, much high stress, Body Battery ran low (25 or less)"
+        "  the day 2030-03-03 (training day): steps 30000, outside the sessions 27000 (usual"
+        " 5200), active 4 h 20 min, high stress 150 min (usual 17 min), Body Battery lowest 6"
+        " (usual 40), in Garmin's low band (25 or less): unusually active besides the sessions,"
+        " much high stress, Body Battery lower than usual"
     ) in text
     assert (
         "other factors present: much high stress during the day, an unusually active day, Body"
-        " Battery that ran low, a short night"
+        " Battery lower than usual, a short night"
     ) in text
     assert "the day 2030-03-03" in run("night", "--date", D.isoformat())
 
 
 @pytest.mark.db
 def test_an_ordinary_evening_day_adds_no_factor(env, poor) -> None:
-    daily_summaries(poor)
+    # Body Battery in Garmin's low band, as on every day before: information, not a factor
+    daily_summaries(poor, bb_low=20)
     store.upsert_wellness(
         poor,
         EVENING,
-        stats=synthetic.daily_stats(EVENING, steps=8200, high_min=17, restingHeartRate=None),
+        stats=synthetic.daily_stats(
+            EVENING, steps=28_200, high_min=17, bb_low=20, restingHeartRate=None
+        ),
+    )
+    # a long session: 23,000 of the day's steps, as many as usual outside it
+    poor.execute(
+        """UPDATE activities SET raw = raw || '{"steps": 23000}'::jsonb WHERE local_date = %s""",
+        (EVENING,),
     )
     ctx = as_json("night", "--date", D.isoformat())["context"]
     assert ctx["day"]["unusually_active"] is False and ctx["day"]["high_stress"] is False
-    assert ctx["day"]["bb_ran_low"] is False and ctx["factors"] == ["short_sleep"]
-    assert "Body Battery lowest 30 (usual 40): nothing unusual" in run(
-        "night", "--date", D.isoformat()
-    )
+    assert ctx["day"]["bb_lower_than_usual"] is False and ctx["day"]["bb_in_low_band"] is True
+    assert ctx["factors"] == ["short_sleep"]
+    assert (
+        "Body Battery lowest 20 (usual 20), in Garmin's low band (25 or less): nothing unusual"
+    ) in run("night", "--date", D.isoformat())
+    # a session without a step count: the evening's activity is not judged
+    poor.execute("UPDATE activities SET raw = raw - 'steps' WHERE local_date = %s", (EVENING,))
+    day = as_json("night", "--date", D.isoformat())["context"]["day"]
+    assert day["unusually_active"] is None and day["steps_outside_sessions"]["value"] is None
     # without Garmin's daily summary the day is null and the text has no line for it
     poor.execute("UPDATE wellness_daily SET raw_stats = NULL, steps = NULL, stress_avg = NULL,"
                  " body_battery_charged = NULL WHERE wake_date = %s", (EVENING,))  # fmt: skip

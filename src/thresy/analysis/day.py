@@ -13,6 +13,14 @@ midnight, and the night to D shares its row.
 with ``coach manual`` (its ``date``) is on D, else ``rest``; ``sessions`` lists them with sport,
 kind (Garmin's type, or the kind logged), duration and the activity's step count.
 
+**Activity on a training day.** The day's totals (steps, active time, intensity minutes, floors,
+calories, :data:`ACTIVITY_TOTALS`) mostly measure the session on a training day, so there they
+are shown with the usual value but not judged. How active the day was besides the sessions is
+judged instead: ``steps_outside_judged``, the steps outside the sessions against the same value
+on the training days before that have it. When the day's steps outside the sessions cannot be
+computed, the training day has no activity judgement (``activity_note`` says why). Rest days are
+judged on their totals.
+
 **The own normal.** Each value against the same measure on the days of the same kind among the
 :data:`NORMAL_DAYS` before D (``D - 60`` to ``D - 1``), without partial days and days that lack
 the value: ``median``, ``p10`` and ``p90`` (linear interpolation,
@@ -34,7 +42,10 @@ activity of the day has no step count, a session was logged by hand (the watch m
 its steps or not), a multisport activity is on the day (its legs may be activities of their
 own) or the activities hold more steps than the day.
 
-**Body Battery** ``ran_low`` when the day's lowest value was at or below :data:`BB_LOW`.
+**Body Battery** is judged against the own normal like every other value (``bb_low`` low:
+lower than usual). ``in_low_band`` says whether the lowest value lay in Garmin's low band (at or
+below :data:`BB_LOW`); it is information beside the value, never a flag or a finding on its own:
+most days of most athletes reach it.
 
 ``findings`` say in short sentences what stood out: facts, never causes.
 
@@ -64,9 +75,9 @@ HIGH_Q = 0.9
 LOW_Q = 0.1
 """A value at or below this quantile of the comparison days (and below their median) is low."""
 BB_LOW = 25
-"""Body Battery ran low when the day's lowest value was at or below this: Garmin's manuals split
-the range 0-100 into four bands of reserve energy, 0-25 low, 26-50 medium, 51-75 high and
-76-100 very high (Garmin Venu owner's manual, "Body Battery")."""
+"""The top of Garmin's low band of Body Battery: Garmin's manuals split the range 0-100 into four
+bands of reserve energy, 0-25 low, 26-50 medium, 51-75 high and 76-100 very high (Garmin Venu
+owner's manual, "Body Battery"). Shown as ``in_low_band``, not judged."""
 
 TRAINING, REST = "training", "rest"
 UP, DOWN, BOTH, FIXED = "up", "down", "both", "fixed"
@@ -108,6 +119,23 @@ MEASURES: tuple[Measure, ...] = (
 """The measures judged, in output order. ``active_time_min`` is ``active_min`` plus
 ``highly_active_min`` (Garmin's two buckets of time on the move); the others are columns of
 ``daily_activity``."""
+
+ACTIVITY_TOTALS = frozenset(
+    {
+        "steps",
+        "active_time_min",
+        "active_min",
+        "highly_active_min",
+        "sedentary_min",
+        "intensity_min",
+        "moderate_intensity_min",
+        "vigorous_intensity_min",
+        "floors_up",
+        "active_kcal",
+    }
+)
+"""The day's activity totals: on a training day the sessions are in them, so they are shown but
+not judged there."""
 
 NOTE = "facts about the day against the athlete's usual day of the same kind, not their causes"
 
@@ -203,15 +231,17 @@ def judged(
     digits: int = 0,
     partial: bool = False,
     changes: str = FIXED,
+    judge: bool = True,
 ) -> dict[str, Any]:
-    """``value`` against the comparison days' values (see the module docstring)."""
+    """``value`` against the comparison days' values (see the module docstring); with
+    ``judge=False`` only the median and the range, never high or low."""
     xs = sorted(x for x in (_finite(h) for h in history) if x is not None)
     enough = len(xs) >= MIN_DAYS
     median = percentile(xs, 0.5)
     p10 = percentile(xs, LOW_Q) if enough else None
     p90 = percentile(xs, HIGH_Q) if enough else None
     high = low = None
-    if value is not None and p10 is not None and p90 is not None and median is not None:
+    if judge and value is not None and p10 is not None and p90 is not None and median is not None:
         high = value >= p90 and value > median
         low = value <= p10 and value < median
         if partial and changes in (UP, BOTH):
@@ -252,6 +282,7 @@ def steps_outside(
 
 
 def body_battery(v: Mapping[str, float | None]) -> dict[str, Any]:
+    """The day's Body Battery; ``in_low_band``: the lowest value in Garmin's low band."""
     low = v["bb_low"]
     return {
         "at_wake": rc.rounded(v["bb_at_wake"], 0),
@@ -259,7 +290,7 @@ def body_battery(v: Mapping[str, float | None]) -> dict[str, Any]:
         "low": rc.rounded(low, 0),
         "charged": rc.rounded(v["bb_charged"], 0),
         "drained": rc.rounded(v["bb_drained"], 0),
-        "ran_low": low <= BB_LOW if low is not None else None,
+        "in_low_band": low <= BB_LOW if low is not None else None,
     }
 
 
@@ -277,21 +308,31 @@ def evaluate(
     is_partial = day in partial
     first = day - timedelta(days=NORMAL_DAYS)
     compared = [
-        values(rows[d])
+        d
         for d in rc.date_range(first, day - timedelta(days=1))
         if d in rows and d not in partial and kind_of(sessions.get(d)) == kind
     ]
+    training = kind == TRAINING
     measures = {
         m.key: judged(
             own[m.key],
-            (c[m.key] for c in compared),
+            (values(rows[d])[m.key] for d in compared),
             digits=m.digits,
             partial=is_partial,
             changes=m.changes,
+            judge=not (training and m.key in ACTIVITY_TOTALS),
         )
         for m in MEASURES
     }
     inside, outside, why = steps_outside(own["steps"], todays)
+    outside_judged = None
+    if training:
+        outside_judged = judged(
+            outside,
+            (steps_outside(values(rows[d])["steps"], sessions[d])[1] for d in compared),
+            partial=is_partial,
+            changes=UP,
+        )
     out: dict[str, Any] = {
         "date": day,
         "weekday": day.strftime("%a"),
@@ -303,21 +344,42 @@ def evaluate(
             "kind": kind,
             "from": first,
             "to": day - timedelta(days=1),
-            "days": sum(1 for c in compared if any(v is not None for v in c.values())),
+            "days": sum(1 for d in compared if has_data(rows[d])),
         },
         "measures": measures,
         "step_goal": rc.rounded(_finite((rows.get(day) or {}).get("step_goal")), 0),
         "steps_in_sessions": inside,
         "steps_outside_sessions": outside,
         "steps_outside_note": why,
+        "steps_outside_judged": outside_judged,
+        "activity_note": activity_note(kind, outside, why),
         "body_battery": body_battery(own),
         "flags": [
-            f"{key} {word}" for key, j in measures.items() for word in ("high", "low") if j[word]
+            f"{key} {word}"
+            for key, j in [*measures.items(), ("steps_outside_sessions", outside_judged)]
+            if j is not None
+            for word in ("high", "low")
+            if j[word]
         ],
     }
     out["labels"] = labels(out)
     out["findings"] = findings(out)
     return out
+
+
+def activity_note(kind: str, outside: int | None, why: str | None) -> str:
+    """How the day's activity is judged, in words."""
+    if kind == REST:
+        return "a rest day: the day's totals are judged against the rest days"
+    if outside is not None:
+        return (
+            "a training day: the totals include the sessions and are not judged; the steps"
+            " outside the sessions are judged against the training days"
+        )
+    return (
+        "a training day without steps outside the sessions"
+        f" ({why or 'not known'}): its activity is not judged"
+    )
 
 
 def _any(flags: Iterable[bool | None]) -> bool | None:
@@ -327,13 +389,13 @@ def _any(flags: Iterable[bool | None]) -> bool | None:
 
 
 def unusually_active(result: Mapping[str, Any]) -> bool | None:
+    """A rest day: steps or active time high. A training day: the steps outside the sessions
+    high (None when they cannot be computed)."""
+    if result["kind"] == TRAINING:
+        judged_outside = result["steps_outside_judged"]
+        return judged_outside["high"] if judged_outside else None
     m = result["measures"]
     return _any([m["steps"]["high"], m["active_time_min"]["high"]])
-
-
-def quiet(result: Mapping[str, Any]) -> bool | None:
-    m = result["measures"]
-    return _any([m["steps"]["low"], m["active_time_min"]["low"]])
 
 
 def stressful(result: Mapping[str, Any]) -> bool | None:
@@ -342,17 +404,14 @@ def stressful(result: Mapping[str, Any]) -> bool | None:
 
 
 def labels(result: Mapping[str, Any]) -> list[str]:
-    """Short words for what stood out: ``active``, ``quiet``, ``stressful``, ``BB ran low``."""
+    """Short words for what stood out: ``active`` (on a training day: besides the sessions),
+    ``stressful``, ``BB low`` (lower than usual)."""
     out = []
     if unusually_active(result):
         out.append("active")
-    elif quiet(result):
-        out.append("quiet")
     if stressful(result):
         out.append("stressful")
-    if result["body_battery"]["ran_low"]:
-        out.append("BB ran low")
-    elif result["measures"]["bb_low"]["low"]:
+    if result["measures"]["bb_low"]["low"]:
         out.append("BB low")
     return out
 
@@ -391,19 +450,21 @@ def findings(result: Mapping[str, Any]) -> list[str]:
             return None
         return f"{show(j['value'])}{unit} (usual {show(j['median'])})"
 
-    if unusually_active(result):
+    if unusually_active(result) and kind == TRAINING:
+        j = result["steps_outside_judged"]
+        one = len(result["sessions"]) == 1
+        out.append(
+            f"an unusually active day besides the {'session' if one else 'sessions'}:"
+            f" {steps_text(j['value'])} steps outside {'it' if one else 'them'}"
+            f" (usual {steps_text(j['median'])})"
+        )
+    elif unusually_active(result):
         parts = [
             part("steps", steps_text, " steps"),
             part("active_time_min", minutes_text, " active"),
             part("intensity_min", _number, " intensity minutes"),
         ]
         out.append(f"an unusually active {kind} day: " + ", ".join(p for p in parts if p))
-    elif quiet(result):
-        parts = [
-            part("steps", steps_text, " steps", "low"),
-            part("active_time_min", minutes_text, " active", "low"),
-        ]
-        out.append(f"a quiet {kind} day: " + ", ".join(p for p in parts if p))
     if stressful(result):
         parts = [
             part("stress_high_min", _number, " min high stress"),
@@ -411,13 +472,11 @@ def findings(result: Mapping[str, Any]) -> list[str]:
         ]
         out.append("a stressful day: " + ", ".join(p for p in parts if p))
     bb, low = result["body_battery"], m["bb_low"]
-    if bb["ran_low"]:
-        usual = f" (usual lowest {_number(low['median'])})" if low["p10"] is not None else ""
-        out.append(f"Body Battery ran low: {_number(bb['low'])} at its lowest{usual}")
-    elif low["low"]:
+    if low["low"]:
+        band = f", in Garmin's low band ({BB_LOW} or less)" if bb["in_low_band"] else ""
         out.append(
             f"Body Battery lower than usual: {_number(bb['low'])} at its lowest"
-            f" (usual {_number(low['median'])})"
+            f" (usual {_number(low['median'])}){band}"
         )
     wake = m["bb_at_wake"]
     if wake["low"]:
@@ -437,7 +496,7 @@ def constants() -> dict[str, Any]:
         "min_days": MIN_DAYS,
         "low_quantile": LOW_Q,
         "high_quantile": HIGH_Q,
-        "bb_low": BB_LOW,
+        "bb_low_band": BB_LOW,
     }
 
 
@@ -480,16 +539,23 @@ def night_fact(result: Mapping[str, Any]) -> dict[str, Any] | None:
         j = m[key]
         return {"value": j["value"], "median": j["median"], "n": j["n"]}
 
+    outside = result["steps_outside_judged"]
     return {
         "date": result["date"],
         "kind": result["kind"],
         "partial": result["partial"],
         "steps": pair("steps"),
+        "steps_outside_sessions": (
+            {"value": outside["value"], "median": outside["median"], "n": outside["n"]}
+            if outside
+            else None
+        ),
         "active_time_min": pair("active_time_min"),
         "stress_high_min": pair("stress_high_min"),
         "bb_low": pair("bb_low"),
         "unusually_active": unusually_active(result),
         "high_stress": m["stress_high_min"]["high"],
-        "bb_ran_low": result["body_battery"]["ran_low"],
+        "bb_lower_than_usual": m["bb_low"]["low"],
+        "bb_in_low_band": result["body_battery"]["in_low_band"],
         "findings": result["findings"],
     }
