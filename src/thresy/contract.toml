@@ -87,6 +87,9 @@ views = [
     "garmin_thresholds",         # lactate threshold heart rate and speed, running and cycling FTP, by date
     "garmin_weather",            # activity weather: air temperature (and in °C), dew point, humidity, wind; no position
     "body_weight",               # Garmin weigh-ins: the last of each day in kg (personal)
+    # Added after 0.4.0 (migration 0014): Garmin's daily summary from wellness_daily.raw_stats as
+    # columns, one row per calendar day (= wake_date); no raw JSONB. Health data, like wellness.
+    "daily_activity", # steps, active and intensity minutes, floors, active kcal, stress level and minutes per band, Body Battery
 ]
 # Underlying tables (dashboards should prefer the views above where available).
 tables = [
@@ -347,6 +350,38 @@ body_weight = [
     "weight_kg",
     "source_type",
     "fetched_at",
+]
+# Migration 0014, every column in order. `day` is the calendar day whose Garmin daily summary
+# the row holds: wellness_daily's row with wake_date = day (the night to that day shares the
+# row). Like `wellness` it is health data: steps, active time and Garmin's stress level and
+# Body Battery, which Garmin derives from heart rate variability. Negative values (Garmin's "no
+# data") and missing keys are NULL; today's row is partial. *_min are minutes; active_min
+# excludes highly_active_min; intensity_min = moderate + 2 x vigorous (Garmin's weekly-goal
+# count); stress_*_min are the minutes in Garmin's bands rest, low, medium, high; bb_* are Body
+# Battery values 0-100 (at wake, highest, lowest, charged, drained).
+daily_activity = [
+    "day",
+    "steps",
+    "step_goal",
+    "active_min",
+    "highly_active_min",
+    "sedentary_min",
+    "moderate_intensity_min",
+    "vigorous_intensity_min",
+    "intensity_min",
+    "floors_up",
+    "active_kcal",
+    "stress_avg",
+    "stress_max",
+    "stress_rest_min",
+    "stress_low_min",
+    "stress_medium_min",
+    "stress_high_min",
+    "bb_at_wake",
+    "bb_high",
+    "bb_low",
+    "bb_charged",
+    "bb_drained",
 ]
 
 [commands]
