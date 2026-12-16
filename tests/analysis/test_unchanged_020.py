@@ -5,7 +5,9 @@ history below: text output byte for byte, and the JSON output. This test runs th
 with the current code and compares. Text must be identical. JSON must hold every key and value
 of 0.2.0 (in lists the same items in the same order); the only keys it may add are
 :data:`NEW_KEYS`, the additive keys of 0.3.0 for sessions logged without a watch
-(``coach manual``) and the sport of planned workouts.
+(``coach manual``) and the sport of planned workouts, and the night context's ``day`` (the
+evening's day, added after 0.4.0; its text line shows only when the night is below normal, which
+no night of this history is).
 
 One change is deliberate (:data:`CHANGED_ON_PURPOSE`), the CHANGELOG entry under
 "[Unreleased]", "Changed": "`coach analysis readiness --json`: `garmin_readiness` replaces
@@ -57,9 +59,10 @@ NEW_KEYS = frozenset(
         "rpe",
         "hard_rpe",
         "sport",
+        "day",
     }
 )
-"""Keys 0.3.0 may add to an object of 0.2.0's JSON."""
+"""Keys 0.3.0 and later may add to an object of 0.2.0's JSON."""
 CHANGED_ON_PURPOSE: dict[str, dict[str, Any]] = {
     "readiness": {
         "json": frozenset(
