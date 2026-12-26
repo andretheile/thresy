@@ -30,6 +30,9 @@ through an unofficial community library, which can stop working at any time.
 - **Sync** polls Garmin without any LLM involvement and records events such as "new activity"
   or "sleep arrived". Garmin's further feeds (training status, readiness, body battery, zones,
   splits, ...) are stored raw, without identity fields ([docs/sync.md](docs/sync.md)).
+- **Apple Health**: an athlete with an Apple Watch instead of a Garmin has the iPhone app Health
+  Auto Export send steps, nights and workouts, and `coach import apple-health` stores them beside
+  or in place of Garmin's ([docs/apple-health.md](docs/apple-health.md)).
 - **Evaluations**: `coach analysis catalog` lists the tested evaluations, grouped into session,
   recovery, load and fitness, with the question each answers; the coach looks one up before it
   writes SQL or a script. Each sport is shown in its own units: pace per km for runs and hikes

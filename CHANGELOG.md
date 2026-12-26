@@ -7,6 +7,16 @@ change behaviour).
 
 ## [Unreleased]
 
+### Added
+
+- `coach import apple-health FILE...|-`: Apple Health data for an athlete with an Apple Watch, from the JSON that the iPhone app Health Auto Export sends or saves. Steps, resting heart rate, active energy and floors, nights with their stages, and workouts go into the tables and views of Garmin's data (activities with `source` `apple_health`); the new table `apple_health_daily` (migration 0015) has all daily numbers, among them distance, exercise minutes, HRV as SDNN, blood oxygen, VO2max and weight. Exports may repeat and overlap; Garmin's nights, summaries and activities are never touched; the current night and new workouts raise the sync's events. Cycle, medication, nutrition and similar data, device names and workout routes in an export are not read. Not yet run with a real iPhone. docs/apple-health.md.
+- `contract.toml`: the command `import_apple_health` and the table `apple_health_daily`, both additive.
+- Workspace: AGENTS.md names `apple_health_daily` and warns that Apple's SDNN is not Garmin's rMSSD.
+
+### Upgrade notes
+
+- Run `coach db migrate` (migration 0015: the table `apple_health_daily`) and `coach workspace init` (the updated AGENTS.md).
+
 ## [0.5.0] - 2026-12-16
 
 How active and how stressful a day was, each value against the athlete's usual day of the same
