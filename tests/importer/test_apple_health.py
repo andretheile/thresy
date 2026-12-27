@@ -217,6 +217,37 @@ def test_single_segments_become_the_night_with_its_stages() -> None:
     assert [level["activityLevel"] for level in night["sleepLevels"]] == [1, 0, 3, 2]
 
 
+def test_the_lines_of_a_shortcut_on_a_german_iphone() -> None:
+    lines = """type|start|end|value|unit|source
+steps|2030-01-07T00:00:00+01:00|2030-01-08T00:00:00+01:00|8123|count|
+distance|2030-01-07T00:00:00+01:00|2030-01-08T00:00:00+01:00|6,25|km|
+active_energy|2030-01-07T00:00:00+01:00|2030-01-08T00:00:00+01:00|1046|kJ|
+heart_rate_variability|2030-01-07T00:00:00+01:00|2030-01-08T00:00:00+01:00|41.5|ms|
+sleep|2030-01-07T23:00:00+01:00|2030-01-08T01:00:00+01:00|Kern||Watch | mine
+sleep|2030-01-08T01:00:00+01:00|2030-01-08T02:00:00+01:00|Tief||Watch | mine
+sleep|2030-01-08T02:00:00+01:00|2030-01-08T02:10:00+01:00|Wach||Watch | mine
+sleep|2030-01-08T02:10:00+01:00|2030-01-08T04:10:00+01:00|REM||Watch | mine
+sleep|2030-01-07T22:00:00+01:00|2030-01-08T07:00:00+01:00|Im Bett||Phone
+sleep|2030-01-07T22:00:00+01:00|2030-01-08T07:00:00+01:00|Schlafend||Phone
+sleep|2030-01-07T22:00:00+01:00|2030-01-08T07:00:00+01:00|||Phone
+caffeine|2030-01-07T08:00:00+01:00|2030-01-07T08:00:00+01:00|95|mg|
+not a line
+"""
+    parsed = health.parse({"shortcut": "health", "version": "1", "samples": lines}, ZONE)
+    assert parsed.days == {
+        MONDAY: {
+            "steps": 8123,
+            "distance_m": 6250,
+            "active_kcal": 250,
+            "hrv_sdnn_ms": 41.5,
+        }
+    }
+    dto = parsed.nights[TUESDAY]["dailySleepDTO"]
+    assert dto["sleepTimeSeconds"] == 5 * 3600
+    assert (dto["deepSleepSeconds"], dto["awakeSleepSeconds"]) == (3600, 600)
+    assert (parsed.ignored_metrics, parsed.unusable) == (1, 2)
+
+
 @pytest.mark.parametrize(
     ("name", "key", "sport"),
     [

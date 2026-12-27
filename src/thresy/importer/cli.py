@@ -112,16 +112,17 @@ def legacy(
 def apple_health(
     files: Annotated[
         list[Path],
-        typer.Argument(help="JSON files of the iPhone app Health Auto Export; - reads stdin."),
+        typer.Argument(help="JSON files that an iPhone app or shortcut made; - reads stdin."),
     ],
     json_out: JsonOption = False,
 ) -> None:
     """Import Apple Health data: daily numbers, nights and workouts.
 
-    Reads what the iPhone app Health Auto Export sends or saves (one export, or a list of
-    them); nothing is stored unless every file can be read. Safe to repeat: a day, night or
-    workout sent again updates its own row, and data from Garmin is never touched. Raises
-    sleep_arrived and new_activity for the current night and new workouts, like the sync.
+    Reads what the iPhone app Health Auto Export or a shortcut sends or saves (one export, or
+    a list of them); nothing is stored unless every file can be read. Safe to repeat: a day,
+    night or workout sent again updates its own row, and data from Garmin is never touched.
+    Raises sleep_arrived and new_activity for the current night and new workouts, like the
+    sync.
     Setting up the iPhone: docs/apple-health.md.
     """
     import dataclasses

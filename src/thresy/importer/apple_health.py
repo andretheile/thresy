@@ -1,8 +1,9 @@
-"""Apple Health data, as the iPhone app Health Auto Export sends it (docs/apple-health.md).
+"""Apple Health data, as an app or a shortcut on the iPhone sends it (docs/apple-health.md).
 
-Apple Health has no server to ask: the data leaves the phone only when an app on it sends them.
-:func:`parse` reads the JSON of Health Auto Export (its export versions 1 and 2), :func:`store`
-writes it. The app sends the same days again and again, so every rule here is made for repeats:
+Apple Health has no server to ask: the data leaves the phone only when something on it sends them.
+:func:`parse` reads the JSON of the app Health Auto Export (its export versions 1 and 2) and the
+lines of an iPhone Shortcut, :func:`store` writes it. The same days are sent again and again, so
+every rule here is made for repeats:
 
 * **Days.** A metric's points are combined per local day of the phone: totals added up, resting
   heart rate and the like averaged, weight and VO2max the last one. Totals never decrease (a
@@ -53,7 +54,7 @@ SLEEP_GAP = timedelta(hours=2)
 
 
 class PayloadError(ValueError):
-    """The input is not an export of Health Auto Export."""
+    """The input is not an export of Health Auto Export, nor what a shortcut sends."""
 
 
 # Units ----------------------------------------------------------------------------------------
@@ -100,6 +101,7 @@ METRICS: dict[str, Metric] = {
 ALIASES = {
     "active_energy_burned": "active_energy",
     "body_mass": "weight_body_mass",
+    "distance": "walking_running_distance",
     "exercise_time": "apple_exercise_time",
     "heart_rate_variability_sdnn": "heart_rate_variability",
     "oxygen_saturation": "blood_oxygen_saturation",
@@ -113,9 +115,11 @@ TOTALS = frozenset(m.column for m in METRICS.values() if m.combine == "sum")
 
 
 def _number(value: Any) -> float | None:
-    """A finite number, also when it was sent as text (an iPhone Shortcut may do that)."""
+    """A finite number, also as the text a shortcut makes of it: ``52,5`` on a German iPhone."""
     if isinstance(value, bool) or not isinstance(value, int | float | str):
         return None
+    if isinstance(value, str) and "." not in value:
+        value = value.replace(",", ".")
     try:
         number = float(value)
     except ValueError:
@@ -196,15 +200,17 @@ def _objects(value: Any) -> list[Mapping[str, Any]]:
 def parse(payload: Any, zone: ZoneInfo) -> Parsed:
     """Read one export. ``zone`` is for times sent without an offset. Raises
     :class:`PayloadError` when ``payload`` is something else."""
+    out = Parsed()
+    if isinstance(payload, Mapping) and isinstance(payload.get("samples"), str):
+        payload = {"metrics": _metrics_of_lines(payload["samples"], out)}
     data = payload.get("data", payload) if isinstance(payload, Mapping) else None
     if not isinstance(data, Mapping) or not any(
         isinstance(data.get(part), list) for part in ("metrics", "workouts")
     ):
         raise PayloadError(
             'not an export of Health Auto Export: expected {"data": {"metrics": [...],'
-            ' "workouts": [...]}}'
+            ' "workouts": [...]}}, or {"samples": "..."} from a shortcut'
         )
-    out = Parsed()
     for metric in _objects(data.get("metrics")):
         name = str(metric.get("name") or "").strip().lower()
         known = METRICS.get(ALIASES.get(name, name))
@@ -221,6 +227,30 @@ def parse(payload: Any, zone: ZoneInfo) -> Parsed:
         else:
             out.workouts.append(summary)
     return out
+
+
+LINE = ("type", "start", "end", "value", "unit", "source")
+"""What a line of a shortcut holds, separated by ``|``. The source is last: its name is free."""
+
+
+def _metrics_of_lines(samples: str, out: Parsed) -> list[dict[str, Any]]:
+    """The metrics in a shortcut's lines, one line a sample, as Health Auto Export has them."""
+    metrics: dict[tuple[str, str], dict[str, Any]] = {}
+    for text in samples.splitlines():
+        parts = tuple(part.strip() for part in text.split("|", len(LINE) - 1))
+        if parts == LINE or not text.strip():
+            continue
+        if len(parts) != len(LINE):
+            out.unusable += 1
+            continue
+        line = dict(zip(LINE, parts, strict=True))
+        name = "sleep_analysis" if line["type"] == "sleep" else line["type"]
+        metric = metrics.setdefault(
+            (name, line["unit"]), {"name": name, "units": line["unit"], "data": []}
+        )
+        point = {"date": line["start"], "qty": line["value"]}
+        metric["data"].append(line if name == "sleep_analysis" else point)
+    return list(metrics.values())
 
 
 def _parse_metric(out: Parsed, metric: Metric, sent: Mapping[str, Any], zone: ZoneInfo) -> None:
@@ -250,7 +280,23 @@ def _parse_metric(out: Parsed, metric: Metric, sent: Mapping[str, Any], zone: Zo
 
 # Apple's stages -> Garmin's activityLevel (store.SLEEP_STAGES); core sleep is light sleep.
 # "asleep" and "unspecified" (a phone or an older watch) are sleep without a known stage.
-_LEVELS = {"deep": 0, "core": 1, "rem": 2, "awake": 3, "asleep": None, "unspecified": None}
+_LEVELS = {"deep": 0, "core": 1, "rem": 2, "awake": 3, "asleep": None}
+
+# A shortcut sends the stage in the language of the phone. The first match wins: "Kernschlaf" is
+# core sleep, and "Schlaf" alone is sleep.
+_STAGES = (
+    ("deep", ("deep", "tief")),
+    ("core", ("core", "kern")),
+    ("rem", ("rem",)),
+    ("awake", ("awake", "wach")),
+    ("in bed", ("bed", "bett")),
+    ("asleep", ("asleep", "unspecified", "schlaf")),
+)
+
+
+def _stage(value: Any) -> str | None:
+    said = str(value).casefold()
+    return next((s for s, words in _STAGES if any(word in said for word in words)), None)
 
 
 def _parse_sleep(out: Parsed, sent: Mapping[str, Any], zone: ZoneInfo) -> None:
@@ -326,12 +372,12 @@ def _nights_of_segments(
     by_source: dict[str, list[tuple[datetime, datetime, str]]] = defaultdict(list)
     unusable: list[dict[str, Any] | None] = []
     for point in points:
-        stage = str(point["value"]).strip().lower()
+        stage = _stage(point["value"])
         start = _time(point.get("startDate") or point.get("start"), zone)
         end = _time(point.get("endDate") or point.get("end"), zone)
         if stage == "in bed":
             continue
-        if stage not in _LEVELS or start is None or end is None or end <= start:
+        if stage is None or start is None or end is None or end <= start:
             unusable.append(None)
             continue
         by_source[str(point.get("source"))].append((start, end, stage))

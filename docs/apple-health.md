@@ -4,7 +4,7 @@
 resting heart rate, workouts and more. It is for an athlete without a Garmin watch, and also works
 beside one.
 
-Apple Health has no server that Thresy could ask. The data stay on the iPhone until an app there
+Apple Health has no server that Thresy could ask. The data stay on the iPhone until something there
 sends them, so this is an import and not a sync: the app
 [Health Auto Export](https://apps.apple.com/app/id1115567069) reads Apple Health and sends or saves
 JSON, and the command stores it. The app is not part of Thresy and not affiliated with it. Exports
@@ -54,6 +54,18 @@ Anything that sends the same shape works, such as an iPhone Shortcut. The least 
 
 A `date` may have a time and an offset (`2030-01-07 08:00:00 +0100`). Without an offset it is taken in
 `COACH_TZ`.
+
+A shortcut makes lines more easily than nested JSON, so one text with a line for each sample is read too:
+
+```json
+{"samples": "steps|2030-01-07T00:00:00+01:00|2030-01-08T00:00:00+01:00|8123|count|\nsleep|..."}
+```
+
+A line is `type|start|end|value|unit|source`. The type is a name as above or `sleep`, whose value is the
+stage as the iPhone shows it (`Core`, `REM`, `Deep`, `Awake`; English or German). A number may have a
+decimal comma. Let the shortcut's **Find Health Samples** group by day for everything but sleep: Health
+then counts a step once that both the phone and the watch have seen. Shortcuts has no action that reads
+workouts, so they need the app.
 
 ## What is stored
 
