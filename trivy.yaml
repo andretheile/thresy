@@ -1,0 +1,19 @@
+# How strict Trivy is for `sh docker/scan.sh`. A finding that is wrong or does not matter here gets
+# an exception of its own in .trivyignore.yaml, with the reason and an end, never a lower
+# strictness for all.
+exit-code: 1
+severity: [HIGH, CRITICAL]
+vulnerability:
+  # Without a fix there is nothing to do yet.
+  ignore-unfixed: true
+scan:
+  # Known holes in packages, secrets in files, mistakes in Dockerfiles.
+  scanners: [vuln, secret, misconfig]
+  # On a developer's computer these hold private data, real credentials and other checkouts; git
+  # ignores them too. Only those at the root: /app/.venv in the image is what runs there.
+  skip-dirs: [.venv, .claude, legacy, private, secrets, .garminconnect, .garmin_token, .git]
+  # Trivy takes the last ones for Dockerfiles because of their names.
+  skip-files: [.env, garmin_tokens.json, "docker/*.dockerignore"]
+  disable-telemetry: true
+  skip-version-check: true
+ignorefile: .trivyignore.yaml

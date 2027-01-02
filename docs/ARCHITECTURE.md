@@ -28,7 +28,7 @@ Code, comments and docs are in English. The language the coach speaks is a deplo
 
 | Component | Package | Role |
 |---|---|---|
-| Core | `thresy.config`, `thresy.db`, `thresy.migrate`, `thresy.sports`, `thresy.fit`, `thresy.store`, `thresy.reparse` | Settings, connections, migrations, sport families, FIT parsing, upserts, re-reading stored FIT files |
+| Core | `thresy.config`, `thresy.db`, `thresy.migrate`, `thresy.migrations`, `thresy.sports`, `thresy.fit`, `thresy.store`, `thresy.reparse` | Settings, connections, migrations (the runner and the SQL files), sport families, FIT parsing, upserts, re-reading stored FIT files |
 | Legacy import | `thresy.importer` | One-off import of `legacy/` into Postgres |
 | Garmin sync | `thresy.garmin`, `thresy.sync` | Auth, polling, wellness and activity ingest, events |
 | Analysis | `thresy.analysis`, `thresy.catalog` | Evaluations in one command module per catalog group (`thresy.analysis.commands`), the catalog of evaluations, thresholds and zones, segments, intervals, plots |
@@ -38,6 +38,7 @@ Code, comments and docs are in English. The language the coach speaks is a deplo
 | Tools | `thresy.tools` | Weather, calendar, routes, `coach send`, the plan, sessions logged by hand (`coach manual`), lists of changes from a host (`coach apply`; docs/hosted.md) |
 | Hangboard | `thresy.hangboard` | Hangboards as package data, a load factor and an approximate climbing grade per grip, finger-strength test conversion (`coach hangboard boards`, `board`, `grips`: read-only, no database); the athlete's side: their boards and logged hangs (`hangboard_boards`, `hangboard_sets`), S20 history and per-grip calibration computed from them, the plan generator writing planned workouts of kind `hangboard` (`coach hangboard my-board`, `test`, `log`, `plan`, `list`, `delete`, `coach analysis finger-strength`; docs/hangboard.md) |
 | Web | `thresy.web` | Read-only dashboard for the athlete in a browser, behind a login (optional service) |
+| Backup | `thresy.backup` | Postgres dump, FIT files and the coach's memory to a directory or a bucket, encrypted if wanted; restore checks (`coach backup`; docs/backup.md) |
 | Coach workspace | `thresy.workspace` (template in `src/thresy/workspace/template/`) | Template of the directory the agent runs in (`AGENTS.md`, playbooks, memory skeleton), shipped as package data; `coach workspace init` |
 
 ## Repository layout
@@ -622,4 +623,5 @@ Rules the agent follows, stated in `AGENTS.md`: its final reply is the chat mess
 - The development Mac has about 6 GB of free disk. Do not build the app image locally, do not pull large images, and do not run the full legacy import locally (use `--limit`).
 - Every package ships tests, and `uv run ruff check` and `uv run pytest` pass before you report.
 - CI (`.github/workflows/ci.yml`, owned by the foundation package) runs lint, the whole suite, the Linux-only isolation and backup tests and an image build on every push and pull request. It uses no secrets and must never reach Garmin, Telegram or a model provider.
+- Security checks (`.github/workflows/security.yml`) run beside CI on pull requests to `main` and every week, and do not block a merge: Trivy over the repository and the image (`docker/scan.sh`), pip-audit over `uv.lock`. A finding that does not matter here gets an exception of its own with its reason in `.trivyignore.yaml`.
 - Report honestly: what you verified by running it, what you could not verify, and every deviation from this document.
