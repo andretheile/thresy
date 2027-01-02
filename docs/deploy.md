@@ -95,7 +95,7 @@ by default:
 | `COACH_LIFESTYLE_TRACKING` | `lifestyle_logging` (alcohol, caffeine and other entries), `nutrition_food_log`, `hydration` (water intake) and `glucose`. The coach may also log what the athlete tells it about an evening (alcohol, a late meal, ...) in `lifestyle_log`, with the athlete's agreement. |
 
 Garmin has the data only if the athlete logs it in Garmin Connect (or wears a glucose sensor).
-With a setting on, the agent reads what is stored to answer and to put her numbers into
+With a setting on, the agent reads what is stored to answer and to put the numbers into
 context, so it reaches the model provider like every other number in a run. With it off, none
 of it is fetched, the user settings are stored without their cycle-tracking part, the cycle
 and lifestyle commands say that tracking is off and store nothing, and naming one of these
@@ -112,7 +112,9 @@ docker compose run --rm sync coach sync forget lifestyle_logging nutrition_food_
 
 What the coach logged itself stays in `cycle_log` and `lifestyle_log`; delete it with
 `coach athlete cycle delete ID` and `coach athlete log delete ID` while tracking is still on,
-or all of it with SQL as the database owner (`DELETE FROM lifestyle_log`).
+or all of it with SQL as the database owner (`DELETE FROM lifestyle_log`). Entries made through
+`coach apply` (only inside a host, docs/hosted.md) also leave the words of the command in
+`applied_changes`.
 
 Backups made before keep the data until the bucket's lifecycle rules delete them
 (docs/backup.md).
