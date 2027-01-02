@@ -313,16 +313,19 @@ def _write_cache(
             for e in efforts
         ]
         if rows:
+            insert = (
+                "INSERT INTO segment_efforts (segment_key, activity_id, "
+                + ", ".join(_EFFORT_COLS)
+                + ") VALUES (%(segment_key)s, %(activity_id)s, "
+                + ", ".join(f"%({c})s" for c in _EFFORT_COLS)
+                + ") ON CONFLICT (segment_key, activity_id, start_utc) DO UPDATE SET "
+                + ", ".join(f"{c} = EXCLUDED.{c}" for c in _EFFORT_COLS if c != "start_utc")
+            )
             with conn.cursor() as cur:
-                cur.executemany(
-                    "INSERT INTO segment_efforts (segment_key, activity_id, "
-                    + ", ".join(_EFFORT_COLS)
-                    + ") VALUES (%(segment_key)s, %(activity_id)s, "
-                    + ", ".join(f"%({c})s" for c in _EFFORT_COLS)
-                    + ") ON CONFLICT (segment_key, activity_id, start_utc) DO UPDATE SET "
-                    + ", ".join(f"{c} = EXCLUDED.{c}" for c in _EFFORT_COLS if c != "start_utc"),
-                    rows,
-                )
+                # The first on its own: where the connection may not write, executemany's pipeline
+                # would log a warning as it ends, which a reading command then prints.
+                cur.execute(insert, rows[0])
+                cur.executemany(insert, rows[1:])
 
 
 def segment_efforts(

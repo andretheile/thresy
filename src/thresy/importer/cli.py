@@ -1,7 +1,9 @@
-"""``coach import legacy``: the typer plugin of the importer."""
+"""``coach import legacy|apple-health``: the typer plugin of the importer."""
 
 from __future__ import annotations
 
+import json
+import sys
 from datetime import date
 from enum import StrEnum
 from pathlib import Path
@@ -104,3 +106,49 @@ def legacy(
     emit(summary.as_dict(), as_json=json_out, text=summary.text())
     if summary.errors:
         raise typer.Exit(1)
+
+
+@app.command("apple-health")
+def apple_health(
+    files: Annotated[
+        list[Path],
+        typer.Argument(help="JSON files that an iPhone app or shortcut made; - reads stdin."),
+    ],
+    json_out: JsonOption = False,
+) -> None:
+    """Import Apple Health data: daily numbers, nights and workouts.
+
+    Reads what the iPhone app Health Auto Export or a shortcut sends or saves (one export, or
+    a list of them); nothing is stored unless every file can be read. Safe to repeat: a day,
+    night or workout sent again updates its own row, and data from Garmin is never touched.
+    Raises sleep_arrived and new_activity for the current night and new workouts, like the
+    sync.
+    Setting up the iPhone: docs/apple-health.md.
+    """
+    import dataclasses
+
+    import psycopg
+
+    from thresy import db
+    from thresy.config import ConfigError, get_settings
+    from thresy.importer import apple_health as health
+
+    settings = get_settings()
+    exports = []
+    for file in files:
+        try:
+            raw = sys.stdin.buffer.read() if str(file) == "-" else file.read_bytes()
+            content = json.loads(raw)
+            for payload in content if isinstance(content, list) else [content]:
+                exports.append(health.parse(payload, settings.zone))
+        except (OSError, ValueError, RecursionError) as exc:
+            # Never quote the content: it is health data.
+            reason = str(exc) if isinstance(exc, OSError | health.PayloadError) else "not JSON"
+            name = "stdin" if str(file) == "-" else str(file)
+            raise fail(f"{name}: {reason}", as_json=json_out) from None
+    try:
+        with db.connect() as conn:
+            result = health.store(conn, exports, zone=settings.zone)
+    except (ConfigError, psycopg.Error) as exc:
+        raise fail(str(exc), as_json=json_out) from exc
+    emit(dataclasses.asdict(result), as_json=json_out, text=result.text())

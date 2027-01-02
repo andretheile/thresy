@@ -115,6 +115,7 @@ tables = [
     "cycle_log",        # period starts and ends the athlete reports (date, kind: period_start | period_end | none, note); written only while COACH_CYCLE_TRACKING is on (personal, special-category)
     "manual_sessions",  # sessions the watch did not record, as the athlete reported them (date, start_time, sport, kind, duration_s, distance_m, rpe 1-10, note); counted by the load evaluations, never in Garmin's training_load (personal)
     "lifestyle_log",    # what the athlete reports about an evening (date = the evening, kind: alcohol | late_meal | heavy_meal | caffeine_late | stress | travel | short_night_planned | other, amount, time, note); written only while COACH_LIFESTYLE_TRACKING is on (personal)
+    "apple_health_daily", # after 0.6.0 (migration 0016): Apple Health's numbers per calendar day (day, steps, distance_m, active_kcal, exercise_min, stand_hours, floors_up, resting_hr, hrv_sdnn_ms, spo2_pct, respiratory_rate, vo2max, weight_kg, body_fat_pct, updated_at); hrv_sdnn_ms is SDNN, not comparable with wellness.hrv_night_avg (personal)
     "planned_workouts", # the training plan (date, title, kind, sport, description, target jsonb, status: planned | done | skipped | moved, activity_id, manual_id); written by `coach plan` and `coach hangboard plan --save` (personal)
     "races",            # races and their results (date, name, distance_km, elev_m, location, start_time_local, priority, goal, status, result jsonb, activity_id, url, notes) (personal)
     "hangboard_boards", # the athlete's hangboards (board, label, is_default, note, removed_at)
@@ -442,6 +443,14 @@ backfill = ["coach", "sync", "backfill", "--since", "{since}", "--json"]
 backfill_timeout_s = 21600
 backfill_progress = "ndjson"
 
+# Stores Apple Health data as the iPhone app Health Auto Export sends them (after 0.6.0,
+# docs/apple-health.md): one export, or a JSON list of them, on stdin. No network, no sign-in, a
+# second at most for some days of data. Safe to repeat; data of Garmin stay as they are. Prints
+# {days, nights, new_activities, updated_activities, overlapping_workouts, ignored_metrics,
+# unusable, events}, or {error}: exit 1 when the input is no export, and then nothing is stored.
+import_apple_health = ["coach", "import", "apple-health", "-", "--json"]
+import_apple_health_stdin = "JSON of Health Auto Export: {\"data\": {\"metrics\": [...], \"workouts\": [...]}}, or a list of those"
+
 # Read-only status report from Postgres and token directory (makes no Garmin network calls).
 status = ["coach", "sync", "status", "--json"]
 
@@ -478,6 +487,7 @@ login_start = [0, 1, 2, 3, 75]
 login_code = [0, 1, 2, 3, 75]
 sync_once = [0, 1, 2, 4, 5, 75]
 backfill = [0, 1, 2, 3, 4, 5, 75]
+import_apple_health = [0, 1, 2]
 status = [0, 1, 2]
 apply = [0, 1, 2, 5]
 

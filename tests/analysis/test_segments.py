@@ -122,6 +122,16 @@ def test_agent_role_writes_the_cache_and_read_only_degrades(conn, test_db) -> No
     assert conn.execute("SELECT count(*) AS n FROM segment_efforts").fetchone()["n"] == 1
 
 
+@pytest.mark.db
+def test_a_cache_that_may_not_be_written_logs_nothing(ro_conn, caplog) -> None:
+    """The commands of a host's assistant print what is logged as a warning."""
+    effort = dict.fromkeys(sg._EFFORT_COLS)
+    for _ in range(3):  # whether the pipeline noticed was a matter of time
+        with pytest.raises(sg.WRITE_DENIED):
+            sg._write_cache(ro_conn, "hill", {i: [effort] for i in range(30)}, replace=False)
+    assert caplog.messages == []
+
+
 def test_pace_at_heart_rate_fit() -> None:
     rows = [
         {"avg_hr": hr, "pace_s_per_km": 600 - 2 * hr, "duration_s": 400.0}
