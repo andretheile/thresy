@@ -52,7 +52,7 @@ def build_transport(settings: Settings, bridge_settings: BridgeSettings) -> Tran
 
 
 def check_settings(settings: Settings) -> None:
-    app_url = settings.require_database_url()
+    app_url = settings.require_database_url(explicit=True)
     agent_url = settings.require_agent_database_url()
     if agent_url == app_url:
         raise ConfigError(
@@ -76,7 +76,7 @@ async def main() -> None:
     for warning in health.warnings:
         log.warning("runner %s: %s", runner.name, warning)
 
-    repo = Repo(settings.require_database_url())
+    repo = Repo(settings.require_database_url(explicit=True))
     await repo.open()
     bridge = Bridge(
         settings=settings,

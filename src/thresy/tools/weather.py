@@ -33,9 +33,8 @@ from datetime import date, datetime
 from typing import Any
 
 import httpx
-from pydantic_settings import BaseSettings
 
-from thresy.config import SETTINGS_CONFIG
+from thresy.config import CoachSettings
 
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
@@ -111,11 +110,9 @@ WARM_FROM_C = 25.0
 HOT_FROM_C = 30.0
 
 
-class WeatherSettings(BaseSettings):
+class WeatherSettings(CoachSettings):
     """``COACH_HOME_LOCATION``: where the athlete usually runs, as a place name
     (``Springfield`` or ``Springfield, Illinois``) or as ``lat,lon``."""
-
-    model_config = SETTINGS_CONFIG
 
     home_location: str | None = None
 

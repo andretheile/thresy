@@ -70,7 +70,7 @@ def run(
             secrets = require_secrets(ws)
             fixed = datetime.fromisoformat(now).replace(tzinfo=UTC) if now else None
             source, open_pool, close_pool = db_source_factory(
-                core.require_database_url(read_only=True), core.zone, now=fixed
+                core.require_database_url(read_only=True, explicit=True), core.zone, now=fixed
             )
             web = Web(
                 lang=lang,
