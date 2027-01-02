@@ -434,6 +434,18 @@ To upgrade only the agent CLI, change `AGENT_CLI_VERSION` in `.env`, then
 `docker compose build bridge && docker compose up -d`. The `migrate`, `sync` and `backup`
 services use the same image and are recreated as well.
 
+Security fixes for Debian, Python and Postgres arrive in the base images under the same tags, and
+no release of Thresy announces them. To take them in, rebuild with fresh base images now and then:
+
+```sh
+docker compose build --pull
+docker compose pull db
+docker compose up -d
+```
+
+`sh docker/scan.sh thresy-app:latest` lists the serious known holes an image has and for which a
+fix exists.
+
 **Upgrading from a version that wrote the Telegram bot token into the bridge's log.** Earlier
 versions logged one line per Telegram API call, with the request URL and so the bot token in
 it (`INFO httpx: HTTP Request: POST https://api.telegram.org/bot<token>/getUpdates ...`). A

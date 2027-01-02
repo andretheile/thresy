@@ -215,6 +215,11 @@ suite against the development Postgres, both scripts above, and a build of the a
 without an agent CLI (`AGENT_CLI=none`). It needs no secrets and downloads only images and
 packages; it never reaches Garmin, Telegram or a model provider.
 
+[.github/workflows/security.yml](.github/workflows/security.yml) looks for known holes in the
+packages and in the image, secrets in files and mistakes in the Dockerfiles, on pull requests and
+once a week. `sh docker/scan.sh` runs the same scan of the repository locally (needs Docker), and
+`sh docker/scan.sh thresy-app:latest` that of an image you built.
+
 ## Deployment
 
 [docs/deploy.md](docs/deploy.md) walks through a first deployment step by step. In short:

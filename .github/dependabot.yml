@@ -1,0 +1,37 @@
+# Newer versions of what others made, once a week, all of one kind in one pull request. CI says
+# whether they fit.
+#
+# Docker images are left out. docker/Dockerfile names its base images with ARG, which Dependabot
+# does not read yet (https://github.com/dependabot/dependabot-core/issues/2057). Little is lost:
+# python:3.13-slim-trixie and postgres:16-alpine get their fixes under the same tag, with every
+# fresh build or pull, and all Dependabot could offer is a new Python minor version or a new major
+# version of Postgres, which are decisions of their own. Raise uv by hand, in UV_IMAGE
+# (docker/Dockerfile) and in the workflows together.
+version: 2
+updates:
+  # The workflows name each action by its commit, because a tag can be moved to other code.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # Time for others to notice a release that was made with a stolen account.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # Only uv.lock changes, so what pyproject.toml asks for stays, above all the exact version of
+  # garminconnect: contract.toml describes the hosts that version talks to.
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    versioning-strategy: lockfile-only
+    allow:
+      - dependency-type: all # also the packages that come with others
+    cooldown:
+      default-days: 7
+    groups:
+      python:
+        patterns: ["*"]

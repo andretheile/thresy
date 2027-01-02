@@ -26,6 +26,7 @@ uv run ruff check                           # lint
 uv run ruff format                          # format (CI-style check: ruff format --check)
 sh docker/isolation-test.sh                 # agent user switch on Linux, in a throwaway image
 sh docker/backup-test.sh                    # backups with real pg_dump/pg_restore/age (needs the dev Postgres)
+sh docker/scan.sh                           # known holes, secrets, Dockerfile mistakes (Trivy; needs Docker)
 ```
 
 Tests create a fresh database per session on the dev Postgres and drop it afterwards
@@ -36,3 +37,10 @@ CI (`.github/workflows/ci.yml`) runs these same commands on every push to `main`
 request: lint and format check, `pytest` against the dev Postgres from `compose.dev.yml`, both
 `docker/*-test.sh` scripts, and a build of `docker/Dockerfile` with `AGENT_CLI=none`. To
 reproduce a CI failure, run the failing job's command locally.
+
+Security checks (`.github/workflows/security.yml`) run beside it on pull requests and every
+Monday: `docker/scan.sh` over the repository and over the built image, and pip-audit over
+`uv.lock`. They are not required for a merge, because a hole that became known today is no fault
+of today's change. Fix a finding with the smallest update that helps; one that is wrong or does
+not matter here gets its own line in `.trivyignore.yaml` with the reason. Dependabot
+(`.github/dependabot.yml`) proposes newer packages and actions once a week.

@@ -623,4 +623,5 @@ Rules the agent follows, stated in `AGENTS.md`: its final reply is the chat mess
 - The development Mac has about 6 GB of free disk. Do not build the app image locally, do not pull large images, and do not run the full legacy import locally (use `--limit`).
 - Every package ships tests, and `uv run ruff check` and `uv run pytest` pass before you report.
 - CI (`.github/workflows/ci.yml`, owned by the foundation package) runs lint, the whole suite, the Linux-only isolation and backup tests and an image build on every push and pull request. It uses no secrets and must never reach Garmin, Telegram or a model provider.
+- Security checks (`.github/workflows/security.yml`) run beside CI on pull requests to `main` and every week, and do not block a merge: Trivy over the repository and the image (`docker/scan.sh`), pip-audit over `uv.lock`. A finding that does not matter here gets an exception of its own with its reason in `.trivyignore.yaml`.
 - Report honestly: what you verified by running it, what you could not verify, and every deviation from this document.

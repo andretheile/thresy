@@ -1,0 +1,74 @@
+# Security: known holes in packages, secrets in files and mistakes in Dockerfiles, in the
+# repository and in the application image.
+#
+# It stands beside the required checks (ci.yml) and is not one of them: a hole that became known
+# today is no fault of today's pull request and must not stop it. The weekly run finds what
+# becomes known while nobody changes anything.
+#
+# Like ci.yml it needs no secrets, and every job runs commands a developer can run locally.
+name: Security
+
+on:
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 4 * * 1" # Mondays, 04:00 UTC
+  workflow_dispatch: # run it by hand on any branch (Actions tab, "Run workflow")
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  repository:
+    name: Repository (Trivy)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: docker/scan.sh
+        run: sh docker/scan.sh
+
+  packages:
+    name: Python packages (pip-audit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.12.0"
+          enable-cache: true
+      # Beside Trivy because it asks another source, reads the development groups too and reports
+      # every severity. `uvx pip-audit` alone would audit its own environment, not this project.
+      - name: pip-audit over uv.lock (all extras and groups)
+        run: >-
+          uv export --quiet --locked --all-extras --all-groups --no-emit-project
+          | uvx pip-audit==2.10.1 --requirement /dev/stdin --require-hashes --disable-pip
+
+  image:
+    name: Application image (Trivy)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # As the job "image" in ci.yml builds it.
+      - name: Build docker/Dockerfile
+        run: >-
+          docker build --progress=plain -f docker/Dockerfile
+          --build-arg AGENT_CLI=none -t thresy-app:ci .
+      - name: docker/scan.sh
+        run: sh docker/scan.sh thresy-app:ci
