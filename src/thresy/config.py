@@ -19,14 +19,20 @@ settings class that reuses the same configuration::
 
 Unknown ``COACH_*`` variables (in the environment or in ``.env``) are ignored, so each package
 can read its own without the others failing.
+
+**Inside a host** (docs/hosted.md) a command may get none of them. What a host gives every program
+then fills the gaps, and only the gaps, an explicit ``COACH_*`` value always wins: libpq's own
+variables (:data:`LIBPQ_SERVER_ENV`) for the database, :data:`HOST_TIME_ZONE_ENV` and
+:data:`HOST_LANGUAGE_ENV` for the time zone and the language.
 """
 
 from __future__ import annotations
 
 import os
+import re
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import SecretStr, ValidationInfo, field_validator, model_validator
@@ -44,6 +50,20 @@ SETTINGS_CONFIG = SettingsConfigDict(
     extra="ignore",  # other packages' COACH_* keys
     env_ignore_empty=True,  # `COACH_X=` (as copied from .env.example) means "not set"
 )
+
+LIBPQ_SERVER_ENV = ("PGHOST", "PGSERVICE")
+"""libpq's variables that name a server. With one of them set and no ``COACH_DATABASE_URL``, the
+commands connect with libpq's own settings (``PGHOST``, ``PGDATABASE``, ``PGOPTIONS``, ...)."""
+LIBPQ_URL = "postgresql://"
+"""A connection URL that says nothing, so that libpq takes everything from its variables."""
+HOST_TIME_ZONE_ENV = "BOARD_TIME_ZONE"
+HOST_LANGUAGE_ENV = "BOARD_LANGUAGE"
+_LANGUAGE_TAG = re.compile(r"[a-z]{2,3}(-[A-Za-z0-9]{1,8}){0,2}")
+
+
+def libpq_names_a_server() -> bool:
+    """Whether libpq's own variables say where the database is."""
+    return any(os.environ.get(name, "").strip() for name in LIBPQ_SERVER_ENV)
 
 
 def dotenv_disabled() -> bool:
@@ -74,6 +94,14 @@ class ConfigError(RuntimeError):
     """A required setting is missing or invalid."""
 
 
+def _is_time_zone(name: str) -> bool:
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        return False
+    return True
+
+
 class Settings(CoachSettings):
     """Deployment settings. Every field maps to ``COACH_<FIELD_NAME_IN_UPPER_CASE>``."""
 
@@ -98,10 +126,12 @@ class Settings(CoachSettings):
     """The coach workspace the agent runs in."""
 
     tz: str = "UTC"
-    """The athlete's IANA time zone, e.g. ``America/Chicago``."""
+    """The athlete's IANA time zone, e.g. ``America/Chicago``. Unset or empty: the host's
+    (``BOARD_TIME_ZONE``), else UTC."""
 
     language: str = "en"
-    """Language the coach speaks (an ISO 639-1 code such as ``en`` or ``de``)."""
+    """Language the coach speaks (an ISO 639-1 code such as ``en`` or ``de``). Unset or empty:
+    the host's (``BOARD_LANGUAGE``), else English."""
 
     name: str = "Thresy"
     """The name the coach uses for itself (``COACH_NAME``)."""
@@ -151,6 +181,25 @@ class Settings(CoachSettings):
 
     legacy_dir: Path | None = None
     """The old bot's export (``COACH_LEGACY_DIR``); used by the importer and parity tests."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _host_defaults(cls, data: Any) -> Any:
+        """The host's time zone and language where the settings name none."""
+        if not isinstance(data, dict):
+            return data
+        values = dict(data)
+        tz = os.environ.get(HOST_TIME_ZONE_ENV, "").strip()
+        if tz and not values.get("tz"):
+            if not _is_time_zone(tz):
+                raise ValueError(f"{HOST_TIME_ZONE_ENV}: unknown time zone {tz!r}")
+            values["tz"] = tz
+        language = os.environ.get(HOST_LANGUAGE_ENV, "").strip()
+        if language and not values.get("language"):
+            if not _LANGUAGE_TAG.fullmatch(language):
+                raise ValueError(f"{HOST_LANGUAGE_ENV}: {language!r} is no language code like en")
+            values["language"] = language
+        return values
 
     @field_validator("database_schema")
     @classmethod
@@ -220,10 +269,8 @@ class Settings(CoachSettings):
     @field_validator("tz")
     @classmethod
     def _check_tz(cls, value: str) -> str:
-        try:
-            ZoneInfo(value)
-        except (ZoneInfoNotFoundError, ValueError) as exc:
-            raise ValueError(f"unknown time zone {value!r}") from exc
+        if not _is_time_zone(value):
+            raise ValueError(f"unknown time zone {value!r}")
         return value
 
     @property
@@ -231,13 +278,30 @@ class Settings(CoachSettings):
         """``tz`` as a :class:`zoneinfo.ZoneInfo`."""
         return ZoneInfo(self.tz)
 
-    def require_database_url(self, *, read_only: bool = False) -> str:
-        """Return the read/write (or read-only) URL, or raise :class:`ConfigError` if unset."""
+    def require_database_url(self, *, read_only: bool = False, explicit: bool = False) -> str:
+        """Return the read/write (or read-only) URL, or raise :class:`ConfigError`.
+
+        Without ``COACH_DATABASE_URL``, libpq's own variables do when they name a server
+        (``PGHOST`` or ``PGSERVICE``): the URL is then :data:`LIBPQ_URL`. That holds for the
+        read-only URL too, but only while ``COACH_DATABASE_URL`` is unset as well: where a
+        deployment configures its roles by URL, a missing read-only URL stays an error, so that
+        ``coach sql`` never runs with a stronger role than the one meant for it.
+
+        ``explicit=True`` is for what belongs to a deployment with URLs of its own (the bridge,
+        the dashboard, the backup): libpq's variables do not count there.
+        """
         url = self.database_url_ro if read_only else self.database_url
-        if not url:
-            name = "COACH_DATABASE_URL_RO" if read_only else "COACH_DATABASE_URL"
+        if url:
+            return url
+        name = "COACH_DATABASE_URL_RO" if read_only else "COACH_DATABASE_URL"
+        if explicit or (read_only and self.database_url):
             raise ConfigError(f"{name} is not set (see .env.example)")
-        return url
+        if libpq_names_a_server():
+            return LIBPQ_URL
+        raise ConfigError(
+            f"{name} is not set (see .env.example), and libpq's own variables name no server"
+            f" either ({' or '.join(LIBPQ_SERVER_ENV)})"
+        )
 
     def require_agent_database_url(self) -> str:
         """Return the ``coach_agent`` URL, or raise :class:`ConfigError` if unset."""

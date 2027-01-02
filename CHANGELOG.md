@@ -9,13 +9,50 @@ change behaviour).
 
 ### Added
 
-- `coach import apple-health FILE...|-`: Apple Health data for an athlete with an Apple Watch, from the JSON that the iPhone app Health Auto Export sends or saves. Steps, resting heart rate, active energy and floors, nights with their stages, and workouts go into the tables and views of Garmin's data (activities with `source` `apple_health`); the new table `apple_health_daily` (migration 0015) has all daily numbers, among them distance, exercise minutes, HRV as SDNN, blood oxygen, VO2max and weight. Exports may repeat and overlap; Garmin's nights, summaries and activities are never touched; the current night and new workouts raise the sync's events. Cycle, medication, nutrition and similar data, device names and workout routes in an export are not read. Not yet run with a real iPhone. docs/apple-health.md.
+- `coach import apple-health FILE...|-`: Apple Health data for an athlete with an Apple Watch, from the JSON that the iPhone app Health Auto Export sends or saves. Steps, resting heart rate, active energy and floors, nights with their stages, and workouts go into the tables and views of Garmin's data (activities with `source` `apple_health`); the new table `apple_health_daily` (migration 0016) has all daily numbers, among them distance, exercise minutes, HRV as SDNN, blood oxygen, VO2max and weight. Exports may repeat and overlap; Garmin's nights, summaries and activities are never touched; the current night and new workouts raise the sync's events. Cycle, medication, nutrition and similar data, device names and workout routes in an export are not read. Not yet run with a real iPhone. docs/apple-health.md.
 - `contract.toml`: the command `import_apple_health` and the table `apple_health_daily`, both additive.
 - Workspace: AGENTS.md names `apple_health_daily` and warns that Apple's SDNN is not Garmin's rMSSD.
 
 ### Upgrade notes
 
-- Run `coach db migrate` (migration 0015: the table `apple_health_daily`) and `coach workspace init` (the updated AGENTS.md).
+- Run `coach db migrate` (migration 0016: the table `apple_health_daily`) and `coach workspace init` (the updated AGENTS.md).
+
+## [0.6.0] - 2027-01-02
+
+The coach's commands inside a host that has a database and an assistant of its own
+(docs/hosted.md): they find the database without a URL, the contract names the commands such an
+assistant may run, and `coach apply` carries out the changes it asks for. A deployment of your own
+keeps working as before.
+
+### Added
+
+- `coach apply [FILE] [--budget-s N] [--json]`: applies a list of changes to the athlete's own records, `{"changes": [{"id": "c-1", "do": ["plan", "skip", "12"]}]}`, for a host's script that may write while its assistant may only read. `do` is the words of one `coach` command, run in the same process with its own checks, never through a shell; only commands that change the plan, races, sessions logged by hand, thresholds, the cycle and lifestyle log and hangboard data run, everything else is refused. Each id is applied at most once over any number of calls (table `applied_changes`, migration 0015): a repeated id returns the stored outcome, and one whose call died is reported as unknown and never run again. At most 50 changes a call; what was not started is `waiting`. The table keeps the words and the output of each change until you delete them (docs/hosted.md). Exit codes: 0 worked through, 1 database error, 2 not the documented form, 5 another `coach apply` is at work.
+- `contract.toml`: `[[assistant.commands]]`, 17 commands that only read (`coach analysis` with all its evaluations, the plan, races, sessions logged by hand, thresholds, cycle and lifestyle log, hangboards, the state of the sync, `coach schema`). They need a role with SELECT and a read-only session, no network, no settings and no files.
+- `contract.toml`: `[package].extra = "analysis"` (a host installs `thresy[analysis]`), `[commands].apply` with its input, output and exit codes, and the tables `planned_workouts`, `races`, `hangboard_boards`, `hangboard_sets`, `segments`, `segment_efforts` and `applied_changes` in `[database].tables`.
+- docs/hosted.md: what the commands need inside a host, what its assistant can read, how a script uses `coach apply`, how `coach sync once --json` can start a briefing or a debrief, and how a script plans routes.
+
+### Changed
+
+- Without `COACH_DATABASE_URL` the commands connect with libpq's own variables when `PGHOST` or `PGSERVICE` is set. The read-only connection (`coach sql`, `coach schema`, `coach chat`) does so only while `COACH_DATABASE_URL` is unset too: beside a `COACH_DATABASE_URL`, a missing `COACH_DATABASE_URL_RO` is still an error. The bridge, the dashboard and the backup still need their URLs. An explicit URL always wins, and the error when nothing is set names both ways.
+- Where `COACH_TZ` or `COACH_LANGUAGE` is unset or empty, the host's `BOARD_TIME_ZONE` and `BOARD_LANGUAGE` count before UTC and `en`; an invalid value is a settings error.
+- A command whose extra is not installed exits 1 with one line that names the extra: `coach analysis`, `bridge`, `backup` and `web` whatever follows, `--help` included (until now "No such command"), and `coach weather` and `route` when they are run (until now a traceback). `coach --help` lists the first four as not installed.
+- `COACH_NO_DOTENV=1` holds for the settings of `coach route` and `coach weather` too, which read a `.env` file regardless.
+- Help texts and the question `coach analysis catalog` shows for `cycle` no longer assume the athlete's gender.
+
+### Upgrade notes
+
+- Run `coach db migrate` (migration 0015: the table `applied_changes`; the agent's role may write it). In Docker `docker compose up -d` does it before the other services start (docs/deploy.md, "Upgrading").
+- The workspace template is unchanged, so `coach workspace init` has nothing new to bring.
+- No setting has to change in a deployment made from `compose.yml` or `.env.example`. Only where `COACH_DATABASE_URL`, `COACH_TZ` or `COACH_LANGUAGE` was missing and the environment has `PGHOST`, `PGSERVICE`, `BOARD_TIME_ZONE` or `BOARD_LANGUAGE` does a command now use it.
+- If you set `COACH_NO_DOTENV=1` yourself and kept `COACH_ROUTE_*` or `COACH_HOME_LOCATION` in a `.env` file, put them into the environment.
+- `contract.toml` changes are additive: `schema_version` stays 1. A host that installed `thresy` without an extra has to lock `thresy[analysis]` for `coach analysis`.
+
+### Known limits
+
+- A host passes no settings to its assistant's commands, so the cycle and lifestyle commands say there that tracking is off although the athlete opted in, and `coach analysis effort` uses the default of `--sex` (docs/hosted.md).
+- Weather and routes need the network and are not among the assistant's commands; a script can run them (docs/hosted.md, "Routes").
+- The commands were tested in the environment of a host (clean variables, a role with SELECT only, 1 GB of data memory, 64 processes), also without network over a Unix socket with peer authentication and `PGREQUIREPEER`; not yet inside a real host's workspace or with a live assistant.
+- No evaluation changed: the limits of the evaluations listed under 0.5.0 and earlier still apply.
 
 ## [0.5.0] - 2026-12-16
 
@@ -309,7 +346,8 @@ First release on PyPI.
 - The bridge (Telegram transport, Claude Code runner, adapters for Codex and Cursor), the coach workspace template, `coach analysis`, `coach plan`, `coach races`, `coach route`, `coach weather`, `coach backup` and the `coach web` dashboard.
 - Optional extras `analysis`, `bridge`, `web`, `backup`, `tools` and `all`; the core install covers `coach db` and `coach sync`.
 
-[Unreleased]: https://github.com/andretheile/thresy/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/andretheile/thresy/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/andretheile/thresy/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/andretheile/thresy/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/andretheile/thresy/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/andretheile/thresy/compare/v0.2.0...v0.3.0

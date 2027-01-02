@@ -28,9 +28,8 @@ from pathlib import Path
 
 import numpy as np
 from pydantic import SecretStr
-from pydantic_settings import BaseSettings
 
-from thresy.config import SETTINGS_CONFIG
+from thresy.config import CoachSettings
 
 M_PER_DEG = 111320.0
 """Metres per degree of latitude (and of longitude at the equator), as in thresy.analysis."""
@@ -66,11 +65,9 @@ class RouteError(RuntimeError):
     """Something the caller can fix or should know; the message says what to do."""
 
 
-class RouteSettings(BaseSettings):
+class RouteSettings(CoachSettings):
     """The ``COACH_ROUTE_*`` settings (docs/routes.md). The bridge hands the set ones to the
     agent."""
-
-    model_config = SETTINGS_CONFIG
 
     route_provider: str = "openrouteservice"
     """``COACH_ROUTE_PROVIDER``: ``openrouteservice`` (alias ``ors``) or ``none`` (planning

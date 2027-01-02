@@ -235,6 +235,9 @@ The coding-agent CLI in the image is chosen with the `AGENT_CLI` build argument 
 version and rebuilding. With Claude Code, use a subscription token (`claude setup-token`) and
 leave `ANTHROPIC_API_KEY` unset. Backups: [docs/backup.md](docs/backup.md).
 
+Thresy also runs as a package inside a host that has a database and an assistant of its own:
+[docs/hosted.md](docs/hosted.md).
+
 ## Credits and disclaimers
 
 - **Garmin.** Thresy is an independent project. It is not affiliated with, endorsed by or

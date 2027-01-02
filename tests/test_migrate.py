@@ -16,6 +16,7 @@ CONTRACT_TABLES = {
     "planned_workouts", "agent_sessions", "agent_runs", "messages", "outbox", "events",
     "sync_state", "schema_migrations", "athlete_thresholds", "cycle_log",
     "lifestyle_log", "manual_sessions", "hangboard_boards", "hangboard_sets",
+    "applied_changes",
 }  # fmt: skip
 
 

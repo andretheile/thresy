@@ -1,5 +1,5 @@
-"""``coach send …``, ``coach sql``, ``coach schema`` and ``coach chat search``: commands the agent
-runs (merged into ``coach`` itself).
+"""``coach send …``, ``coach sql``, ``coach schema``, ``coach chat search`` and ``coach apply``:
+commands the agent or a host runs (merged into ``coach`` itself).
 
 The help texts are written for the agent: it learns these tools from ``--help``.
 """
@@ -406,3 +406,8 @@ app.registered_groups.extend(_route.app.registered_groups)
 from thresy.tools import manual_cli as _manual  # noqa: E402
 
 app.registered_groups.extend(_manual.app.registered_groups)
+
+# coach apply (thresy.tools.apply_cli)
+from thresy.tools import apply_cli as _apply  # noqa: E402
+
+app.registered_commands.extend(_apply.app.registered_commands)

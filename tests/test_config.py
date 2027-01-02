@@ -21,7 +21,7 @@ def _clean_env(monkeypatch) -> None:
     import os
 
     for key in list(os.environ):
-        if key.startswith("COACH_"):
+        if key.startswith(("COACH_", "BOARD_", "PG")):
             monkeypatch.delenv(key)
 
 
@@ -175,3 +175,117 @@ def test_no_dotenv_switch_ignores_cwd_env_file(tmp_path: Path, monkeypatch) -> N
     monkeypatch.setenv("COACH_NO_DOTENV", "1")
     assert Settings().tz == "UTC"
     assert SyncSettings().sync_lookback_days == 7
+
+
+# Inside a host: libpq's variables, the host's time zone and language ------------------------------
+
+URL = "postgresql://u@h/db"
+RO_URL = "postgresql://ro@h/db"
+
+
+def test_libpqs_own_variables_stand_in_for_a_missing_url(monkeypatch) -> None:
+    for name, value in (("PGHOST", "/run/db"), ("PGSERVICE", "coach")):
+        with monkeypatch.context() as m:
+            m.setenv(name, value)
+            s = Settings(_env_file=None)
+            assert s.require_database_url() == "postgresql://"
+            assert s.require_database_url(read_only=True) == "postgresql://"
+
+
+def test_an_explicit_url_wins_over_libpqs_variables(monkeypatch) -> None:
+    monkeypatch.setenv("PGHOST", "/run/db")
+    monkeypatch.setenv("COACH_DATABASE_URL", URL)
+    monkeypatch.setenv("COACH_DATABASE_URL_RO", RO_URL)
+    s = Settings(_env_file=None)
+    assert s.require_database_url() == URL
+    assert s.require_database_url(read_only=True) == RO_URL
+
+
+def test_a_missing_read_only_url_stays_an_error_beside_a_read_write_url(monkeypatch) -> None:
+    """Else `coach sql` would silently run with whatever role libpq's variables name."""
+    monkeypatch.setenv("PGHOST", "/run/db")
+    monkeypatch.setenv("COACH_DATABASE_URL", URL)
+    with pytest.raises(
+        ConfigError, match=r"^COACH_DATABASE_URL_RO is not set \(see .env.example\)$"
+    ):
+        Settings(_env_file=None).require_database_url(read_only=True)
+
+
+def test_a_read_only_url_alone_serves_the_read_only_connection(monkeypatch) -> None:
+    monkeypatch.setenv("PGHOST", "/run/db")
+    monkeypatch.setenv("COACH_DATABASE_URL_RO", RO_URL)
+    s = Settings(_env_file=None)
+    assert s.require_database_url(read_only=True) == RO_URL
+    assert s.require_database_url() == "postgresql://"
+
+
+@pytest.mark.parametrize("read_only", [False, True])
+def test_without_any_database_the_error_names_both_ways(monkeypatch, read_only: bool) -> None:
+    monkeypatch.setenv("PGHOST", "")  # an empty variable names no server
+    monkeypatch.setenv("PGDATABASE", "thresy")  # nor does a database's name alone
+    with pytest.raises(ConfigError, match=r"COACH_DATABASE_URL.*PGHOST or PGSERVICE"):
+        Settings(_env_file=None).require_database_url(read_only=read_only)
+
+
+@pytest.mark.parametrize("read_only", [False, True])
+def test_services_with_urls_of_their_own_take_no_libpq_variables(monkeypatch, read_only) -> None:
+    monkeypatch.setenv("PGHOST", "/run/db")
+    with pytest.raises(ConfigError, match="is not set"):
+        Settings(_env_file=None).require_database_url(read_only=read_only, explicit=True)
+
+
+def test_the_hosts_time_zone_and_language_fill_the_gaps(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("BOARD_TIME_ZONE", "America/Chicago")
+    monkeypatch.setenv("BOARD_LANGUAGE", "de")
+    s = Settings(_env_file=None)
+    assert (s.tz, s.zone.key, s.language) == ("America/Chicago", "America/Chicago", "de")
+
+    monkeypatch.setenv("COACH_TZ", "")  # empty counts as unset
+    monkeypatch.setenv("COACH_LANGUAGE", "")
+    s = Settings(_env_file=None)
+    assert (s.tz, s.language) == ("America/Chicago", "de")
+
+    monkeypatch.setenv("COACH_TZ", "Asia/Tokyo")
+    monkeypatch.setenv("COACH_LANGUAGE", "fr")
+    s = Settings(_env_file=None)
+    assert (s.tz, s.language) == ("Asia/Tokyo", "fr")
+
+    monkeypatch.delenv("COACH_TZ")
+    monkeypatch.delenv("COACH_LANGUAGE")
+    env = tmp_path / ".env"
+    env.write_text("COACH_TZ=Asia/Tokyo\nCOACH_LANGUAGE=fr\n")  # an .env file is explicit too
+    s = Settings(_env_file=env)
+    assert (s.tz, s.language) == ("Asia/Tokyo", "fr")
+
+
+def test_empty_host_variables_leave_the_defaults(monkeypatch) -> None:
+    monkeypatch.setenv("BOARD_TIME_ZONE", "")
+    monkeypatch.setenv("BOARD_LANGUAGE", " ")
+    s = Settings(_env_file=None)
+    assert (s.tz, s.language) == ("UTC", "en")
+
+
+@pytest.mark.parametrize(
+    "name,value", [("BOARD_TIME_ZONE", "Mars/Olympus"), ("BOARD_LANGUAGE", "../deutsch")]
+)
+def test_an_invalid_host_value_is_a_settings_error_unless_overridden(
+    monkeypatch, name: str, value: str
+) -> None:
+    monkeypatch.setenv(name, value)
+    with pytest.raises(ValidationError, match=name):
+        Settings(_env_file=None)
+    monkeypatch.setenv("COACH_TZ", "UTC")
+    monkeypatch.setenv("COACH_LANGUAGE", "en")
+    assert Settings(_env_file=None).tz == "UTC"
+
+
+def test_no_dotenv_switch_holds_for_the_tools_settings_too(tmp_path: Path, monkeypatch) -> None:
+    from thresy.tools.route import RouteSettings
+    from thresy.tools.weather import WeatherSettings
+
+    (tmp_path / ".env").write_text("COACH_ROUTE_PROVIDER=none\nCOACH_HOME_LOCATION=Nowhere\n")
+    monkeypatch.chdir(tmp_path)
+    assert RouteSettings().provider == "none" and WeatherSettings().home_location == "Nowhere"
+    monkeypatch.setenv("COACH_NO_DOTENV", "1")
+    assert RouteSettings().provider == "openrouteservice"
+    assert WeatherSettings().home_location is None

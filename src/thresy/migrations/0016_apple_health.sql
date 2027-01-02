@@ -1,4 +1,4 @@
--- 0015_apple_health: Apple Health's daily numbers, as `coach import apple-health` stores them
+-- 0016_apple_health: Apple Health's daily numbers, as `coach import apple-health` stores them
 -- (docs/apple-health.md).
 --
 -- What has a place in the Garmin tables goes there too: steps, resting heart rate, active

@@ -38,7 +38,9 @@ def _config(*, need_target: bool, client: Any = None):
 
         raise ConfigError("COACH_BACKUP_URL is not set (file:///path or gs://bucket/prefix)")
     config = BackupConfig(
-        database_url=settings.require_database_url(),
+        # pg_dump and the scratch database take the URL apart (thresy.backup.pg), so libpq's own
+        # variables are no substitute here.
+        database_url=settings.require_database_url(explicit=True),
         data_dir=Path(settings.data_dir).expanduser(),
         workspace_dir=Path(settings.workspace_dir).expanduser(),
         target=target,

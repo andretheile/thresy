@@ -1633,9 +1633,9 @@ def illness_watch(
 CYCLE_HELP = c.paragraphs(
     """The menstrual cycle, from Garmin's cycle data and the starts logged with coach athlete
     cycle log: today's cycle day and estimated phase (menstrual, follicular, around ovulation,
-    luteal) with Garmin's own phase, the next start expected from her own median cycle, her
-    last cycles against FIGO's normal limits, and her own HRV, resting heart rate, breathing
-    rate and skin temperature by phase (from 3 complete cycles).""",
+    luteal) with Garmin's own phase, the next start expected from the athlete's own
+    median cycle, their last cycles against FIGO's normal limits, and their own HRV, resting
+    heart rate, breathing rate and skin temperature by phase (from 3 complete cycles).""",
     """Flags worth raising with a doctor, not diagnoses: no period for 90 days or more, 2 of the
     last 3 cycles outside 24-38 days, a cycle length that varies by more than 9 days. None
     during a pregnancy Garmin tracks.""",
@@ -1656,8 +1656,8 @@ def _nights(phase: dict[str, Any]) -> int:
 @catalog.evaluation(
     "coach analysis cycle [--date D] [--cycles N]",
     question=(
-        "Where in her menstrual cycle is the athlete (cycle day, estimated phase, next start),"
-        " how regular are her cycles against FIGO's limits, how do her HRV, resting heart rate"
+        "Where in their menstrual cycle is the athlete (cycle day, estimated phase, next start),"
+        " how regular are the cycles against FIGO's limits, how do HRV, resting heart rate"
         " and breathing rate usually shift by phase, and is anything worth raising with a"
         " doctor?"
     ),
