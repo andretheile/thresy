@@ -28,7 +28,7 @@ Code, comments and docs are in English. The language the coach speaks is a deplo
 
 | Component | Package | Role |
 |---|---|---|
-| Core | `thresy.config`, `thresy.db`, `thresy.migrate`, `thresy.sports`, `thresy.fit`, `thresy.store`, `thresy.reparse` | Settings, connections, migrations, sport families, FIT parsing, upserts, re-reading stored FIT files |
+| Core | `thresy.config`, `thresy.db`, `thresy.migrate`, `thresy.migrations`, `thresy.sports`, `thresy.fit`, `thresy.store`, `thresy.reparse` | Settings, connections, migrations (the runner and the SQL files), sport families, FIT parsing, upserts, re-reading stored FIT files |
 | Legacy import | `thresy.importer` | One-off import of `legacy/` into Postgres |
 | Garmin sync | `thresy.garmin`, `thresy.sync` | Auth, polling, wellness and activity ingest, events |
 | Analysis | `thresy.analysis`, `thresy.catalog` | Evaluations in one command module per catalog group (`thresy.analysis.commands`), the catalog of evaluations, thresholds and zones, segments, intervals, plots |
@@ -38,6 +38,7 @@ Code, comments and docs are in English. The language the coach speaks is a deplo
 | Tools | `thresy.tools` | Weather, calendar, routes, `coach send`, the plan, sessions logged by hand (`coach manual`), lists of changes from a host (`coach apply`; docs/hosted.md) |
 | Hangboard | `thresy.hangboard` | Hangboards as package data, a load factor and an approximate climbing grade per grip, finger-strength test conversion (`coach hangboard boards`, `board`, `grips`: read-only, no database); the athlete's side: their boards and logged hangs (`hangboard_boards`, `hangboard_sets`), S20 history and per-grip calibration computed from them, the plan generator writing planned workouts of kind `hangboard` (`coach hangboard my-board`, `test`, `log`, `plan`, `list`, `delete`, `coach analysis finger-strength`; docs/hangboard.md) |
 | Web | `thresy.web` | Read-only dashboard for the athlete in a browser, behind a login (optional service) |
+| Backup | `thresy.backup` | Postgres dump, FIT files and the coach's memory to a directory or a bucket, encrypted if wanted; restore checks (`coach backup`; docs/backup.md) |
 | Coach workspace | `thresy.workspace` (template in `src/thresy/workspace/template/`) | Template of the directory the agent runs in (`AGENTS.md`, playbooks, memory skeleton), shipped as package data; `coach workspace init` |
 
 ## Repository layout
