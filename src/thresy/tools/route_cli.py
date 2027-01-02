@@ -16,7 +16,7 @@ from typing import Annotated, Any
 
 import typer
 
-from thresy.cli import JsonOption, emit, fail
+from thresy.cli import JsonOption, emit, fail, require_extras
 
 
 def _help(*paragraphs: str) -> str:
@@ -114,7 +114,8 @@ PLAN_HELP = _help(
 
 @contextmanager
 def _maybe_db(json_out: bool) -> Iterator[Any]:
-    """A database connection, or ``None`` when no database is configured."""
+    """A database connection, or ``None`` when no database is configured (neither
+    ``COACH_DATABASE_URL`` nor libpq's own variables)."""
     import psycopg
 
     from thresy import db
@@ -146,7 +147,10 @@ def _need(conn: Any, what: str) -> Any:
     from thresy.tools.route import RouteError
 
     if conn is None:
-        raise RouteError(f"{what} needs the database (COACH_DATABASE_URL is not set)")
+        raise RouteError(
+            f"{what} needs the database: set COACH_DATABASE_URL, or libpq's PGHOST and its"
+            " other variables"
+        )
     return conn
 
 
@@ -375,6 +379,8 @@ def route_plan(
     plot: PlotOption = False,
     json_out: JsonOption = False,
 ) -> None:
+    require_extras("route", as_json=json_out)
+
     import logging
 
     from thresy.tools import route_planner as rp
@@ -662,6 +668,8 @@ def route_show(
     plot: PlotOption = False,
     json_out: JsonOption = False,
 ) -> None:
+    require_extras("route", as_json=json_out)
+
     from thresy.tools.route import RouteSettings, history_of, read_gpx
     from thresy.tools.route_report import measure, single_text
 
@@ -721,6 +729,8 @@ def route_export(
     plot: PlotOption = False,
     json_out: JsonOption = False,
 ) -> None:
+    require_extras("route", as_json=json_out)
+
     from thresy.analysis.data import load_records, resolve_activity, smooth_altitude
     from thresy.tools.route import RouteError, RouteSettings, Track, out_dir, simplify_to, write_gpx
     from thresy.tools.route_report import measure, single_text

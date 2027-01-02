@@ -109,6 +109,102 @@ def test_missing_optional_dependency_is_skipped_but_internal_error_raises(monkey
         cli.register_plugins(_fresh_root())
 
 
+# -- extras that are not installed -----------------------------------------------------------------
+
+
+@pytest.fixture
+def without(monkeypatch):
+    """Make imports look as if they were not installed: ``without("pandas", ...)``."""
+    real = cli.importlib.util.find_spec
+
+    def hide(*names: str) -> None:
+        def find_spec(name: str, package: str | None = None):
+            return None if name in names else real(name, package)
+
+        monkeypatch.setattr(cli.importlib.util, "find_spec", find_spec)
+        for package in cli.PLUGIN_EXTRAS:  # as in a process that has not imported them yet
+            monkeypatch.delitem(sys.modules, f"thresy.{package}.cli", raising=False)
+
+    return hide
+
+
+EXTRA_ARGS = [[], ["day", "--date", "today"], ["--help"], ["load", "--unknown=1", "--", "-x"]]
+
+
+@pytest.mark.parametrize("package", sorted(cli.PLUGIN_EXTRAS))
+def test_a_plugin_without_its_extra_says_so_whatever_follows(package, without, monkeypatch) -> None:
+    extra, modules = cli.PLUGIN_EXTRAS[package]
+    without(modules[0])
+    monkeypatch.setattr(cli, "PLUGINS", {package: cli.PLUGINS[package]})
+    root = _fresh_root()
+    assert cli.register_plugins(root) == []
+    for args in EXTRA_ARGS:
+        result = runner.invoke(root, [package, *args])
+        assert result.exit_code == 1, (args, result.output)
+        assert result.stdout == ""
+        assert result.stderr == (
+            f"error: coach {package} needs the extra '{extra}', which is not installed here:"
+            f" install thresy[{extra}]\n"
+        )
+    result = runner.invoke(root, [package, "x", "--json"])
+    assert result.exit_code == 1
+    assert f"thresy[{extra}]" in json.loads(result.stdout)["error"]
+
+
+def test_help_lists_what_is_not_installed(without, monkeypatch) -> None:
+    without("pandas")
+    monkeypatch.setattr(cli, "PLUGINS", {"analysis": "analysis"})
+    root = _fresh_root()
+    cli.register_plugins(root)
+    text = " ".join(runner.invoke(root, ["--help"]).output.split())
+    assert "analysis Not installed: needs the extra 'analysis' (install" in text
+    assert "thresy[analysis]" in text
+
+
+def test_an_extra_installed_in_part_says_so_too(monkeypatch) -> None:
+    real_import = cli.importlib.import_module
+
+    def fake_import(name: str, package: str | None = None):
+        if name == "thresy.web.cli":
+            raise ModuleNotFoundError("No module named 'markdown_it'", name="markdown_it")
+        return real_import(name, package)
+
+    monkeypatch.setattr(cli.importlib, "import_module", fake_import)
+    monkeypatch.setattr(cli, "PLUGINS", {"web": "web"})
+    root = _fresh_root()
+    assert cli.register_plugins(root) == []
+    assert "thresy[web]" in runner.invoke(root, ["web", "run"]).stderr
+
+
+@pytest.mark.parametrize(
+    "missing,args,said",
+    [
+        ("httpx", ["weather", "Springfield"], "coach weather needs the extra 'tools'"),
+        ("gpxpy", ["route", "plan"], "coach route needs the extra 'tools'"),
+        ("gpxpy", ["route", "show", "x.gpx"], "install thresy[tools]"),
+        ("pandas", ["route", "export"], "install thresy[analysis]"),
+    ],
+)
+def test_single_commands_name_the_extra_they_need(without, missing, args, said) -> None:
+    app = cli.get_app()
+    without(missing)
+    result = runner.invoke(app, args)
+    assert result.exit_code == 1 and said in result.stderr, result.output
+
+
+def test_core_commands_start_without_the_heavy_packages() -> None:
+    """`coach db` and `coach sync` run every few minutes inside a host: no pandas, no plots."""
+    code = (
+        "import sys; from thresy.cli import get_app; get_app();"
+        "print([m for m in ('pandas', 'numpy', 'matplotlib', 'telegram', 'starlette')"
+        " if m in sys.modules])"
+    )
+    import subprocess
+
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert proc.stdout.strip() == "[]", proc.stderr
+
+
 def test_help_lists_db_commands() -> None:
     result = runner.invoke(cli.get_app(), ["--help"])
     assert result.exit_code == 0

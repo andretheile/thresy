@@ -14,7 +14,7 @@ from typing import Annotated, Any
 import typer
 
 from thresy import catalog
-from thresy.cli import JsonOption, emit, fail
+from thresy.cli import JsonOption, emit, fail, require_extras
 from thresy.tools.dates import DAY_HELP
 
 
@@ -128,6 +128,8 @@ def weather_command(
     ] = False,
     json_out: JsonOption = False,
 ) -> None:
+    require_extras("weather", as_json=json_out)
+
     import logging
     from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -596,7 +598,7 @@ def plan_delete(
 
 RACES_HELP = _help(
     "The athlete's races (table races): upcoming and past, with goals and results.",
-    """Keep every race the athlete mentions here, including the ones he is undecided about
+    """Keep every race the athlete mentions here, including the ones they are undecided about
     (status maybe), with date, distance, ascent, start time and place checked against the
     organiser's page where you can. Priority A is the goal race, B important, C a training
     race. Status: planned, maybe, done, dnf, dns. Record the result after the race with
