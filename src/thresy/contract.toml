@@ -5,8 +5,11 @@ schema_version = 1
 
 [package]
 name = "thresy"
-# Default install (`pip install thresy`, no extras) covers `coach db ...` and `coach sync ...`
-# with pure-Python/binary wheels only on Linux x86_64 and arm64.
+# The extra a host installs: thresy[analysis], for `coach analysis ...` in [[assistant.commands]]
+# (pandas, numpy, matplotlib). The core alone (`thresy`, no extras) still serves `coach db ...`,
+# `coach sync ...`, `coach apply` and every other command below; `coach analysis` then exits 1 and
+# says which extra is missing. Wheels only, on Linux x86_64 and arm64, with and without it.
+extra = "analysis"
 
 [network]
 # Exact HTTPS hosts reached by `coach sync` (via garminconnect==0.3.20). No plain HTTP.
@@ -20,6 +23,9 @@ hosts = [
     "connect.garmin.com",
     "mobile.integration.garmin.com",
 ]
+# Not listed because nothing below uses them: the hosts of `coach route plan`, which a host may
+# run from a script of its own (docs/hosted.md, "Routes"). `coach db`, `coach apply` and the
+# commands of [assistant] use no network.
 # Both `requests` and `curl_cffi` inside garminconnect honour standard proxy and CA variables.
 honours_proxy_env = true # HTTPS_PROXY, HTTP_PROXY, NO_PROXY
 honours_ca_env = true    # REQUESTS_CA_BUNDLE, SSL_CERT_FILE, CURL_CA_BUNDLE
@@ -57,7 +63,9 @@ optional = [
 ]
 
 [database]
-# Database connection comes from COACH_DATABASE_URL.
+# Database connection comes from COACH_DATABASE_URL. Without it, libpq's own variables are
+# enough, for every command: PGHOST (or PGSERVICE), PGDATABASE, PGUSER, PGOPTIONS, ... An explicit
+# COACH_DATABASE_URL wins over them.
 # Target schema is preserved from PGOPTIONS (e.g. `-c search_path=<schema>`), URL `options=`,
 # or COACH_DATABASE_SCHEMA. Migrations succeed as a plain role owning one schema with none of
 # coach_app / coach_agent / coach_ro present.
@@ -107,6 +115,13 @@ tables = [
     "cycle_log",        # period starts and ends the athlete reports (date, kind: period_start | period_end | none, note); written only while COACH_CYCLE_TRACKING is on (personal, special-category)
     "manual_sessions",  # sessions the watch did not record, as the athlete reported them (date, start_time, sport, kind, duration_s, distance_m, rpe 1-10, note); counted by the load evaluations, never in Garmin's training_load (personal)
     "lifestyle_log",    # what the athlete reports about an evening (date = the evening, kind: alcohol | late_meal | heavy_meal | caffeine_late | stress | travel | short_night_planned | other, amount, time, note); written only while COACH_LIFESTYLE_TRACKING is on (personal)
+    "planned_workouts", # the training plan (date, title, kind, sport, description, target jsonb, status: planned | done | skipped | moved, activity_id, manual_id); written by `coach plan` and `coach hangboard plan --save` (personal)
+    "races",            # races and their results (date, name, distance_km, elev_m, location, start_time_local, priority, goal, status, result jsonb, activity_id, url, notes) (personal)
+    "hangboard_boards", # the athlete's hangboards (board, label, is_default, note, removed_at)
+    "hangboard_sets",   # finger-strength tests and logged hangs (date, board, grip, hands, protocol, sets, reps, hang_s, added_kg, body_weight_kg, effort, note) (personal)
+    "segments",         # climbs or stretches the athlete compares efforts on (key, name, start and end coordinates, notes); coordinates: never show or share (personal)
+    "segment_efforts",  # the efforts found on them (segment_key, activity_id, start_utc, duration_s, avg_hr, ...); a cache the sync and the analysis fill
+    "applied_changes",  # what `coach apply` ran, one row per change id (id, command jsonb, status: running | done | failed, exit_code, output, started_at, finished_at); holds the athlete's own words (personal)
     "garmin_payloads",  # raw Garmin feed payloads (feed, key, day, activity_id, raw jsonb, fetched_at, changed_at): training status, readiness, stress, ...; identity fields removed, shapes as Garmin sends them (personal)
     "sync_state",       # JSONB bookkeeping (sync_status, garmin_auth, backfill progress, garmin_feeds)
 ]
@@ -430,6 +445,21 @@ backfill_progress = "ndjson"
 # Read-only status report from Postgres and token directory (makes no Garmin network calls).
 status = ["coach", "sync", "status", "--json"]
 
+# Apply changes to the athlete's own records (plan, races, manual sessions, thresholds, cycle and
+# lifestyle log, hangboard), for a script that may write while the assistant may only read: the
+# assistant writes the list, the script hands it over (docs/hosted.md, "Changes"). No network.
+# Input on stdin: {"changes": [{"id": "c-1", "do": ["plan", "skip", "12"]}, ...]}; `id` is 1-64 of
+# A-Z a-z 0-9 . _ -, `do` the words of one `coach` command. Only commands that change those
+# records run (`coach apply --help` lists them), no shell; each id at most once over all calls.
+# Output: {"results": [{"id", "status", "exit_code", "output"}, ...], "error": string | null}, one
+# result per entry in the same order; status is done | failed | already (ran before; `outcome` says
+# done or failed) | refused | unknown (a call died while it ran; never run again) | waiting (not
+# started: hand it over again). Keep only `waiting` entries in the list.
+# Exit codes: 0 = the list was worked through, whatever became of each change; 1 = database error;
+# 2 = the input is not this form; 5 = another `coach apply` is at work. After 1 and 5 the changes
+# not started are `waiting`. `--budget-s 45`: none starts after 40 s.
+apply = ["coach", "apply", "--budget-s", "45", "--json"]
+
 [commands.exit_codes]
 ok = 0
 error = 1
@@ -438,7 +468,8 @@ mfa_required = 3  # not finished yet: login waits for verification code (includi
                   # wrong code); backfill stopped by SIGTERM before it finished (progress is
                   # saved; run the same command to continue)
 auth_required = 4 # Garmin session missing, expired, or rejected; run login again
-busy = 5          # another sync poller, `sync once`, or `backfill` holds the advisory lock
+busy = 5          # another sync poller, `sync once`, or `backfill` holds the advisory lock; for
+                  # `apply`: another `coach apply`
 rate_limited = 75 # Garmin HTTP 429/427 rate limit; retry later
 
 [commands.exit_codes_by_command]
@@ -448,6 +479,7 @@ login_code = [0, 1, 2, 3, 75]
 sync_once = [0, 1, 2, 4, 5, 75]
 backfill = [0, 1, 2, 3, 4, 5, 75]
 status = [0, 1, 2]
+apply = [0, 1, 2, 5]
 
 [commands.status_schema]
 # Top-level JSON object printed by `coach sync status --json`.
@@ -465,6 +497,135 @@ garmin_auth = "{status: string | null, reason: string | null, updated_at: iso860
 token = "{present: bool | null, modified_at: iso8601 | null, waiting_for_code: bool | null}"
 requests = "{pending: int, running: int}"
 today = "{wake_date: YYYY-MM-DD, sleep_synced_at: iso8601 | null}"
+
+[assistant]
+# Commands for the host's own assistant (docs/hosted.md). They only read: a role with SELECT on the
+# schema and a read-only session are enough, no network, no secrets, no files. A clean environment
+# will do: PGHOST, PGDATABASE, PGOPTIONS, HOME, PATH (and BOARD_TIME_ZONE for the athlete's
+# "today"). The assistant's own arguments follow `argv`; each command explains itself with --help
+# and prints JSON with --json. Not here: `coach sql` and what needs the network (weather, routes).
+# Where a command could write (`coach analysis segments import`, `hangboard plan --save`), the
+# database refuses it: changes go through [commands].apply.
+# Exit codes: [commands.exit_codes].
+
+[[assistant.commands]]
+name = "analysis"
+argv = ["coach", "analysis"]
+summary = "Evaluate the training data: load, recovery, sessions, races, zones and more; --help lists the evaluations."
+writes = false
+timeout_s = 60
+
+[[assistant.commands]]
+name = "plan-show"
+argv = ["coach", "plan", "show"]
+summary = "The training plan week by week, with what was actually done next to it."
+writes = false
+timeout_s = 30
+
+[[assistant.commands]]
+name = "races-list"
+argv = ["coach", "races", "list"]
+summary = "The athlete's races, upcoming and past, with goals and results."
+writes = false
+timeout_s = 30
+
+[[assistant.commands]]
+name = "races-show"
+argv = ["coach", "races", "show"]
+summary = "One race with all its fields, notes and result; takes the race's id."
+writes = false
+timeout_s = 30
+
+[[assistant.commands]]
+name = "manual-list"
+argv = ["coach", "manual", "list"]
+summary = "Sessions the watch did not record, as the athlete reported them."
+writes = false
+timeout_s = 30
+
+[[assistant.commands]]
+name = "thresholds-show"
+argv = ["coach", "athlete", "thresholds", "show"]
+summary = "The heart-rate, pace and power thresholds in force on a day, and the zones built on them."
+writes = false
+timeout_s = 30
+
+[[assistant.commands]]
+name = "thresholds-history"
+argv = ["coach", "athlete", "thresholds", "history"]
+summary = "The stored values of the thresholds over time, with their ids."
+writes = false
+timeout_s = 30
+
+[[assistant.commands]]
+name = "cycle-show"
+argv = ["coach", "athlete", "cycle", "show"]
+summary = "The cycle log and the period starts the coach works with (only when the athlete opted in)."
+writes = false
+timeout_s = 30
+
+[[assistant.commands]]
+name = "lifestyle-show"
+argv = ["coach", "athlete", "log", "show"]
+summary = "What the athlete reported about recent evenings (only when the athlete opted in)."
+writes = false
+timeout_s = 30
+
+[[assistant.commands]]
+name = "hangboard-boards"
+argv = ["coach", "hangboard", "boards"]
+summary = "The hangboards Thresy knows."
+writes = false
+timeout_s = 30
+
+[[assistant.commands]]
+name = "hangboard-board"
+argv = ["coach", "hangboard", "board"]
+summary = "Every grip of a hangboard with its load factor and approximate grade; takes the board's key."
+writes = false
+timeout_s = 30
+
+[[assistant.commands]]
+name = "hangboard-grips"
+argv = ["coach", "hangboard", "grips"]
+summary = "The grips of a hangboard around a climbing grade; takes the board's key and --grade."
+writes = false
+timeout_s = 30
+
+[[assistant.commands]]
+name = "hangboard-my-boards"
+argv = ["coach", "hangboard", "my-board", "list"]
+summary = "The athlete's own hangboards."
+writes = false
+timeout_s = 30
+
+[[assistant.commands]]
+name = "hangboard-list"
+argv = ["coach", "hangboard", "list"]
+summary = "Logged hangs and finger-strength tests, with their ids."
+writes = false
+timeout_s = 30
+
+[[assistant.commands]]
+name = "hangboard-plan"
+argv = ["coach", "hangboard", "plan"]
+summary = "Draft a finger-strength plan from the last test; saving it needs coach apply."
+writes = false
+timeout_s = 30
+
+[[assistant.commands]]
+name = "sync-status"
+argv = ["coach", "sync", "status"]
+summary = "When the Garmin data was last synced, and whether the Garmin sign-in still works."
+writes = false
+timeout_s = 30
+
+[[assistant.commands]]
+name = "schema"
+argv = ["coach", "schema"]
+summary = "The tables and views of the database, or the columns of one."
+writes = false
+timeout_s = 30
 
 [disk]
 token_dir_env = "COACH_GARMIN_TOKEN_DIR"

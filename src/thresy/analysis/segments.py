@@ -349,7 +349,7 @@ def segment_efforts(
             status = "written"
         except WRITE_DENIED:
             status = "read-only"
-            log.info("segment cache not written: the connection may not write")
+            log.debug("segment cache not written: the connection may not write")
     efforts = []
     for activity_id, items in {**cached, **found}.items():
         if activity_id not in candidates:

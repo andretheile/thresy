@@ -17,9 +17,9 @@ def test_version_matches_the_package_metadata() -> None:
 
 def test_packaged_migrations_are_discoverable() -> None:
     migrations = migrate.discover()
-    assert [m.version for m in migrations] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+    assert [m.version for m in migrations] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     assert migrations[0].filename == "0001_init.sql"
-    assert migrations[-1].filename == "0014_daily_activity.sql"
+    assert migrations[-1].filename == "0015_applied_changes.sql"
     assert migrations[0].path.parent == migrate.default_migrations_dir()
 
 
@@ -30,8 +30,7 @@ def test_contract_toml_is_valid_and_complete() -> None:
     assert contract["schema_version"] == 1
     pkg = contract["package"]
     assert pkg["name"] == "thresy"
-    # Default install covers core; never point at a nonexistent extra.
-    assert "extra" not in pkg
+    assert pkg["extra"] == "analysis"  # a host installs thresy[analysis]
     pyproject = tomllib.loads(
         (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text("utf-8")
     )
@@ -80,6 +79,11 @@ def test_contract_toml_is_valid_and_complete() -> None:
         "cycle_log",
         "lifestyle_log",
         "manual_sessions",
+        "planned_workouts",
+        "races",
+        "hangboard_boards",
+        "hangboard_sets",
+        "applied_changes",
         "sync_state",
     } <= set(db["tables"])
     view_cols = db["view_columns"]
@@ -129,6 +133,8 @@ def test_contract_toml_is_valid_and_complete() -> None:
     assert cmds["backfill_timeout_s"] >= 21600
     assert cmds["backfill_progress"] == "ndjson"
     assert cmds["status"][:3] == ["coach", "sync", "status"]
+    assert cmds["apply"] == ["coach", "apply", "--budget-s", "45", "--json"]
+    assert cmds["exit_codes_by_command"]["apply"] == [0, 1, 2, 5]
     assert cmds["exit_codes"] == {
         "ok": 0,
         "error": 1,

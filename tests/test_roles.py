@@ -2,8 +2,8 @@
 
 SELECT on everything; INSERT on outbox and agent_requests (on agent_requests only the request
 columns kind and payload); INSERT, UPDATE, DELETE on planned_workouts, races, segments,
-segment_efforts, athlete_thresholds, cycle_log, lifestyle_log, manual_sessions, hangboard_boards
-and hangboard_sets; nothing else.
+segment_efforts, athlete_thresholds, cycle_log, lifestyle_log, manual_sessions, hangboard_boards,
+hangboard_sets and applied_changes; nothing else.
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ AGENT_WRITES = {
     "manual_sessions": {"INSERT", "UPDATE", "DELETE"},
     "hangboard_boards": {"INSERT", "UPDATE", "DELETE"},
     "hangboard_sets": {"INSERT", "UPDATE", "DELETE"},
+    "applied_changes": {"INSERT", "UPDATE", "DELETE"},
 }
 # Tables where the agent's INSERT is limited to some columns (all others take their defaults).
 AGENT_INSERT_COLUMNS = {"agent_requests": {"kind", "payload"}}

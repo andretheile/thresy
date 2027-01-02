@@ -13,6 +13,10 @@ Conventions for every connection returned here:
 ``COACH_AGENT_DATABASE_URL``. Code running for the agent therefore gets the agent's limited
 rights without doing anything special. :func:`connect_ro` uses ``COACH_DATABASE_URL_RO``
 (role ``coach_ro``, for ``coach sql``).
+
+Without ``COACH_DATABASE_URL`` both connect with libpq's own variables (``PGHOST``,
+``PGDATABASE``, ``PGOPTIONS``, ...) when they name a server, as inside a host (docs/hosted.md);
+:meth:`thresy.config.Settings.require_database_url` has the rule.
 """
 
 from __future__ import annotations
@@ -27,6 +31,11 @@ from psycopg.rows import RowFactory, dict_row
 from thresy.config import get_settings
 
 DEFAULT_CONNECT_TIMEOUT_S = 10
+
+
+class ConnectionFailed(psycopg.OperationalError):
+    """No connection could be opened: this connection read and wrote nothing. An
+    :class:`psycopg.OperationalError` like any other to who does not need to know."""
 
 
 def _inherited_options(conninfo: str | None) -> str:
@@ -65,7 +74,7 @@ def connection_options(
 
 
 def database_url(*, read_only: bool = False) -> str:
-    """Return the configured URL; raises :class:`thresy.config.ConfigError` when it is unset."""
+    """Return the configured URL; raises :class:`thresy.config.ConfigError` when there is none."""
     return get_settings().require_database_url(read_only=read_only)
 
 
@@ -78,18 +87,21 @@ def connect(
 ) -> psycopg.Connection[Any]:
     """Open a read/write connection (``COACH_DATABASE_URL`` unless ``url`` is given).
 
-    Use it as a context manager so it is closed: ``with connect() as conn: ...``.
+    Use it as a context manager so it is closed: ``with connect() as conn: ...``. Raises
+    :class:`ConnectionFailed` when no connection can be opened.
     """
     target = url or database_url()
-    return psycopg.connect(
-        target,
-        autocommit=autocommit,
-        row_factory=row_factory,
-        connect_timeout=DEFAULT_CONNECT_TIMEOUT_S,
-        options=connection_options(
-            target, read_only=False, statement_timeout_s=statement_timeout_s
-        ),
-    )
+    options = connection_options(target, read_only=False, statement_timeout_s=statement_timeout_s)
+    try:
+        return psycopg.connect(
+            target,
+            autocommit=autocommit,
+            row_factory=row_factory,
+            connect_timeout=DEFAULT_CONNECT_TIMEOUT_S,
+            options=options,
+        )
+    except psycopg.OperationalError as exc:
+        raise ConnectionFailed(str(exc)) from exc
 
 
 def connect_ro(

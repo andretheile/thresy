@@ -141,6 +141,9 @@ overwrites, and a different request gets new names), pictures `.png` next to the
 | `COACH_ROUTE_TILE_ATTRIBUTION` | `© OpenStreetMap contributors` | the credit line drawn on pictures with tiles; set it when another tile server requires its own |
 | `COACH_ROUTE_TILE_CACHE_DIR` | `$XDG_CACHE_HOME/thresy/tiles`, else `~/.cache/thresy/tiles` | tile cache (in the deployment: the agent's home volume) |
 
+Inside a host (docs/hosted.md, "Routes") a script runs `coach route plan`: that page lists the
+hosts, the secret and the folders it needs.
+
 The bridge hands the set values to the agent (`agent_env`). This routing key is the one kind of
 key the agent may hold (docs/ARCHITECTURE.md, principle 7): it grants nothing but queries of a
 public data service, so take it from a free account used for nothing else.

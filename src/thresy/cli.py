@@ -5,7 +5,8 @@ Sub-commands are contributed by packages without editing this file: for every na
 ``app`` (a ``typer.Typer``) is mounted under the name given in :data:`PLUGINS`. A mount name of
 ``None`` merges the package's commands and groups into ``coach`` itself (``coach sql``,
 ``coach send ...``). Packages that do not exist yet are skipped quietly; an import error
-*inside* an existing package is not hidden.
+*inside* an existing package is not hidden. A package whose optional extra is not installed
+(:data:`PLUGIN_EXTRAS`) is mounted as one command that says so and what to install.
 
 Keep plugin modules cheap to import (import pandas, matplotlib, telegram etc. inside the
 command functions), because every ``coach`` invocation imports all of them.
@@ -60,12 +61,16 @@ PLUGIN_EXTRAS: dict[str, tuple[str, tuple[str, ...]]] = {
     "web": ("web", ("starlette", "uvicorn", "jinja2", "pandas", "numpy", "psycopg_pool")),
 }
 
+# Single commands that need an extra, in a package whose other commands do not.
+# command -> (extra name, the imports it cannot do without), ...
+COMMAND_EXTRAS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
+    "weather": (("tools", ("httpx",)),),
+    "route": (("analysis", ("pandas",)), ("tools", ("httpx", "gpxpy", "numpy"))),
+}
 
-def _has_optional_deps(package: str) -> bool:
-    spec = PLUGIN_EXTRAS.get(package)
-    if spec is None:
-        return True
-    _, modules = spec
+
+def _installed(modules: tuple[str, ...]) -> bool:
+    """Whether all of these can be imported (nothing but their parents is imported)."""
     for name in modules:
         try:
             if importlib.util.find_spec(name) is None:
@@ -73,6 +78,11 @@ def _has_optional_deps(package: str) -> bool:
         except ModuleNotFoundError:
             return False
     return True
+
+
+def _has_optional_deps(package: str) -> bool:
+    spec = PLUGIN_EXTRAS.get(package)
+    return spec is None or _installed(spec[1])
 
 
 JsonOption = Annotated[bool, typer.Option("--json", help="Print JSON instead of text.")]
@@ -124,6 +134,37 @@ def fail(
     else:
         typer.echo(f"error: {message}", err=True)
     return typer.Exit(code)
+
+
+def _extras_missing(command: str, extras: list[str], *, as_json: bool) -> typer.Exit:
+    names = " and ".join(repr(extra) for extra in extras)
+    what = f"the extra {names}, which is" if len(extras) == 1 else f"the extras {names}, which are"
+    return fail(
+        f"coach {command} needs {what} not installed here: install thresy[{','.join(extras)}]",
+        as_json=as_json,
+    )
+
+
+def require_extras(command: str, *, as_json: bool) -> None:
+    """Stop with one clear line when an extra that ``command`` needs is not installed
+    (:data:`COMMAND_EXTRAS`)."""
+    extras = [extra for extra, modules in COMMAND_EXTRAS[command] if not _installed(modules)]
+    if extras:
+        raise _extras_missing(command, extras, as_json=as_json)
+
+
+def _mount_missing_extra(root: typer.Typer, mount: str, extra: str) -> None:
+    """Stand in for a plugin whose extra is not installed: whatever follows ``coach MOUNT``,
+    ``--help`` included, the answer is which extra is missing (exit 1)."""
+
+    @root.command(
+        mount,
+        help=f"Not installed: needs the extra '{extra}' (install thresy\\[{extra}]).",
+        add_help_option=False,
+        context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
+    )
+    def missing(ctx: typer.Context) -> None:
+        raise _extras_missing(mount, [extra], as_json="--json" in ctx.args)
 
 
 app = typer.Typer(
@@ -263,18 +304,24 @@ _registered = False
 
 
 def register_plugins(root: typer.Typer = app) -> list[str]:
-    """Mount every existing ``thresy.<name>.cli`` app; returns the package names mounted."""
+    """Mount every existing ``thresy.<name>.cli`` app; returns the package names mounted
+    (without those that only say which extra they need)."""
     mounted = []
     for package, mount in PLUGINS.items():
         module_name = f"thresy.{package}.cli"
+        extra = PLUGIN_EXTRAS.get(package, (None,))[0]
         if module_name not in sys.modules and not _has_optional_deps(package):
-            continue  # optional extra not installed: skip quietly
+            if extra and mount:
+                _mount_missing_extra(root, mount, extra)
+            continue
         try:
             module = importlib.import_module(module_name)
         except ModuleNotFoundError as exc:
             if exc.name in (module_name, f"thresy.{package}"):
                 continue  # package not built (yet): skip quietly
             if exc.name is not None and not exc.name.startswith("thresy"):
+                if extra and mount:  # the extra is there in part only
+                    _mount_missing_extra(root, mount, extra)
                 continue  # optional third-party dependency not installed
             raise
         sub = getattr(module, "app", None)

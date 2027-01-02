@@ -1,5 +1,5 @@
 """``coach athlete thresholds show|set|history|delete``: the athlete's dated reference values;
-``coach athlete cycle log|show|delete``: the period starts she reports (opt-in);
+``coach athlete cycle log|show|delete``: the period starts the athlete reports (opt-in);
 ``coach athlete log add|show|delete``: what the athlete reports about an evening (opt-in).
 
 Mounted at the top level of ``coach`` through :mod:`thresy.tools.cli`, next to ``coach plan``:
@@ -36,8 +36,8 @@ def _help(*paragraphs: str) -> str:
 app = typer.Typer()
 
 ATHLETE_HELP = _help(
-    """What the coach knows about the athlete as numbers: thresholds, her cycle log, and what
-    the athlete reports about an evening (alcohol, late meals, ...).""",
+    """What the coach knows about the athlete as numbers: thresholds, their cycle log, and
+    what they report about an evening (alcohol, late meals, ...).""",
 )
 THRESHOLDS_HELP = _help(
     """The athlete's thresholds with the day each applies from: maximum, resting and lactate
@@ -56,8 +56,8 @@ THRESHOLDS_HELP = _help(
 
 CYCLE_HELP = _help(
     """Period starts and ends the athlete tells you about, next to what Garmin knows: log
-    one when she mentions it (coach athlete cycle log yesterday), so that coach analysis cycle
-    and the recovery evaluations know her cycle day. An entry wins over a Garmin start within 3
+    one when they mention it (coach athlete cycle log yesterday), so that coach analysis cycle
+    and the recovery evaluations know their cycle day. An entry wins over a Garmin start within 3
     days. --kind none records a cycle without a bleed (e.g. on hormonal contraception).""",
     """Only with COACH_CYCLE_TRACKING on (the athlete's opt-in): otherwise every command says
     that tracking is off, stores nothing and exits 0.""",
@@ -384,7 +384,8 @@ def cycle_log_command(
         str, typer.Option("--kind", help="period_start, period_end or none.")
     ] = "period_start",
     note: Annotated[
-        str | None, typer.Option("--note", help="What she said, briefly.", show_default=False)
+        str | None,
+        typer.Option("--note", help="What the athlete said, briefly.", show_default=False),
     ] = None,
     json_out: JsonOption = False,
 ) -> None:
