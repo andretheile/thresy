@@ -13,6 +13,10 @@ change behaviour).
 - `contract.toml`: the command `import_apple_health` and the table `apple_health_daily`, both additive.
 - Workspace: AGENTS.md names `apple_health_daily` and warns that Apple's SDNN is not Garmin's rMSSD.
 
+### Fixed
+
+- `coach analysis segments history` with a connection that may only read, as in a host, no longer prints a `WARNING psycopg: error ignored terminating …` line on stderr now and then. Its result was right.
+
 ### Upgrade notes
 
 - Run `coach db migrate` (migration 0016: the table `apple_health_daily`) and `coach workspace init` (the updated AGENTS.md).
