@@ -1,0 +1,37 @@
+# Findings of `sh docker/scan.sh` that are wrong or do not matter here: each as narrow as it can
+# be, with its reason. After `expired_at` the finding is back and somebody looks again.
+secrets:
+  - id: gcp-service-account
+    paths: [tests/backup/test_targets.py]
+    statement: A made-up key that the test expects to be refused.
+
+# What pip carries inside itself in the base image (python:3.13-slim-trixie, pip 26.2.2). Nothing
+# in the image runs pip: uv installs the packages when the image is built, and the services run
+# from /app/.venv. Each exception names the exact version pip carries, and only in an image (Trivy
+# calls what is installed there "Python"): the same hole in uv.lock still fails.
+vulnerabilities:
+  - id: CVE-2026-114613
+    purls: ["pkg:pypi/msgpack@1.1.2"]
+    paths: [Python]
+    statement: pip's copy, for pip's own download cache.
+    expired_at: 2027-06-30
+  - id: GHSA-6v7p-g79w-8964
+    purls: ["pkg:pypi/msgpack@1.1.2"]
+    paths: [Python]
+    statement: pip's copy, for pip's own download cache.
+    expired_at: 2027-06-30
+  - id: CVE-2025-47273
+    purls: ["pkg:pypi/setuptools@70.3.0"]
+    paths: [Python]
+    statement: pip carries only pkg_resources of it, not PackageIndex, where the hole is.
+    expired_at: 2027-06-30
+  - id: CVE-2026-97687
+    purls: ["pkg:pypi/urllib3@2.7.0"]
+    paths: [Python]
+    statement: pip's copy, for pip's downloads.
+    expired_at: 2027-06-30
+  - id: CVE-2026-97689
+    purls: ["pkg:pypi/urllib3@2.7.0"]
+    paths: [Python]
+    statement: pip's copy, for pip's downloads.
+    expired_at: 2027-06-30
