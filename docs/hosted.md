@@ -108,7 +108,9 @@ So: keep the `waiting` entries, drop the rest. An id is applied at most once ove
 calls, so a list handed over twice does no harm. Exit codes: 0 the list was worked through,
 whatever became of each change; 1 a database error; 2 the input is not the documented form; 5
 another `coach apply` is at work. `--budget-s 45` starts no change when less than 5 seconds are
-left.
+left. That is for a script that does nothing else in its 60 seconds: where the sync runs in the
+same script, apply the changes first and with a smaller budget (`--budget-s 15` beside a sync of
+25), or give them a script of their own.
 
 What a refresh script does with it:
 
@@ -151,9 +153,13 @@ The opt-ins hold here too. With `COACH_CYCLE_TRACKING` or `COACH_LIFESTYLE_TRACK
 script, changes to these logs are `refused` and nothing is stored.
 
 What was applied stays in the table `applied_changes`, with the athlete's own words in `command`
-and `output`, entries of the cycle and lifestyle log included. To remove old entries: `DELETE FROM applied_changes WHERE finished_at < now() -
-interval '90 days'`. Their ids can then be used again, so do it only for entries that are in no
-list any more.
+and `output`, entries of the cycle and lifestyle log included. To remove old entries:
+
+```sql
+DELETE FROM applied_changes WHERE finished_at < now() - interval '90 days';
+```
+
+Their ids can then be used again, so do it only for entries that are in no list any more.
 
 ## When to brief
 
