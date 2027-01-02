@@ -7,6 +7,10 @@ change behaviour).
 
 ## [Unreleased]
 
+### Security
+
+- The image has Pillow 13.1.0 instead of 13.0.0, which has CVE-2026-137940 (an integer overflow in `ImageMath` can crash the process). Thresy uses Pillow only to read and write plots and map tiles and never calls `ImageMath`. With a package install, `pip install --upgrade pillow` brings the same fix.
+
 ## [0.6.0] - 2027-01-02
 
 The coach's commands inside a host that has a database and an assistant of its own
